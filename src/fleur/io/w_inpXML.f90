@@ -1045,14 +1045,9 @@ WRITE (fileNum, 242) fr(1.0)
             WRITE (fileNum, 447) TRIM(ADJUSTL(wannPathName))
             WRITE (fileNum, '(a)') '         </interpolation>'
          END IF
-         WRITE (fileNum, '(a)') '         <export>'
-         WRITE (fileNum, '(a)') '            <wannier90    on="F"/>'
-         WRITE (fileNum, '(a)') '            <wannierberri on="F"/>'
-         WRITE (fileNum, '(a)') '            <irrep        on="F"/>'
-         WRITE (fileNum, '(a)') '            <bmesh        on="F"/>'
-         WRITE (fileNum, '(a)') '            <orbitrans    on="F"/>'
-         WRITE (fileNum, '(a)') '            <juwip        on="F"/>'
-         WRITE (fileNum, '(a)') '            <plotWF       on="F" grid="40 40 40" cells="1 1 1"/>'
+         WRITE (fileNum, '(a)') '         <export wannier90="F" wannierberri="F" irrep="F" bmesh="F"'
+         WRITE (fileNum, '(a)') '                 orbitrans="F" juwip="F" plotWF="F">'
+         WRITE (fileNum, '(a)') '            <plotWF grid="40 40 40" cells="1 1 1"/>'
          WRITE (fileNum, '(a)') '         </export>'
          WRITE (fileNum, '(a)') '      </wannierlib>'
       END IF
