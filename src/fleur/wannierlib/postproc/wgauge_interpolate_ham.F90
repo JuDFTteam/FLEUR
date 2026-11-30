@@ -17,8 +17,10 @@ MODULE m_wgauge_interpolate_ham
   PUBLIC :: wgauge_interpolate_ham
 CONTAINS
 
-  SUBROUTINE wgauge_interpolate_ham(hg, irank)
-    TYPE(t_wgauge_hgauge), INTENT(IN) :: hg   !> the domain's bands, already diagonalized
+  !>  Takes the domain's length and not its gauge: once the gauge is cut into per-rank
+  !>  stretches, the size of the one rank 0 happens to hold is not the size of the domain.
+  SUBROUTINE wgauge_interpolate_ham(np_tot, irank)
+    INTEGER, INTENT(IN) :: np_tot             !> k-points in the whole output domain
     INTEGER, INTENT(IN) :: irank              ! MPI rank (write only on master)
 
     IF (irank /= 0) RETURN                      ! only the master holds the full U(k)
@@ -28,7 +30,7 @@ CONTAINS
     !> how a run says it wants the bands and nothing else, which is why the name stays and
     !> why this says so instead of passing in silence.
     WRITE(oUnit,'(a,i0,a)') 'wannierlib interpolation: the band energies of this domain (', &
-      SIZE(hg%kdist), ' k-points) are written with the domain itself'
+      np_tot, ' k-points) are written with the domain itself'
   END SUBROUTINE wgauge_interpolate_ham
 
 END MODULE m_wgauge_interpolate_ham

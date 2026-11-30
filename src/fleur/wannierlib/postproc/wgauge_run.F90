@@ -34,6 +34,10 @@ MODULE m_wgauge_run
    USE m_wgauge_interpolate_op, ONLY: wgauge_interpolate_operator
    USE m_wgauge_interpolate_velocity, ONLY: wgauge_interpolate_velocity
    USE m_wgauge_ft, ONLY: wgauge_mdrs_set, wgauge_mdrs_clear, wgauge_ft_to_real
+   USE m_wgauge_interp_util, ONLY: wgauge_interp_krange, wgauge_kpath, wgauge_evals_gather
+#ifdef CPP_MPI
+   USE mpi
+#endif
    IMPLICIT NONE
    PRIVATE
 
@@ -70,6 +74,13 @@ CONTAINS
       INTEGER, ALLOCATABLE, INTENT(OUT), OPTIONAL :: gk_loc_out(:)
 
       INTEGER :: iop, wf_ch, irank, mpi_comm
+      !> isize splits the domain, nper sizes the interpolation block. nper is the ranks on
+      !> THIS NODE and not in the job: the block budget is a node's memory, so a job spread
+      !> over four nodes must not quarter it four times over.
+      INTEGER :: isize, nper, ierr
+      INTEGER :: p0, p1
+      !> The whole domain's abscissa and energies, on rank 0, for the domain's own group.
+      REAL, ALLOCATABLE :: kdist_dom(:), evals_dom(:, :)
       INTEGER :: idom, ndom, nkl_c, jkl, aw_nrpts
       !> The one interpolation file of this spin channel, and the group of the domain being
       !> written into it. Rank 0 only: no other rank opens either.
@@ -94,6 +105,13 @@ CONTAINS
       LOGICAL :: l_collinear
 
       irank = fmpi%irank; mpi_comm = fmpi%mpi_comm
+      isize = fmpi%isize
+      nper  = 1
+#ifdef CPP_MPI
+      !> FLEUR already splits the communicator by node at start-up (setupMPI), and reads
+      !> its size for the PE/node line and the GPU share. Same question here, same answer.
+      CALL MPI_COMM_SIZE(fmpi%mpi_comm_same_node, nper, ierr)
+#endif
       ssfx = ''
       IF (PRESENT(spin_suffix)) ssfx = TRIM(spin_suffix)
       wf_ch = 1
@@ -167,7 +185,11 @@ CONTAINS
       !> After the MDRS switch, never before it: every transform back to k reads those
       !> tables, so anything interpolated ahead of the switch would be in the other gauge.
       !>
-      !> Rank 0 only, which is where the full U(k) lives and where every driver interpolates.
+      !> Built on rank 0, which is where the full U(k) lives, and then broadcast: every
+      !> rank interpolates a stretch of each domain below and so every rank needs H(R).
+      !> It is small and the same for all of them -- (nw, nw, nrpts), 61 MB at 76 Wannier
+      !> functions and 657 R-vectors -- against the whole-domain arrays the split removes.
+      !>
       !> ndom and not n_ops: what needs H(R) is the loop over domains below, which runs
       !> whether or not any quantity was asked for on them. An <interpolation> with a domain
       !> and no ki="T" operator used to reach wgauge_hgauge_domain with ham_r unallocated,
@@ -179,6 +201,23 @@ CONTAINS
          CALL wgauge_ft_to_real(cell, ham_k, kpts, ham_r, h_irvec, h_ndegen, h_nrpts)
          DEALLOCATE (ham_k)
       END IF
+#ifdef CPP_MPI
+      !> wgauge_ft_to_real is the serial transform and not the _reduce one, so what it
+      !> leaves exists on rank 0 alone. Taking a size off an unallocated array is not an
+      !> error in Fortran -- it returns a nonsense number -- so a rank that read H(R)
+      !> without this would not fail, it would stop dead in the first collective below.
+      IF (ndom > 0) THEN
+         CALL MPI_BCAST(h_nrpts, 1, MPI_INTEGER, 0, mpi_comm, ierr)
+         IF (irank /= 0) THEN
+            IF (ALLOCATED(ham_r)) DEALLOCATE (ham_r, h_irvec, h_ndegen)
+            ALLOCATE (ham_r(manifold%num_wann, manifold%num_wann, h_nrpts), &
+                      h_irvec(3, h_nrpts), h_ndegen(h_nrpts))
+         END IF
+         CALL MPI_BCAST(ham_r, SIZE(ham_r), MPI_DOUBLE_COMPLEX, 0, mpi_comm, ierr)
+         CALL MPI_BCAST(h_irvec, SIZE(h_irvec), MPI_INTEGER, 0, mpi_comm, ierr)
+         CALL MPI_BCAST(h_ndegen, SIZE(h_ndegen), MPI_INTEGER, 0, mpi_comm, ierr)
+      END IF
+#endif
 
       ! (3) Wannier-gauge interpolation: dispatch by looping over the requested operator list.
       ! Each operator supplies its own per-rank Bloch slice on the coarse mesh (coarse%s0/l0/soc0);
@@ -188,17 +227,50 @@ CONTAINS
       IF (irank == 0) CALL wgauge_bands_file_open(wf_ch, kpts%nkpt, ifh)
 
       DO idom = 1, ndom
-         !> The domain's k-points and the tail its files carry. Both are rank-0 material:
-         !> kfrac stays unallocated elsewhere and every driver returns before touching it,
-         !> while the suffix is broadcast because it is small and the name is built here.
+         !> The domain's k-points, on EVERY rank: the k-sets travel with the input now, so
+         !> each rank can cut out the stretch it is going to interpolate without being told
+         !> what the stretch is. kfrac itself is the whole domain and costs 3 reals a point.
          IF (ALLOCATED(kfrac)) DEALLOCATE(kfrac)
-         IF (irank == 0) THEN
-            np_dom = domains%kset(idom)%nkpt
-            ALLOCATE(kfrac(3, np_dom))
-            kfrac = domains%kset(idom)%bk(:, 1:np_dom)
+         np_dom = domains%kset(idom)%nkpt
+         ALLOCATE(kfrac(3, np_dom))
+         kfrac = domains%kset(idom)%bk(:, 1:np_dom)
+
+         !> Which stretch of the domain is this rank's. One function decides this and the
+         !> gather's displacements both, so the energies cannot land under the wrong points.
+         CALL wgauge_interp_krange(np_dom, isize, irank, p0, p1)
+
+         !> H(k') and its eigenvectors for THIS RANK'S stretch. This is the array the whole
+         !> arrangement is about: cvec is (nw, nw, npoints) and used to be built whole on
+         !> rank 0 -- 20 GB for a 60^3 mesh at 76 Wannier functions, which is what the
+         !> out-of-memory kill was. Cut by the number of ranks it is 0.3 GB apiece.
+         IF (p1 >= p0) THEN
+            CALL wgauge_hgauge_domain(cell, kfrac(:, p0:p1), ham_r, h_irvec, h_ndegen, h_nrpts, hg)
+         ELSE
+            !> Fewer points than ranks. The components are still allocated, to zero size,
+            !> because the gather below reads their shape and wgauge_kpath would hand back
+            !> one element rather than none.
+            IF (ALLOCATED(hg%kdist)) DEALLOCATE (hg%kdist)
+            IF (ALLOCATED(hg%evals)) DEALLOCATE (hg%evals)
+            IF (ALLOCATED(hg%cvec)) DEALLOCATE (hg%cvec)
+            ALLOCATE (hg%kdist(0), hg%evals(manifold%num_wann, 0), &
+                      hg%cvec(manifold%num_wann, manifold%num_wann, 0))
          END IF
-         !> H(k') and its eigenvectors for this domain, once for the operators that follow.
-         IF (irank == 0) CALL wgauge_hgauge_domain(cell, kfrac, ham_r, h_irvec, h_ndegen, h_nrpts, hg)
+
+         !> The domain's abscissa, on rank 0, from the WHOLE mesh and not from the gathered
+         !> stretches: wgauge_kpath accumulates arc length from its first point, so each
+         !> stretch restarts at zero and stitching them would give a sawtooth -- a band plot
+         !> that is wrong and does not look wrong. It is linear in the mesh and local.
+         IF (ALLOCATED(kdist_dom)) DEALLOCATE (kdist_dom)
+         IF (irank == 0) THEN
+            CALL wgauge_kpath(cell, kfrac, kdist_dom)
+         ELSE
+            ALLOCATE (kdist_dom(0))
+         END IF
+         !> COLLECTIVE. The energies are nw per point against cvec's nw*nw, so gathering
+         !> them keeps the domain's group written in one piece for 1/nw of the saving.
+         IF (ALLOCATED(evals_dom)) DEALLOCATE (evals_dom)
+         CALL wgauge_evals_gather(manifold%num_wann, np_dom, hg%evals, evals_dom, &
+                                  irank, isize, mpi_comm)
 
          dsfx = TRIM(domains%suffix(idom))//TRIM(ssfx)
          !> The domain's own group: its abscissa, its band energies and where its
@@ -213,12 +285,12 @@ CONTAINS
          IF (LEN_TRIM(dgrp) == 0) dgrp = 'default'
          IF (irank == 0) CALL wgauge_bands_domain(ifh, TRIM(dgrp), TRIM(domains%suffix(idom)), &
                                                   domains%kset(idom), &
-                                                 hg%kdist, hg%evals, dgid)
+                                                 kdist_dom, evals_dom, dgid)
 
          DO iop = 1, request%n_ops
             SELECT CASE (TRIM(request%op_name(iop)))
             CASE ('hamiltonian')
-               CALL wgauge_interpolate_ham(hg, irank)
+               CALL wgauge_interpolate_ham(np_dom, irank)
             CASE ('spin')
                ! total spin (MT-sum + interstitial): via the generic operator driver (3 comps)
                ! bound=1: <sigma> of a normalised spinor cannot exceed 1, so the driver can
@@ -235,28 +307,32 @@ CONTAINS
                             source=CMPLX(0.0, 0.0))
                   s_ch(:, :, 3, :) = coarse%sz0(:, :, wf_ch, :)
                   CALL wgauge_interpolate_operator(manifold, cell, kpts, u_matrix, u_opt, &
-                                                  s_ch, gk_loc, 3, kfrac, hg, dgid, 'spin', 'hbar/2', irank, mpi_comm, &
+                                                  s_ch, gk_loc, 3, kfrac(:, p0:p1), hg, dgid, 'spin', 'hbar/2', &
+                                                  p0, np_dom, irank, isize, nper, mpi_comm, &
                                                   bound=1.0)
                   DEALLOCATE (s_ch)
                ELSE
                   CALL wgauge_interpolate_operator(manifold, cell, kpts, u_matrix, u_opt, &
-                                                  coarse%s0, gk_loc, 3, kfrac, hg, dgid, 'spin', 'hbar/2', irank, mpi_comm, &
+                                                  coarse%s0, gk_loc, 3, kfrac(:, p0:p1), hg, dgid, 'spin', 'hbar/2', &
+                                                  p0, np_dom, irank, isize, nper, mpi_comm, &
                                                   bound=1.0)
                END IF
             CASE ('orbital')
                ! total (site-summed) orbital moment
                CALL wgauge_interpolate_operator(manifold, cell, kpts, u_matrix, u_opt, &
-                                               SUM(coarse%l0(:, :, :, :, wf_ch, :), DIM=4), gk_loc, 3, kfrac, &
-                                               hg, dgid, 'orbital', 'hbar', irank, mpi_comm)
+                                               SUM(coarse%l0(:, :, :, :, wf_ch, :), DIM=4), gk_loc, 3, kfrac(:, p0:p1), &
+                                               hg, dgid, 'orbital', 'hbar', p0, np_dom, irank, isize, nper, mpi_comm)
             CASE ('spinOrbit')
                CALL wgauge_interpolate_operator(manifold, cell, kpts, u_matrix, u_opt, &
-                                               coarse%soc0, gk_loc, 1, kfrac, hg, dgid, 'spinOrbit', 'eV', irank, mpi_comm, &
+                                               coarse%soc0, gk_loc, 1, kfrac(:, p0:p1), hg, dgid, 'spinOrbit', 'eV', &
+                                               p0, np_dom, irank, isize, nper, mpi_comm, &
                                                scale=hartree_to_ev_const)
             CASE ('exchangeTorque')
                ! T = -(s x m), three Cartesian components like the spin, and like it
                ! only defined with spinors -- the collinear case is refused upstream.
                CALL wgauge_interpolate_operator(manifold, cell, kpts, u_matrix, u_opt, &
-                                               coarse%t0, gk_loc, 3, kfrac, hg, dgid, 'exchangeTorque', 'eV', irank, mpi_comm, &
+                                               coarse%t0, gk_loc, 3, kfrac(:, p0:p1), hg, dgid, 'exchangeTorque', 'eV', &
+                                               p0, np_dom, irank, isize, nper, mpi_comm, &
                                                scale=hartree_to_ev_const)
             CASE ('velocity')
                ! Wannier Berry connection A^(W)_alpha(R): built distributed from the local overlaps
@@ -268,8 +344,8 @@ CONTAINS
                   IF (irank == 0) CALL wgauge_check_berry_centres(manifold, aw_r, aw_irvec, aw_nrpts, bmesh)
                END IF
                CALL wgauge_interpolate_velocity(cell, ham_r, h_irvec, h_ndegen, h_nrpts, &
-                                               aw_r, aw_irvec, aw_ndegen, aw_nrpts, kfrac, hg, &
-                                               dgid, irank)
+                                               aw_r, aw_irvec, aw_ndegen, aw_nrpts, kfrac(:, p0:p1), hg, &
+                                               dgid, manifold%num_wann, p0, np_dom, irank, isize, nper, mpi_comm)
             CASE DEFAULT
                !> The name is in WANNIERLIB_INTERP or it would not have got past the request,
                !> so what is missing is the branch here, not the operator.
