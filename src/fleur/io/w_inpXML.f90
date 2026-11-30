@@ -1025,12 +1025,8 @@ WRITE (fileNum, 242) fr(1.0)
          WRITE (fileNum, '(a)') '            <orbital           ks="F"    rs="F" ki="F"/>'
          WRITE (fileNum, '(a)') '            <spinOrbit         ks="F"    rs="F" ki="F"/>'
          WRITE (fileNum, '(a)') '            <exchangeTorque    ks="F"    rs="F" ki="F"/>'
-         !> Only on the spinor route, because that is where it exists: the projection on
-         !> the moment is taken over a spinor, and offering it in a collinear template
-         !> would put a name in the file that the run then refuses.
-         IF (judft_was_argument("-spinor")) THEN
-            WRITE (fileNum, '(a)') '            <exchangeField               rs="F"/>'
-         END IF
+         !> exchangeField is left out on purpose: it exists only over spinors, and a
+         !> collinear run refuses the name. Add the row by hand on a spinor case.
          WRITE (fileNum, '(a)') '            <bmn               ks="F"    rs="F"/>'
          WRITE (fileNum, '(a)') '            <cmn               ks="F"    rs="F"/>'
          WRITE (fileNum, '(a)') '            <fmn               ks="F"    rs="F"/>'

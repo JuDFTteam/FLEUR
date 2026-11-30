@@ -52,7 +52,6 @@ CONTAINS
     CALL new_argument(0,"-noInpgenComment","Disable printing inpgen input as a comment to the inp.xml file","")
 
     CALL new_argument(1,"-wann","Bands to wannierize, or a KEY:channels list writing a <wannierlib> block. KEY is an element or an atom label; channels s,p,d,f,sp1,sp2,sp3,sp3d,sp3d2. E.g. -wann Cu:spd,Ge:sp3+d[#nbands=48]","")
-    CALL new_argument(0,"-spinor","Spinor (l_noco) setup for a collinear magnetic configuration","")
 
     CALL new_argument(0,"-precise","Short for '-profile precise'","")
     CALL new_argument(1,"-profile","Generate default parameters according to provided profile name. This can be one of 'fast','moderate', or 'precise'.","")
@@ -93,7 +92,6 @@ CONTAINS
     CALL print_argument("-dropXMLSchema")
     CALL print_argument("-profile")
     CALL print_argument("-wann")
-    CALL print_argument("-spinor")
     WRITE(*,'(a)')""
     WRITE(*,'(a)')"Please check the documentation on www.flapw.de for more details"
 
