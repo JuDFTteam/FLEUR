@@ -61,9 +61,7 @@
       <wannierlib wannierize="T">
         <bands numBands="6" minBand="5" maxBand="10"/>
         <wannierization numIter="0" convTol="0.00000001"/>
-        <export>
-           <orbitrans on="T"/>
-        </export>
+        <export orbitrans="T"/>
         <operators>
            <hamiltonian rs="T"/>
            <spin rs="T"/>

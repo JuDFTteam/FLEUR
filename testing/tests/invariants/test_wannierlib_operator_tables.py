@@ -110,13 +110,18 @@ def test_the_schema_offers_exactly_the_tabled_switches(tables, schema_operators)
 
 @pytest.mark.wannierlib
 def test_every_export_consumer_in_the_schema_is_read(tables):
-    """A consumer the schema accepts but the reader never asks about is accepted and ignored."""
+    """A consumer the schema accepts but the reader never asks about is accepted and ignored.
+
+    The consumers are attributes of <export>; the one element the type still declares,
+    <plotWF>, carries the plot parameters and not a switch of its own, so it is not a
+    consumer and is deliberately outside this comparison.
+    """
     text = SCHEMA.read_text()
     m = re.search(r'<xsd:complexType name="WannierlibExportType">(.*?)</xsd:complexType>',
                   text, re.S)
     assert m, "WannierlibExportType is gone from the schema"
-    declared = set(re.findall(r'<xsd:element[^>]*\bname="(\w+)"', m.group(1)))
-    read = set(re.findall(r"export_on\(xml,\s*xPathA,\s*'(\w+)'\)", READER.read_text()))
+    declared = set(re.findall(r'<xsd:attribute[^>]*\bname="(\w+)"', m.group(1)))
+    read = set(re.findall(r"export_flag\(xml,\s*xPathA,\s*'(\w+)'\)", READER.read_text()))
     assert declared == read, (
         f"accepted by the schema and never read: {sorted(declared - read)}; "
         f"read and not in the schema: {sorted(read - declared)}")

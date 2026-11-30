@@ -3798,56 +3798,53 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
 
    <xsd:complexType name="WannierlibExportType">
       <xsd:annotation>
-         <xsd:documentation>Files handed out for a reader outside FLEUR: one element per consumer, each with its own switch, all off by default and independent. An element with on="F" and an element left out mean the same thing, so a consumer may be left in the file and switched off.</xsd:documentation>
+         <xsd:documentation>Files handed out for a reader outside FLEUR: one switch per consumer, all off by default and independent, because they are not alternatives -- a run can want the .amn/.mmn replayed by wannier90.x AND the interstitial for irrep AND the gauge, and asking for one must not turn the others off. The switches are attributes, so turning a consumer off is editing a value and never removing a line. plotWF is the only one with parameters of its own and so also carries an element of that name, the way output pairs dos with bandDOS.</xsd:documentation>
       </xsd:annotation>
       <xsd:all>
-         <xsd:element maxOccurs="1" minOccurs="0" name="wannier90" type="WannierlibExportFlagType">
-            <xsd:annotation>
-               <xsd:documentation>Writes the five files a standalone wannier90.x needs, as one set: WF&lt;spin&gt;.win, .amn, .mmn, .eig and .chk. The .win declares the run -- cell, atoms, k-mesh, windows and the same search_shells the overlaps were built with -- so the reader picks the same b vectors; the .chk is written by Wannier90 itself, in its format and not ours, after the projection and again after the minimisation, so an interrupted run still leaves the earlier point. With restart = wannierise in the .win, wannier90.x carries on from the gauge this run reached. The .chk is also one of the two files WannierBerri accepts. Opt-in: the .mmn is bulky.</xsd:documentation>
-            </xsd:annotation>
-         </xsd:element>
-         <xsd:element maxOccurs="1" minOccurs="0" name="wannierberri" type="WannierlibExportFlagType">
-            <xsd:annotation>
-               <xsd:documentation>Writes the wannier90 files -- the .chk among them -- and WF&lt;spin&gt;_basis.hdf: the union of wannier90 and irrep.</xsd:documentation>
-            </xsd:annotation>
-         </xsd:element>
-         <xsd:element maxOccurs="1" minOccurs="0" name="irrep" type="WannierlibExportFlagType">
-            <xsd:annotation>
-               <xsd:documentation>Writes WF&lt;spin&gt;_basis.hdf, the interstitial plane waves and coefficients irrep reads. Needs a full-zone mesh and HDF5.</xsd:documentation>
-            </xsd:annotation>
-         </xsd:element>
-         <xsd:element maxOccurs="1" minOccurs="0" name="bmesh" type="WannierlibExportFlagType">
-            <xsd:annotation>
-               <xsd:documentation>Writes WF&lt;spin&gt;_bmesh.hdf: the finite-difference b-shells and the neighbour topology -- which stored k-point is k+b, and the reciprocal lattice vector that brings it back into the zone. A property of the wannierisation rather than of any one consumer, settled before the gauge exists, and the one piece of the Wannier90 setup a reader cannot rebuild from inp.xml. Needed to take any derivative in k.</xsd:documentation>
-            </xsd:annotation>
-         </xsd:element>
-         <xsd:element maxOccurs="1" minOccurs="0" name="orbitrans" type="WannierlibExportFlagType">
-            <xsd:annotation>
-               <xsd:documentation>Writes input/, the directory orbitrans opens, with the rs="T" operator matrices renamed and the four structural files.</xsd:documentation>
-            </xsd:annotation>
-         </xsd:element>
-         <xsd:element maxOccurs="1" minOccurs="0" name="juwip" type="WannierlibExportFlagType">
-            <xsd:annotation>
-               <xsd:documentation>Writes w90files/ with the rs="T" operator matrices. Not combinable with orbitrans: the matrices are moved, not copied.</xsd:documentation>
-            </xsd:annotation>
-         </xsd:element>
          <xsd:element maxOccurs="1" minOccurs="0" name="plotWF" type="WannierlibExportPlotType">
             <xsd:annotation>
-               <xsd:documentation>Writes each Wannier function on a real-space grid, as .xsf and .vts. The only consumer with parameters of its own, which is why they sit on this element: as attributes of &lt;export&gt; they were read whether or not the plot was switched on.</xsd:documentation>
+               <xsd:documentation>The grid and the region the plot is drawn on. Optional: left out, the defaults below apply, so the switch alone is a complete request. It carries no switch of its own -- @plotWF of &lt;export&gt; is the one -- which keeps a plot turned off by editing a value rather than by deleting this element.</xsd:documentation>
             </xsd:annotation>
          </xsd:element>
       </xsd:all>
-   </xsd:complexType>
-
-   <xsd:complexType name="WannierlibExportFlagType">
-      <xsd:annotation>
-         <xsd:documentation>A consumer with nothing to configure: the switch is all there is.</xsd:documentation>
-      </xsd:annotation>
-      <xsd:attribute default="F" name="on" type="FleurBool" use="optional"/>
+      <xsd:attribute default="F" name="wannier90" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Writes the five files a standalone wannier90.x needs, as one set: WF&lt;spin&gt;.win, .amn, .mmn, .eig and .chk. The .win declares the run -- cell, atoms, k-mesh, windows and the same search_shells the overlaps were built with -- so the reader picks the same b vectors; the .chk is written by Wannier90 itself, in its format and not ours, after the projection and again after the minimisation, so an interrupted run still leaves the earlier point. With restart = wannierise in the .win, wannier90.x carries on from the gauge this run reached. The .chk is also one of the two files WannierBerri accepts. Opt-in: the .mmn is bulky.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="wannierberri" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Writes the wannier90 files -- the .chk among them -- and WF&lt;spin&gt;_basis.hdf: the union of wannier90 and irrep.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="irrep" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Writes WF&lt;spin&gt;_basis.hdf, the interstitial plane waves and coefficients irrep reads. Needs a full-zone mesh and HDF5.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="bmesh" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Writes WF&lt;spin&gt;_bmesh.hdf: the finite-difference b-shells and the neighbour topology -- which stored k-point is k+b, and the reciprocal lattice vector that brings it back into the zone. A property of the wannierisation rather than of any one consumer, settled before the gauge exists, and the one piece of the Wannier90 setup a reader cannot rebuild from inp.xml. Needed to take any derivative in k.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="orbitrans" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Writes input/, the directory orbitrans opens, with the rs="T" operator matrices renamed and the four structural files.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="juwip" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Writes w90files/ with the rs="T" operator matrices. Not combinable with orbitrans: the matrices are moved, not copied.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="plotWF" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Writes each Wannier function on a real-space grid, as .xsf and .vts. The only consumer with parameters of its own, so it carries this switch and an element of the same name holding them -- the arrangement output uses for dos and bandDOS. The parameters live on the element and not here, where they would sit beside six unrelated booleans and be read whether or not the plot was asked for.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="WannierlibExportPlotType">
-      <xsd:attribute default="F" name="on" type="FleurBool" use="optional"/>
       <xsd:attribute default="40 40 40" name="grid" type="xsd:string" use="optional">
          <xsd:annotation>
             <xsd:documentation>Resolution of the grid, "nx ny nz"; the cost is one state per grid point, band and k-point.</xsd:documentation>

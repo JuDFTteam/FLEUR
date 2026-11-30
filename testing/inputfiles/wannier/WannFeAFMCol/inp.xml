@@ -84,9 +84,7 @@
       <wannierlib wannierize="T">
         <bands numBands="12" minBand="9" maxBand="20"/>
         <wannierization numIter="3000" convTol="0.00000001" convWindow="3"/>
-        <export>
-           <wannier90 on="T"/>
-        </export>
+        <export wannier90="T"/>
         <operators>
            <hamiltonian rs="T"/>
            <spin rs="T"/>

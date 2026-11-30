@@ -99,7 +99,7 @@ MODULE m_types_wannierlib
     LOGICAL :: l_socop = .FALSE.           ! some row asks for the spin-orbit operator
     LOGICAL :: l_operators_r = .FALSE.     ! some row has rs="T" (real-space O(R) export)
     LOGICAL :: l_operators_k = .FALSE.     ! some row has ks="T" (Bloch basis, no gauge)
-    !> The <export> block: one element per consumer, all off by default. They are grouped
+    !> The <export> block: one switch per consumer, all off by default. They are grouped
     !> under one element because they answer the same question -- hand the run's own
     !> matrices to someone outside -- and differ only in who reads them. What the rs and
     !> ki switches of <operators> ask for is NOT here: those compute something first and
@@ -895,27 +895,29 @@ CONTAINS
       END IF
     END DO
 
-    ! --- export: hand the run's own matrices to a reader outside. One element per
+    ! --- export: hand the run's own matrices to a reader outside. One switch per
     !     consumer rather than one format enumeration, because they are not alternatives:
     !     a run can want the .amn/.mmn to be replayed by wannier90.x AND the interstitial
     !     for irrep AND the gauge, and asking for one must not turn the others off.
     !
-    !> The switch is @on of the consumer's own element. As attributes of <export> the plot
-    !> grid and cell count sat beside six unrelated booleans and were read whether or not
-    !> the plot was switched on; on <plotWF> they are read where they belong.
+    !> The switch is the consumer's attribute of <export>, so turning one off is editing a
+    !> value and never deleting a line -- what a generator driving FLEUR needs. plotWF is
+    !> the one with parameters, and they stay on its own element, where they are read only
+    !> when the plot was asked for: as attributes of <export> they sat beside six unrelated
+    !> booleans and were read either way. It is the pairing <output> uses for dos/bandDOS.
     xPathA = '/fleurInput/output/wannierlib/export'
     IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))) == 1) THEN
-      this%export%w90       = export_on(xml, xPathA, 'wannier90')
-      this%export%basis     = export_on(xml, xPathA, 'irrep')
-      this%export%bmesh     = export_on(xml, xPathA, 'bmesh')
-      this%export%orbitrans = export_on(xml, xPathA, 'orbitrans')
-      this%export%juwip     = export_on(xml, xPathA, 'juwip')
-      this%export%plot      = export_on(xml, xPathA, 'plotWF')
+      this%export%w90       = export_flag(xml, xPathA, 'wannier90')
+      this%export%basis     = export_flag(xml, xPathA, 'irrep')
+      this%export%bmesh     = export_flag(xml, xPathA, 'bmesh')
+      this%export%orbitrans = export_flag(xml, xPathA, 'orbitrans')
+      this%export%juwip     = export_flag(xml, xPathA, 'juwip')
+      this%export%plot      = export_flag(xml, xPathA, 'plotWF')
       !> wannierberri is a superset of the two above rather than a third artefact: that
       !> wannierisation consumes the .amn/.mmn/.eig/.chk and takes its symmetry table from
       !> what irrep reads out of the interstitial, so one element asks for everything the
       !> route needs and nobody has to remember to light two.
-      IF (export_on(xml, xPathA, 'wannierberri')) THEN
+      IF (export_flag(xml, xPathA, 'wannierberri')) THEN
         this%export%w90 = .TRUE.
         this%export%basis = .TRUE.
       END IF
@@ -1160,14 +1162,17 @@ CONTAINS
 
   !> Whether a consumer of <export> is switched on. An absent element and on="F" mean the
   !> same, which is what lets a generator leave every consumer in the file and flip values.
-  LOGICAL FUNCTION export_on(xml, xPathExport, name) RESULT(l_on)
+  !>  One consumer's switch, read as an attribute of <export>.
+  !>
+  !>  No guard on the attribute being there: the schema gives every one of the seven
+  !>  default="F" and the input is validated against it before anything is read, so one
+  !>  left out arrives here as F. An OPTIONAL attribute with no default is the case that
+  !>  aborts instead, which is why the schema side of this change carries its own check.
+  LOGICAL FUNCTION export_flag(xml, xPathExport, name) RESULT(l_on)
     TYPE(t_xml), INTENT(INOUT) :: xml
     CHARACTER(LEN=*), INTENT(IN) :: xPathExport, name
-    CHARACTER(LEN=255) :: p
-    p = TRIM(ADJUSTL(xPathExport))//'/'//TRIM(name)
-    l_on = .FALSE.
-    IF (xml%getNumberOfNodes(TRIM(ADJUSTL(p))) == 1) &
-      l_on = evaluateFirstBoolOnly(xml%getAttributeValue(TRIM(ADJUSTL(p))//'/@on'))
-  END FUNCTION export_on
+    l_on = evaluateFirstBoolOnly(xml%getAttributeValue( &
+             TRIM(ADJUSTL(xPathExport))//'/@'//TRIM(name)))
+  END FUNCTION export_flag
 
 END MODULE m_types_wannierlib
