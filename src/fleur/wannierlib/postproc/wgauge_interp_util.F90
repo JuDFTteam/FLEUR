@@ -14,7 +14,7 @@ MODULE m_wgauge_interp_util
   USE m_types_cell
   IMPLICIT NONE
   PRIVATE
-  PUBLIC :: wgauge_kpath, wgauge_zheev_workspace
+  PUBLIC :: wgauge_kpath, wgauge_zheev_workspace, wgauge_interp_kbatch
 CONTAINS
 
   !>  Cumulative distance along the interpolation mesh: the abscissa written as
@@ -44,6 +44,27 @@ CONTAINS
       kdist(ip) = kdist(ip-1) + SQRT(DOT_PRODUCT(dkc, dkc))
     END DO
   END SUBROUTINE wgauge_kpath
+
+  !>  How many k-points of an output domain to interpolate at a time.
+  !>
+  !>  The drivers build (nw, nw, ncomp) interpolated matrices and then consume them one
+  !>  k-point at a time, so the whole domain never needs to be resident. Sizing the block
+  !>  by a byte budget makes the peak a property of this routine instead of a property of
+  !>  the domain: a 60x60x60 grid costs the same as a band path. The cost per point grows
+  !>  as the square of the number of Wannier functions, which is why the budget is spent
+  !>  in points rather than fixed in them.
+  INTEGER FUNCTION wgauge_interp_kbatch(nw, ncomp) RESULT(nk)
+    INTEGER, INTENT(IN) :: nw, ncomp
+
+    !> One GiB of interpolated matrices per block: long enough that a Fourier transform
+    !> call still runs over many k-points, small enough to leave the node to the ranks.
+    INTEGER(8), PARAMETER :: budget_bytes = 1073741824_8
+    INTEGER(8), PARAMETER :: bytes_per_element = 16_8      !> default COMPLEX under -r8
+    INTEGER(8) :: per_point
+
+    per_point = INT(nw, 8)*INT(nw, 8)*INT(MAX(1, ncomp), 8)*bytes_per_element
+    nk = INT(MAX(1_8, budget_bytes/MAX(1_8, per_point)))
+  END FUNCTION wgauge_interp_kbatch
 
   !>  Allocate the zheev workspace for an n x n Hermitian problem, sized by
   !>  LAPACK own query instead of by a hardcoded rule.

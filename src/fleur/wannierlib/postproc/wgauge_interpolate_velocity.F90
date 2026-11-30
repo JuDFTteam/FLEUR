@@ -23,6 +23,7 @@ MODULE m_wgauge_interpolate_velocity
   USE m_types_cell
   USE m_wgauge_hamk, ONLY : t_wgauge_hgauge
   USE m_wgauge_ft, ONLY : wgauge_ft_rtok_velocity, wgauge_ft_rtok
+  USE m_wgauge_interp_util, ONLY : wgauge_interp_kbatch
   IMPLICIT NONE
   PRIVATE
   PUBLIC :: wgauge_interpolate_velocity
@@ -50,6 +51,7 @@ CONTAINS
     INTEGER, INTENT(IN) :: irank
 
     INTEGER :: num_wann, m, n, ip, np, a
+    INTEGER :: nkb, ib, ie, nc, jp
     TYPE(t_wgauge_bands_ds) :: dsv, dsc
     INTEGER :: ax(3), ay(3)
     LOGICAL :: l_berry
@@ -64,35 +66,46 @@ CONTAINS
     CALL timestart('wgauge_interpolate_velocity')
 
     np = SIZE(kfrac, 2)   ! the caller resolved the domain; there is nothing to skip
-
-    ! ---- v = dH/dk off the H(R) the caller already transformed ----
-    CALL wgauge_ft_rtok_velocity(cell, ham_r, h_irvec, h_ndegen, h_nrpts, kfrac, v_interp)
-
-    ! ---- interband part: R -> k' of the reduced Wannier Berry connection A^(W)_a(R) -> A^(W)_a(k') ----
     l_berry = (nrpts > 0 .AND. SIZE(aw_r, 1) == num_wann .AND. SIZE(aw_r, 4) == 3)
-    IF (l_berry) THEN
-      ALLOCATE(A_interp(num_wann, num_wann, 3, np))
-      BLOCK
-        COMPLEX, ALLOCATABLE :: a_one(:, :, :)
-        DO a = 1, 3
-          CALL wgauge_ft_rtok(aw_r(:, :, :, a), irvec, ndegen, nrpts, kfrac, a_one)
-          A_interp(:, :, a, :) = a_one
-        END DO
-      END BLOCK
-    END IF
+
+    !> The interpolated matrices are built a block of k-points at a time and read back one
+    !> point at a time, so what is resident is set by the block and not by the size of the
+    !> domain. The block carries v in three components, and A^(W) in three more whenever
+    !> the curvature is asked for.
+    nkb = MIN(np, wgauge_interp_kbatch(num_wann, MERGE(6, 3, l_berry)))
+    ib = 1; ie = 0; nc = 0
 
     ! ---- project the diagonal band velocity on the bands of this domain, write ----
     ALLOCATE(cvec(num_wann, num_wann), vc(num_wann, num_wann, 3), vrow(3, num_wann))
     IF (l_berry) ALLOCATE(Hbar(num_wann, num_wann, 3), Abar(num_wann, num_wann, 3), &
-                          vfull(num_wann, num_wann, 3), omega(3, num_wann))
+                          vfull(num_wann, num_wann, 3), omega(3, num_wann), &
+                          A_interp(num_wann, num_wann, 3, nkb))
     ax = (/ 2, 3, 1 /)   ! Omega_gamma = eps_{gamma,alpha,beta}: (Ox<-yz, Oy<-zx, Oz<-xy)
     ay = (/ 3, 1, 2 /)
     CALL wgauge_bands_open(dgid, 'velocity', 3, num_wann, np, 'eV*Ang', dsv)
     IF (l_berry) CALL wgauge_bands_open(dgid, 'berryCurvature', 3, num_wann, np, 'Ang^2', dsc)
     DO ip = 1, np
+      !> Refill the block when this point opens one. v = dH/dk comes off the same H(R) the
+      !> caller transformed, and A^(W)_a(k') off the reduced Berry connection, both for the
+      !> block only: the Fourier transform of a point does not depend on its neighbours, so
+      !> blocking changes what is allocated and nothing that is computed.
+      IF (MOD(ip - 1, nkb) == 0) THEN
+        ib = ip; ie = MIN(ib + nkb - 1, np); nc = ie - ib + 1
+        CALL wgauge_ft_rtok_velocity(cell, ham_r, h_irvec, h_ndegen, h_nrpts, kfrac(:, ib:ie), v_interp)
+        IF (l_berry) THEN
+          BLOCK
+            COMPLEX, ALLOCATABLE :: a_one(:, :, :)
+            DO a = 1, 3
+              CALL wgauge_ft_rtok(aw_r(:, :, :, a), irvec, ndegen, nrpts, kfrac(:, ib:ie), a_one)
+              A_interp(:, :, a, 1:nc) = a_one
+            END DO
+          END BLOCK
+        END IF
+      END IF
+      jp = ip - ib + 1
       cvec = hg%cvec(:, :, ip)
       DO a = 1, 3
-        vc(:, :, a) = MATMUL(v_interp(:, :, a, ip), cvec)         ! v_interp_a . C
+        vc(:, :, a) = MATMUL(v_interp(:, :, a, jp), cvec)         ! v_interp_a . C
       END DO
       ! ---- diagonal band velocity <n|v|n> = dE_n/dk ----
       DO m = 1, num_wann
@@ -109,7 +122,7 @@ CONTAINS
       IF (l_berry) THEN
         DO a = 1, 3
           Hbar(:, :, a) = MATMUL(CONJG(TRANSPOSE(cvec)), vc(:, :, a))                       ! C^dag dH/dk_a C
-          Abar(:, :, a) = MATMUL(CONJG(TRANSPOSE(cvec)), MATMUL(A_interp(:, :, a, ip), cvec)) ! C^dag A^(W)_a C
+          Abar(:, :, a) = MATMUL(CONJG(TRANSPOSE(cvec)), MATMUL(A_interp(:, :, a, jp), cvec)) ! C^dag A^(W)_a C
         END DO
         DO a = 1, 3
           DO n = 1, num_wann

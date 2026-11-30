@@ -28,6 +28,7 @@ MODULE m_wgauge_interpolate_op
   USE m_types_wgauge_manifold, ONLY: t_wgauge_manifold
   USE m_wgauge_hamk, ONLY : t_wgauge_hgauge
   USE m_wgauge_ft, ONLY : wgauge_ft_to_real_reduce, wgauge_ft_rtok
+  USE m_wgauge_interp_util, ONLY : wgauge_interp_kbatch
   IMPLICIT NONE
   PRIVATE
   PUBLIC :: wgauge_interpolate_operator
@@ -85,6 +86,7 @@ CONTAINS
     REAL, INTENT(IN), OPTIONAL :: scale
 
     INTEGER :: num_wann, num_bands, m, ip, np, a
+    INTEGER :: nkb, ib, ie, nc, jp
     TYPE(t_wgauge_bands_ds) :: ds
     INTEGER :: nkl, kl, nrpts
     REAL    :: omax
@@ -131,16 +133,11 @@ CONTAINS
 
     np = SIZE(kfrac, 2)   ! the caller resolved the domain; there is nothing to skip
 
-    ! ---- the operator R -> k' (O_alpha(R) is already assembled by the distributed reduce above) ----
-    ALLOCATE(o_interp(num_wann, num_wann, ncomp, np))
-    BLOCK
-      COMPLEX, ALLOCATABLE :: o_one(:, :, :)
-      DO a = 1, ncomp
-        CALL wgauge_ft_rtok(o_r(:, :, :, a), irvec, ndegen, nrpts, kfrac, o_one)
-        o_interp(:, :, a, :) = o_one
-      END DO
-    END BLOCK
-    DEALLOCATE(o_r, irvec, ndegen)
+    !> The operator is taken R -> k' a block of k-points at a time and read back one point
+    !> at a time, so what is resident is set by the block and not by the size of the domain.
+    nkb = MIN(np, wgauge_interp_kbatch(num_wann, ncomp))
+    ib = 1; ie = 0; nc = 0
+    ALLOCATE(o_interp(num_wann, num_wann, ncomp, nkb))
 
     ! ---- project the operator on the bands of this domain, write ----
     ALLOCATE(oc(num_wann, num_wann, ncomp), oexp(ncomp), orow(ncomp, num_wann))
@@ -150,8 +147,22 @@ CONTAINS
     IF (PRESENT(scale)) sc = scale
     CALL wgauge_bands_open(dgid, TRIM(dsname), ncomp, num_wann, np, TRIM(units), ds)
     DO ip = 1, np
+      !> Refill the block when this point opens one. O_alpha(R) is already assembled by the
+      !> distributed reduce above, and the transform of a point does not depend on its
+      !> neighbours, so blocking changes what is allocated and nothing that is computed.
+      IF (MOD(ip - 1, nkb) == 0) THEN
+        ib = ip; ie = MIN(ib + nkb - 1, np); nc = ie - ib + 1
+        BLOCK
+          COMPLEX, ALLOCATABLE :: o_one(:, :, :)
+          DO a = 1, ncomp
+            CALL wgauge_ft_rtok(o_r(:, :, :, a), irvec, ndegen, nrpts, kfrac(:, ib:ie), o_one)
+            o_interp(:, :, a, 1:nc) = o_one
+          END DO
+        END BLOCK
+      END IF
+      jp = ip - ib + 1
       DO a = 1, ncomp
-        oc(:, :, a) = MATMUL(o_interp(:, :, a, ip), hg%cvec(:, :, ip))
+        oc(:, :, a) = MATMUL(o_interp(:, :, a, jp), hg%cvec(:, :, ip))
       END DO
       DO m = 1, num_wann
         DO a = 1, ncomp
@@ -167,6 +178,7 @@ CONTAINS
       CALL wgauge_bands_comp(ds, ip, orow)
     END DO
     CALL wgauge_bands_close(ds)
+    DEALLOCATE(o_r, irvec, ndegen)
     WRITE(oUnit,'(a,es12.5)') 'wannierlib operator interpolation: max |<O>| over the domain = ', omax
     IF (PRESENT(bound)) THEN
       IF (omax > bound*(1.0 + 1.0e-6)) THEN
