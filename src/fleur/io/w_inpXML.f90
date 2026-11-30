@@ -1025,12 +1025,8 @@ WRITE (fileNum, 242) fr(1.0)
          WRITE (fileNum, '(a)') '            <orbital           ks="F"    rs="F" ki="F"/>'
          WRITE (fileNum, '(a)') '            <spinOrbit         ks="F"    rs="F" ki="F"/>'
          WRITE (fileNum, '(a)') '            <exchangeTorque    ks="F"    rs="F" ki="F"/>'
-         !> Only on the spinor route, because that is where it exists: the projection on
-         !> the moment is taken over a spinor, and offering it in a collinear template
-         !> would put a name in the file that the run then refuses.
-         IF (judft_was_argument("-spinor")) THEN
-            WRITE (fileNum, '(a)') '            <exchangeField               rs="F"/>'
-         END IF
+         !> exchangeField is left out on purpose: it exists only over spinors, and a
+         !> collinear run refuses the name. Add the row by hand on a spinor case.
          WRITE (fileNum, '(a)') '            <bmn               ks="F"    rs="F"/>'
          WRITE (fileNum, '(a)') '            <cmn               ks="F"    rs="F"/>'
          WRITE (fileNum, '(a)') '            <fmn               ks="F"    rs="F"/>'
@@ -1045,14 +1041,9 @@ WRITE (fileNum, 242) fr(1.0)
             WRITE (fileNum, 447) TRIM(ADJUSTL(wannPathName))
             WRITE (fileNum, '(a)') '         </interpolation>'
          END IF
-         WRITE (fileNum, '(a)') '         <export>'
-         WRITE (fileNum, '(a)') '            <wannier90    on="F"/>'
-         WRITE (fileNum, '(a)') '            <wannierberri on="F"/>'
-         WRITE (fileNum, '(a)') '            <irrep        on="F"/>'
-         WRITE (fileNum, '(a)') '            <bmesh        on="F"/>'
-         WRITE (fileNum, '(a)') '            <orbitrans    on="F"/>'
-         WRITE (fileNum, '(a)') '            <juwip        on="F"/>'
-         WRITE (fileNum, '(a)') '            <plotWF       on="F" grid="40 40 40" cells="1 1 1"/>'
+         WRITE (fileNum, '(a)') '         <export wannier90="F" wannierberri="F" irrep="F" bmesh="F"'
+         WRITE (fileNum, '(a)') '                 orbitrans="F" juwip="F" plotWF="F">'
+         WRITE (fileNum, '(a)') '            <plotWF grid="40 40 40" cells="1 1 1"/>'
          WRITE (fileNum, '(a)') '         </export>'
          WRITE (fileNum, '(a)') '      </wannierlib>'
       END IF
