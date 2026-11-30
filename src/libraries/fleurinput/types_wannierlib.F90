@@ -110,10 +110,9 @@ MODULE m_types_wannierlib
     ! without kinds: @listName (required) names a kPointList of kpts.xml, @suffix tails the
     ! output names, @refinementPoints subdivides each segment of the list. Operators declared with no
     ! domain are an error rather than a silent no-op.
-    !> One entry per <domain>. The count and the suffixes ARE broadcast -- the first sets
-    !> the domain loop bound on every rank, the second is read inside that loop, where the
-    !> output name is built. The k-sets are not: only rank 0 reaches the writers. Reading
-    !> dom_kset off rank 0 is undefined behaviour, and a two-rank run can pass with it.
+    !> One entry per <domain>, broadcast whole: the count sets the domain loop bound, the
+    !> suffix names the output, and the k-set is the stretch of points each rank
+    !> interpolates. Three reals a point, so a 60x60x60 grid costs a few megabytes.
     INTEGER :: n_domains = 0
     TYPE(t_kpts), ALLOCATABLE :: dom_kset(:)
     CHARACTER(LEN=64), ALLOCATABLE :: dom_suffix(:)
@@ -459,7 +458,7 @@ CONTAINS
     CLASS(t_wannierlib_wannierize), INTENT(INOUT) :: this
     INTEGER, INTENT(IN) :: mpi_comm
     INTEGER, INTENT(IN), OPTIONAL :: irank
-    INTEGER :: rank, myrank, ierr, iproj, nproj, iop, nops
+    INTEGER :: rank, myrank, ierr, iproj, nproj, iop, nops, idom
 
     rank = 0
     IF (PRESENT(irank)) rank = irank
@@ -477,11 +476,21 @@ CONTAINS
     CALL mpi_bc(this%l_spin, rank, mpi_comm)
     CALL mpi_bc(this%l_orbmom, rank, mpi_comm)
     CALL mpi_bc(this%l_socop, rank, mpi_comm)
-    ! The domain COUNT is broadcast: it sets the loop bound on every rank. The k-SETS are
-    ! not, because only rank 0 reaches the writers -- so on any other rank dom_kset is
-    ! unallocated, and reading or validating it there is a bug, not a missing broadcast.
-    ! The suffixes ARE broadcast; see below.
+    ! The domain COUNT is broadcast: it sets the loop bound on every rank.
     CALL mpi_bc(this%n_domains, rank, mpi_comm)
+    !> And the k-SETS. They used to stay on rank 0, on the grounds that only rank 0 reached
+    !> the writers; that stopped holding when the interpolation was spread over the ranks,
+    !> and each one now needs the points of the stretch it interpolates. t_kpts carries its
+    !> own mpi_bc, so this hands the work to that routine instead of spelling out MPI here.
+#ifdef CPP_MPI
+    IF (myrank /= rank) THEN
+      IF (ALLOCATED(this%dom_kset)) DEALLOCATE(this%dom_kset)
+      ALLOCATE(this%dom_kset(this%n_domains))
+    END IF
+#endif
+    DO idom = 1, this%n_domains
+      CALL this%dom_kset(idom)%mpi_bc(mpi_comm, rank)
+    END DO
     !> The suffixes ARE broadcast, unlike the k-sets: they are a handful of short strings,
     !> and the output name is built inside the domain loop, which every rank turns. Leaving
     !> them on rank 0 segfaulted rank 7 -- and not rank 1, so a two-rank suite passed.
@@ -1082,8 +1091,8 @@ CONTAINS
   !> Subdividing only makes sense for a list whose order is a path; on a plane or a mesh the
   !> caller leaves npts at its default and the list is taken as it stands.
   !>
-  !> Runs wherever read_xml runs, but the result is consumed only on rank 0, so it is never
-  !> broadcast -- see the note on dom_kset.
+  !> Runs wherever read_xml runs; the result is broadcast with the rest of the type, since
+  !> every rank interpolates a stretch of the domain.
   SUBROUTINE read_domain_kset_wannierlib(kset, xml, listname, npts)
     TYPE(t_kpts), INTENT(OUT) :: kset
     TYPE(t_xml), INTENT(INOUT) :: xml

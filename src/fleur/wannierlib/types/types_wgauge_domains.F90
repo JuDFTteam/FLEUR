@@ -26,8 +26,8 @@ MODULE m_types_wgauge_domains
 
    TYPE t_wgauge_domains
       INTEGER :: n = 0                              !> number of domains (broadcast)
-      TYPE(t_kpts),      ALLOCATABLE :: kset(:)     !> (n) rank 0 only
-      CHARACTER(LEN=64), ALLOCATABLE :: suffix(:)   !> (n) rank 0 only
+      TYPE(t_kpts),      ALLOCATABLE :: kset(:)     !> (n) on every rank
+      CHARACTER(LEN=64), ALLOCATABLE :: suffix(:)   !> (n) on every rank
    CONTAINS
       PROCEDURE :: init => wgauge_domains_init
    END TYPE t_wgauge_domains
@@ -36,7 +36,7 @@ MODULE m_types_wgauge_domains
 
 CONTAINS
 
-   !> kset and suffix are the input type's arrays, which only rank 0 has. They are copied
+   !> kset and suffix are the input type's arrays, which every rank holds. They are copied
    !> when present and left alone otherwise, so this runs on every rank without asking who
    !> it is: n alone decides how many times the domain loop turns.
    SUBROUTINE wgauge_domains_init(this, n, kset, suffix)

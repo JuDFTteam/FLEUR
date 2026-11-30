@@ -17,25 +17,33 @@
 !>  and writes <outfile>.dat: kdist, [ E_n(eV), <O_1>_n, ..., <O_ncomp>_n ] per band.
 !>
 !>  A new operator only supplies its O0(k) (a provider) and calls this with the
-!>  right ncomp/outfile -- steps above are never rewritten. Master rank only.
+!>  right ncomp/outfile -- steps above are never rewritten.
+!>
+!>  Both halves run on every rank: the Bloch -> real-space reduce as it always did, and
+!>  now the R -> k' interpolation too, each rank over the stretch of the domain it was
+!>  given. The rows go into the file through the shared writer.
 MODULE m_wgauge_interpolate_op
   USE m_juDFT
   USE m_wgauge_bands_io, ONLY: WL_BANDS_HID, t_wgauge_bands_ds, wgauge_bands_open, &
-                              wgauge_bands_comp, wgauge_bands_close
+                              wgauge_bands_close
   USE m_constants, ONLY : oUnit
   USE m_types_cell
   USE m_types_kpts
   USE m_types_wgauge_manifold, ONLY: t_wgauge_manifold
   USE m_wgauge_hamk, ONLY : t_wgauge_hgauge
   USE m_wgauge_ft, ONLY : wgauge_ft_to_real_reduce, wgauge_ft_rtok
-  USE m_wgauge_interp_util, ONLY : wgauge_interp_kbatch
+  USE m_wgauge_interp_util, ONLY : wgauge_interp_kbatch, wgauge_rows_write
+#ifdef CPP_MPI
+  USE mpi
+#endif
   IMPLICIT NONE
   PRIVATE
   PUBLIC :: wgauge_interpolate_operator
 CONTAINS
 
   SUBROUTINE wgauge_interpolate_operator(this, cell, kpts, u_matrix, u_opt, o0_loc, gk_loc, &
-                                        ncomp, kfrac, hg, dgid, dsname, units, irank, mpicm, bound, &
+                                        ncomp, kfrac, hg, dgid, dsname, units, p0, np_tot, &
+                                        irank, isize, nper, mpicm, bound, &
                                         scale)
     TYPE(t_wgauge_manifold), INTENT(IN) :: this
     TYPE(t_cell), INTENT(IN) :: cell
@@ -51,11 +59,15 @@ CONTAINS
     !> same reason ncomp does: this driver serves every operator and knows none of them.
     INTEGER(WL_BANDS_HID), INTENT(IN) :: dgid
     CHARACTER(LEN=*), INTENT(IN) :: dsname, units
-    !> The domain's k-set and the names its files take, both decided by the caller: the
-    !> k-points come from a named kPointList and the names from the exposure table plus the
-    !> domain suffix. Unallocated off rank 0, which never reaches them.
-    REAL, ALLOCATABLE, INTENT(IN) :: kfrac(:, :)          !> (3, np) fractional mesh
-    INTEGER, INTENT(IN) :: irank, mpicm
+    !> THIS RANK'S stretch of the domain's k-set, decided by the caller. Assumed shape
+    !> and not allocatable, so an array section can be handed over; a rank with nothing
+    !> to do passes an empty one and the loop below reads it as empty.
+    REAL, INTENT(IN) :: kfrac(:, :)                       !> (3, nloc) fractional mesh
+    !> Where this rank's stretch starts in the domain, and how long the domain is: the
+    !> first places the rows in the file, the second sizes the dataset. Neither survives
+    !> in kfrac once that is only a slice.
+    INTEGER, INTENT(IN) :: p0, np_tot
+    INTEGER, INTENT(IN) :: irank, isize, nper, mpicm
     !> The physical bound on <O>, for the operators that have one: |<sigma>| <= 1. Checked
     !> and warned about, not enforced. Without this line an overshoot passes unnoticed: the
     !> file is written, the bands are good, and only the operator lies.
@@ -85,12 +97,12 @@ CONTAINS
     !> their own natural units and take the default.
     REAL, INTENT(IN), OPTIONAL :: scale
 
-    INTEGER :: num_wann, num_bands, m, ip, np, a
-    INTEGER :: nkb, ib, ie, nc, jp
+    INTEGER :: num_wann, num_bands, m, ip, nloc, a
+    INTEGER :: nkb, ib, ie, nc, jp, ierr
     TYPE(t_wgauge_bands_ds) :: ds
     INTEGER :: nkl, kl, nrpts
     REAL    :: omax
-    REAL,    ALLOCATABLE :: oexp(:), orow(:, :)
+    REAL,    ALLOCATABLE :: oexp(:), orow(:, :), orows(:, :, :)
     REAL :: sc
     COMPLEX, ALLOCATABLE :: o_interp(:, :, :, :)
     COMPLEX, ALLOCATABLE :: vloc(:, :, :), tmp(:, :), oc(:, :, :)
@@ -124,34 +136,29 @@ CONTAINS
     END DO
     DEALLOCATE(ow_loc)
 
-    ! only rank 0 does the R -> fine-path interpolation, diagonalization and write
-    IF (irank /= 0) THEN
-      IF (ALLOCATED(o_r)) DEALLOCATE(o_r)
-      IF (ALLOCATED(irvec)) DEALLOCATE(irvec, ndegen)
-      CALL timestop('wgauge_interpolate_operator'); RETURN
-    END IF
-
-    np = SIZE(kfrac, 2)   ! the caller resolved the domain; there is nothing to skip
+    ! ---- PHASE B (ALL ranks): R -> this rank's stretch of the fine mesh, projected ----
+    nloc = SIZE(kfrac, 2)   ! zero is legitimate: fewer points than ranks
 
     !> The operator is taken R -> k' a block of k-points at a time and read back one point
     !> at a time, so what is resident is set by the block and not by the size of the domain.
-    nkb = MIN(np, wgauge_interp_kbatch(num_wann, ncomp))
+    nkb = MIN(MAX(1, nloc), wgauge_interp_kbatch(num_wann, ncomp, nper))
     ib = 1; ie = 0; nc = 0
     ALLOCATE(o_interp(num_wann, num_wann, ncomp, nkb))
 
-    ! ---- project the operator on the bands of this domain, write ----
+    ! ---- project the operator on the bands of this stretch ----
     ALLOCATE(oc(num_wann, num_wann, ncomp), oexp(ncomp), orow(ncomp, num_wann))
+    ALLOCATE(orows(ncomp, num_wann, nloc))
 
     omax = 0.0
     sc = 1.0
     IF (PRESENT(scale)) sc = scale
-    CALL wgauge_bands_open(dgid, TRIM(dsname), ncomp, num_wann, np, TRIM(units), ds)
-    DO ip = 1, np
+    IF (irank == 0) CALL wgauge_bands_open(dgid, TRIM(dsname), ncomp, num_wann, np_tot, TRIM(units), ds)
+    DO ip = 1, nloc
       !> Refill the block when this point opens one. O_alpha(R) is already assembled by the
       !> distributed reduce above, and the transform of a point does not depend on its
       !> neighbours, so blocking changes what is allocated and nothing that is computed.
       IF (MOD(ip - 1, nkb) == 0) THEN
-        ib = ip; ie = MIN(ib + nkb - 1, np); nc = ie - ib + 1
+        ib = ip; ie = MIN(ib + nkb - 1, nloc); nc = ie - ib + 1
         BLOCK
           COMPLEX, ALLOCATABLE :: o_one(:, :, :)
           DO a = 1, ncomp
@@ -175,10 +182,22 @@ CONTAINS
         omax = MAX(omax, SQRT(SUM(oexp(:)**2)))
         orow(:, m) = oexp(:)
       END DO
-      CALL wgauge_bands_comp(ds, ip, orow)
+      orows(:, :, ip) = orow
     END DO
-    CALL wgauge_bands_close(ds)
-    DEALLOCATE(o_r, irvec, ndegen)
+    !> COLLECTIVE.
+    CALL wgauge_rows_write(ds, p0, orows, irank, isize, mpicm)
+    IF (irank == 0) CALL wgauge_bands_close(ds)
+    IF (ALLOCATED(o_r)) DEALLOCATE(o_r)
+    IF (ALLOCATED(irvec)) DEALLOCATE(irvec, ndegen)
+#ifdef CPP_MPI
+    !> The maximum has to be taken over the WHOLE domain and each rank only saw its own
+    !> stretch, so without this the bound below would be checked against a fraction of the
+    !> points and an overshoot somewhere else would go unreported.
+    CALL MPI_ALLREDUCE(MPI_IN_PLACE, omax, 1, MPI_DOUBLE_PRECISION, MPI_MAX, mpicm, ierr)
+#endif
+    IF (irank /= 0) THEN
+      CALL timestop('wgauge_interpolate_operator'); RETURN
+    END IF
     WRITE(oUnit,'(a,es12.5)') 'wannierlib operator interpolation: max |<O>| over the domain = ', omax
     IF (PRESENT(bound)) THEN
       IF (omax > bound*(1.0 + 1.0e-6)) THEN
@@ -191,7 +210,7 @@ CONTAINS
       END IF
     END IF
     WRITE(oUnit,'(a,i0,a)') 'wannierlib operator interpolation: wrote '// &
-      TRIM(dsname)//' (', np, ' k-points)'
+      TRIM(dsname)//' (', np_tot, ' k-points)'
     CALL timestop('wgauge_interpolate_operator')
   END SUBROUTINE wgauge_interpolate_operator
 
