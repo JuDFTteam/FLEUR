@@ -616,6 +616,8 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
             END IF
             CALL hsmt_ab(sym, atoms, noco, nococonv, jspin, iintsp, iType, iAtom, cell, lapw, fjgj, abCoeffs, abSize, .FALSE., l_store=.TRUE., l_skip=l_reused)
 !!$acc end data
+            ! work_c and abCoeffs were filled on the device; the force part below runs on the host
+            !$acc update self(abCoeffs,work_c)
             ! rows 1..nA: A for all lm; rows nA+1..abSize: B of the LAPW channels (boff)
             boff(0:atoms%lmax(iType)) = atoms%udot_rows(atoms%lmax(iType), iType)
             CALL timestop("hsmt_ab")

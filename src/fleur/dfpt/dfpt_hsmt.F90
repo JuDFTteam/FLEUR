@@ -84,8 +84,9 @@ CONTAINS
 
       CLASS(t_mat), ALLOCATABLE :: smat_tmp, hmat_tmp, s1mat_tmp(:,:), h1mat_tmp(:,:)
 
-      !TODO: All of the openACC is most certainly scuffed for DFPT. Fix it someday.
-      !      But wait until it is right and proper in the main code!
+      ! OpenACC: hmat and smat are on the device (dfpt_eigen_hssetup); the
+      ! temporary matrices are put there below and copied back for matrix_pref,
+      ! which runs on the host.
       IF (noco%l_noco.AND..NOT.noco%l_ss) THEN
          IF (fmpi%n_size==1) THEN
             ALLOCATE(t_mat::hmat_tmp)

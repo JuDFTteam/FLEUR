@@ -26,6 +26,7 @@ MODULE m_matrix_element_factory
     USE m_types_kpts
     USE m_types_potden
     USE m_types_mpi
+    USE m_types_hybinp, ONLY: t_hybinp
     USE m_judft, ONLY: judft_error, judft_bug
     USE m_eig66_io, ONLY: read_eig
     USE m_types_matelements
@@ -37,6 +38,16 @@ MODULE m_matrix_element_factory
     TYPE(t_radfun), ALLOCATABLE, TARGET :: radfun_store(:)  !(ntype)
     LOGICAL                     :: radfun_valid = .FALSE.
 
+    !The Wigner matrices of every group operation, for re-expanding the matching
+    !coefficients about the global frame. They depend on the lattice and the symmetry only,
+    !so they outlive both the k-point and the potential.
+    !
+    !They are carried in a t_hybinp because that is where the routine that applies them takes
+    !them from. Nothing else of that type is filled or used here: a hybrid-functional run
+    !builds its own, and this one never reaches it.
+    TYPE(t_hybinp) :: wgn_carrier
+    LOGICAL        :: wgn_valid = .FALSE.
+
     !Everything one k-point contributes, keyed on (eig_id, ikpt, nrec, band selection).
     TYPE :: t_k_slot
         TYPE(t_mat), ALLOCATABLE :: zmat(:)         !(nrec) eigenvectors as read
@@ -45,8 +56,16 @@ MODULE m_matrix_element_factory
         !needs that shape; one that contracts record by record uses zmat.
         TYPE(t_mat), ALLOCATABLE :: zmat_spinor(:)  !(1)
         TYPE(t_abc), ALLOCATABLE :: abc(:,:)        !(2,ntype) matching coefficients
+        INTEGER              :: n_comp = -1         !spin components the coefficients hold
         INTEGER              :: eig_id = -1, ikpt = -1
+        !The key is the PAIR. LAYOUT_SPINOR appears with one record (noco: the whole
+        !spinor already in one) and with two (second variation: the halves of one
+        !state), so the layout alone does not fix the record count; and nrec alone
+        !cannot tell those two halves from the unrelated states of LAYOUT_CHANNELS,
+        !nor a one-record spinor from a one-record LAYOUT_SCALAR, whose abc holds one
+        !component copied into both slots rather than two.
         INTEGER              :: nrec = -1           !record layout it was filled with
+        INTEGER              :: layout = -1         !and the spinor layout behind it
         INTEGER, ALLOCATABLE :: list(:)             !band selection; unallocated = all bands
         LOGICAL              :: valid = .FALSE.
         INTEGER              :: stamp = 0           !last use, for the eviction order
@@ -74,6 +93,8 @@ CONTAINS
         !> Invalidate all cached data. Must be called whenever the eig-file
         !> content or the potential changes, i.e. once per SCF iteration.
         IF (ALLOCATED(radfun_store)) DEALLOCATE(radfun_store)
+        IF (ALLOCATED(wgn_carrier%d_wgn2)) DEALLOCATE(wgn_carrier%d_wgn2)
+        wgn_valid = .FALSE.
         radfun_valid = .FALSE.
         CALL reset_k_cache()
     END SUBROUTINE matrix_element_factory_reset
@@ -87,29 +108,37 @@ CONTAINS
         anchor_slot = 0
     END SUBROUTINE reset_k_cache
 
+    !> Let the anchored k-point be overwritten again. Cheap to call more than once.
     SUBROUTINE matrix_element_release_anchor()
-        !> Let the anchored k-point be overwritten again. Cheap to call more than once.
         anchor_slot = 0
     END SUBROUTINE matrix_element_release_anchor
 
+    !> Give back everything a slot holds and mark it empty, so the next k-point can take it.
+    !> The identifying fields go to values no request can match, which is what keeps a slot
+    !> that was emptied from answering for the k-point it used to hold.
     SUBROUTINE clear_slot(sl)
         TYPE(t_k_slot), INTENT(INOUT) :: sl
         IF (ALLOCATED(sl%zmat))        DEALLOCATE(sl%zmat)
         IF (ALLOCATED(sl%zmat_spinor)) DEALLOCATE(sl%zmat_spinor)
         IF (ALLOCATED(sl%abc))         DEALLOCATE(sl%abc)
         IF (ALLOCATED(sl%list))        DEALLOCATE(sl%list)
-        sl%eig_id = -1; sl%ikpt = -1; sl%nrec = -1
+        sl%eig_id = -1; sl%ikpt = -1; sl%nrec = -1; sl%n_comp = -1; sl%layout = -1
         sl%valid  = .FALSE.
         sl%stamp  = 0
     END SUBROUTINE clear_slot
 
-    LOGICAL FUNCTION slot_matches(sl, eig_id, ikpt, nrec, ev_list)
+    !> Whether a slot already holds the states a request asks for: same eig file, same
+    !> k-point, same number of records under the same spinor layout, and the same band
+    !> selection. The selection is part of the identity and not a detail: a slot filled
+    !> for every band does not answer a request for a subset, because what it holds is
+    !> indexed by the position in the subset.
+    LOGICAL FUNCTION slot_matches(sl, eig_id, ikpt, nrec, layout, ev_list)
         TYPE(t_k_slot), INTENT(IN)    :: sl
-        INTEGER, INTENT(IN)           :: eig_id, ikpt, nrec
+        INTEGER, INTENT(IN)           :: eig_id, ikpt, nrec, layout
         INTEGER, OPTIONAL, INTENT(IN) :: ev_list(:)
 
         slot_matches = sl%valid .AND. eig_id == sl%eig_id .AND. ikpt == sl%ikpt &
-                       .AND. nrec == sl%nrec
+                       .AND. nrec == sl%nrec .AND. layout == sl%layout
         IF (.NOT.slot_matches) RETURN
         IF (PRESENT(ev_list) .NEQV. ALLOCATED(sl%list)) THEN
             slot_matches = .FALSE.
@@ -123,15 +152,15 @@ CONTAINS
     !> of the two happened, so the caller knows whether it still has to fill it. The
     !> victim is the slot used longest ago, which keeps a k that is revisited on every
     !> iteration -- the k of a k/k+b pair -- while its neighbours come and go.
-    INTEGER FUNCTION acquire_slot(eig_id, ikpt, nrec, l_hit, ev_list)
-        INTEGER, INTENT(IN)           :: eig_id, ikpt, nrec
+    INTEGER FUNCTION acquire_slot(eig_id, ikpt, nrec, layout, l_hit, ev_list)
+        INTEGER, INTENT(IN)           :: eig_id, ikpt, nrec, layout
         LOGICAL, INTENT(OUT)          :: l_hit
         INTEGER, OPTIONAL, INTENT(IN) :: ev_list(:)
 
         INTEGER :: is, oldest
 
         DO is = 1, N_KSLOT
-            IF (slot_matches(kslot(is), eig_id, ikpt, nrec, ev_list)) THEN
+            IF (slot_matches(kslot(is), eig_id, ikpt, nrec, layout, ev_list)) THEN
                 l_hit = .TRUE.
                 acquire_slot = is
                 use_clock = use_clock + 1
@@ -282,7 +311,7 @@ CONTAINS
         !Eigenvectors and abc coefficients for this k-point and band selection. Several
         !k-points are held at once, so asking for a neighbour does not discard the k it is
         !a neighbour of.
-        is = acquire_slot(eig_id, ikpt, nrec, l_hit, ev_list)
+        is = acquire_slot(eig_id, ikpt, nrec, layout%layout, l_hit, ev_list)
         IF (.NOT.l_hit) THEN
             !Read and select the state vectors
             !TODO: at the secvar_soc call site the eigenvectors are also read in
@@ -332,19 +361,54 @@ CONTAINS
                                                    radfun_store(n), noco, nococonv, jsp_rad, n, &
                                                    kslot(is)%zmat(MIN(jsp, nrec)))
                 END DO
+                !The coefficients come out expanded about the local frame of each atom,
+                !which is what lets every atom of a type share one radial set. Here they are
+                !re-expanded about the global frame, once, for everyone: an operator that
+                !contracts them against a quantity carrying no atom index cannot undo a
+                !per-atom rotation afterwards, and one that could would be doing it twice.
+                CALL ensure_wigner(atoms, sym, cell)
+                DO jsp = 1, n_comp
+                    CALL kslot(is)%abc(jsp,n)%rot_to_unrotated(wgn_carrier, atoms, sym, n)
+                END DO
                 !A state with no spin structure is its own second channel. Two real
                 !components must never be equated.
                 IF (n_comp == 1) kslot(is)%abc(2,n) = kslot(is)%abc(1,n)
             END DO
+            kslot(is)%n_comp = n_comp
 
             kslot(is)%eig_id = eig_id
             kslot(is)%ikpt   = ikpt
             kslot(is)%nrec   = nrec
+            kslot(is)%layout = layout%layout
             IF (PRESENT(ev_list)) kslot(is)%list = ev_list
             kslot(is)%valid = .TRUE.
         END IF
 
     END SUBROUTINE ensure_slot
+
+    !> The Wigner matrices, built once per run.
+    !>
+    !> Neither store the rest of the code keeps will do: the one on sym is only filled when
+    !> a density matrix or a Green function asks for it and stops at the l of a Hubbard
+    !> shell, and the one on hybinp exists only along the hybrid-functional path.
+    SUBROUTINE ensure_wigner(atoms, sym, cell)
+        USE m_dwigner, ONLY: d_wigner
+        TYPE(t_atoms), INTENT(IN) :: atoms
+        TYPE(t_sym),   INTENT(IN) :: sym
+        TYPE(t_cell),  INTENT(IN) :: cell
+
+        !> Cached across callers on purpose. The table depends on the lattice and on the
+        !> group operations, not on which atom sits in which frame, so a caller that hands
+        !> over a sym with the atom rotations overridden still gets the right table.
+        IF (wgn_valid) RETURN
+        IF (ALLOCATED(wgn_carrier%d_wgn2)) DEALLOCATE(wgn_carrier%d_wgn2)
+        ALLOCATE(wgn_carrier%d_wgn2(-atoms%lmaxd:atoms%lmaxd, -atoms%lmaxd:atoms%lmaxd, &
+                                    0:atoms%lmaxd, sym%nop))
+        CALL d_wigner(sym%nop, sym%mrot, cell%bmat, atoms%lmaxd, wgn_carrier%d_wgn2(:,:,1:,:))
+        wgn_carrier%d_wgn2(:,:,0,:) = CMPLX(1.0, 0.0)
+        wgn_valid = .TRUE.
+    END SUBROUTINE ensure_wigner
+
 
     !> Evaluate one operator at one k-point.
     SUBROUTINE matrix_element_factory(matel, eig_id, ikpt, input, atoms, sym, cell, &
@@ -368,9 +432,14 @@ CONTAINS
         TYPE(t_kpts), OPTIONAL, INTENT(IN) :: kpts
 
         INTEGER :: is, num_bands
+        TYPE(t_abc), POINTER :: abc_use(:,:)
 
         CALL ensure_slot(eig_id, ikpt, input, atoms, sym, cell, noco, nococonv, enpara, &
                          lapw, vtot, fmpi, is, num_bands, ev_list, l_both_spinors, kpts)
+
+        !Which frame the operator declared. Most contract against local-frame quantities and
+        !take the set the slot already holds; one that says so gets the global-frame set.
+        abc_use => kslot(is)%abc
 
         !An operator whose result carries Cartesian components keeps them in a store
         !that has no distributed counterpart, so the two cannot be combined. Say so here
@@ -399,10 +468,10 @@ CONTAINS
         !spin channels. The abc coefficients stay per record either way, since each is
         !contracted with its own component.
         IF (ALLOCATED(kslot(is)%zmat_spinor)) THEN
-            CALL matel%calc_matrix_elements(kslot(is)%zmat_spinor, kslot(is)%abc, &
+            CALL matel%calc_matrix_elements(kslot(is)%zmat_spinor, abc_use, &
                                             radfun_store)
         ELSE
-            CALL matel%calc_matrix_elements(kslot(is)%zmat, kslot(is)%abc, &
+            CALL matel%calc_matrix_elements(kslot(is)%zmat, abc_use, &
                                             radfun_store)
         END IF
 

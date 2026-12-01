@@ -19,6 +19,7 @@ Testset: Basic
 | +   | Bulk Cu one iteration,ELPA                   | basic/CuBulk             | mpi,elpa              | Test for ELPA      | -diag,elpa      | 2   |
 | +   | Bulk Cu one iteration,ScaLapack              | basic/CuBulk             | mpi                   | Test for ELPA      | -diag,scalapack | 2   |
 | +   | Bulk Cu one iteration,Chase                  | basic/CuBulk             | mpi,chase             | Test for ELPA      | -diag,chase     | 2   |
+| +   | Bulk Cu one iteration,LAPACK fast            | basic/CuBulk             | bulk                  |                    | -diag,lapack_fast | 1   |
 | +   | Bulk Cu one iteration                        | basic/CuBulk             | fast,bulk             |                    |                 | 2   |
 | +   | Bulk Cu one iteration,DOS                    | basic/CuDOS              | fast,bulk,dos         |                    |                 | 2   |
 | +   | Bulk Cu one iteration,DOS,Orbital decomp.    | basic/CuOrb              | fast,bulk,dos,orbcomp |                    |                 | 2   |
@@ -76,6 +77,7 @@ Testset: DFPT
 | +   | SiC bulk fcc, Gamma only BEC| dfpt/SiCBulk-BEC  | libxc |          |         |   1 |
 | +   | Cu bulk fcc, K-mesh     | dfpt/CuBulkKmesh  | libxc |              |         |   1 |
 | +   | Cu bulk fcc, K-mesh, bfield | dfpt/CuBulk-bfield | libxc |              |         |   1 |
+| +   | Cu bulk fcc, desymmetrized, K-mesh | dfpt/CuBulkDesym | libxc |              |         |   1 |
 | +   | C bulk fcc              | dfpt/CBulk        | libxc | partly ready |         |   1 |
 | +   | C bulk fcc BEC             | dfpt/CBulk-BEC        | libxc | partly ready |         |   1 |
 | +   | Graphene Film           | dfpt/GrapheneFilm | libxc |              |         |   1 |
@@ -193,5 +195,11 @@ Testset: Wannier
 | +   | fcc Fe AFM collinear+SOC, wannierlib O(R)    | wannier/WannFeAFMColSOC | wannierlib,bulk,soc,secvar |         |         | 1   |
 | +   | bcc Fe FM collinear no-SOC, wannierlib O(R)  | wannier/WannFeBcc | wannierlib,bulk |         |         | 1   |
 | +   | fcc Fe AFM noco+SOC, wannierlib O(R)         | wannier/WannFeAFMSOCOps | wannierlib,bulk,soc |         |         | 1   |
+| +   | fcc Fe AFM noco+SOC, k-list in [-1/2,1/2)    | wannier/WannFeAFMSOCKfold | wannierlib,bulk,soc |         |         | 1   |
 | +   | fcc Fe AFM collinear no-SOC, wannierlib O(R) | wannier/WannFeAFMCol | wannierlib,bulk |         |         | 1   |
 | +   | bcc Fe FM collinear, Wannier interpolation   | wannier/WannFeBccInterp | wannierlib,bulk,band |         |         | 1   |
+| +   | Si diamond, two equivalent atoms in one group | wannier/WannSiDiamond | wannierlib,bulk |         |         | 1   |
+| +   | MoS2 monolayer, mirror (det=-1) and vacuum   | wannier/WannMoS2 | wannierlib,film |         |         | 1   |
+| +   | AlN wurtzite, screw axis (tau!=0)            | wannier/WannAlN | wannierlib,bulk |         |         | 1   |
+| +   | bcc Fe collinear, exchange torque (perpmag)  | wannier/WannFeBccTorque | wannierlib,bulk |         |         | 1   |
+| +   | fcc Fe noco, torque with the moment tilted   | wannier/WannFeTilt | wannierlib,bulk |         |         | 1   |

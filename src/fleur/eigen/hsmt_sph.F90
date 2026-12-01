@@ -111,6 +111,7 @@ CONTAINS
       !$acc&   copyin(fmpi%n_size,fmpi%n_rank)&
       !$acc&   copyin(input%l_useapw)&
       !$acc&   copyin(ddn,bs)&
+      !$acc&   copyin(fjgjPr,fjgjPr%fj,fjgjPr%gj)&
       !$acc&   present(fjgj)&
       !$acc&   copyin(fjgjPr,fjgjPr%fj,fjgjPr%gj)&
       !$acc&   present(hmat,smat,hmat%data_c,hmat%data_r,smat%data_r,smat%data_c)
