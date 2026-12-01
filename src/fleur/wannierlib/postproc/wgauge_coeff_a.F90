@@ -140,7 +140,7 @@ CONTAINS
     END DO
     IF (irpt0 == 0) RETURN   ! no R=0 vector (should not happen) -> skip the check
     OPEN(newunit=iu, file='berry_centre_check.dat', status='replace')
-    WRITE(iu,'(a)') '# n  alpha    Re[A_nn(R=0)]        -Re[A_nn(R=0)]       w90_centre(Bohr)'
+    WRITE(iu,'(a)') '# n  alpha    Re[A_nn(R=0)]        -Re[A_nn(R=0)]       w90_centre   (all Angstrom)'
     DO n = 1, nw
       DO a = 1, 3
         aR0 = aw_r(n, n, irpt0, a)
