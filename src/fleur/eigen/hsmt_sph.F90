@@ -113,6 +113,7 @@ CONTAINS
       !$acc&   copyin(ddn,bs)&
       !$acc&   copyin(fjgjPr,fjgjPr%fj,fjgjPr%gj)&
       !$acc&   present(fjgj)&
+      !$acc&   copyin(fjgjPr,fjgjPr%fj,fjgjPr%gj)&
       !$acc&   present(hmat,smat,hmat%data_c,hmat%data_r,smat%data_r,smat%data_c)
 
       !$acc parallel default(none)
@@ -181,7 +182,6 @@ CONTAINS
                                                     & + apw_lo2*fjgjPr%gj(ikGPr,l,isp,igSpinPr) )
                END IF ! useapw
             END DO ! l
-            !$end acc
             ! Set up phase factors
             cph_re = 0.0
             cph_im = 0.0
