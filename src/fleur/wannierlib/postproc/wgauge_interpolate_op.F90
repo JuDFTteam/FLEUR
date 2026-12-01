@@ -189,6 +189,7 @@ CONTAINS
     IF (irank == 0) CALL wgauge_bands_close(ds)
     IF (ALLOCATED(o_r)) DEALLOCATE(o_r)
     IF (ALLOCATED(irvec)) DEALLOCATE(irvec, ndegen)
+    DEALLOCATE(o_interp, oc, oexp, orow, orows)
 #ifdef CPP_MPI
     !> The maximum has to be taken over the WHOLE domain and each rank only saw its own
     !> stretch, so without this the bound below would be checked against a fraction of the
