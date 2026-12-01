@@ -181,6 +181,8 @@ CONTAINS
       WRITE(oUnit,'(a,i0,a)') 'wannierlib velocity interpolation: '// &
         'velocity and berryCurvature written (', np_tot, ' k-points)'
     END IF
+    DEALLOCATE(cvec, vc, vrow, vrows)
+    IF (l_berry) DEALLOCATE(Hbar, Abar, vfull, omega, orows, A_interp)
     CALL timestop('wgauge_interpolate_velocity')
   END SUBROUTINE wgauge_interpolate_velocity
 
