@@ -166,6 +166,12 @@ currents do.
 **A new on-disk format** — one `CASE` in `postproc/wgauge_io.F90`, which is the only file
 that knows any layout.
 
+**A new check** — `testing/tests/invariants/` and `testing/tests/parameterized/` are what
+`run_tests.sh` collects. `testing/small-testcodes/` is not: every program there is declared
+`EXCLUDE_FROM_ALL`, none is registered with `add_test`, and no file under `testing/tests/`
+names one. A check placed there is built only when its target is asked for by name and run
+only by hand, so it will not hold anything that regresses.
+
 ## Layout
 
 ```

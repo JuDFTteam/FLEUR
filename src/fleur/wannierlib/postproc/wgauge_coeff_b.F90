@@ -187,6 +187,13 @@ CONTAINS
   ! One k-point carries the whole statement, since the identity holds per k. Warns and
   ! never aborts: a broken identity is a reason to look, not a reason to stop a run that
   ! may still be wanted for something else.
+  !
+  ! THE SAME IDENTITY IN REAL SPACE IS USELESS, measured rather than assumed. Transforming
+  ! the product gives B(R) = sum_R' H(R') A(R-R'), but the product of two functions
+  ! band-limited to the Wigner-Seitz cell has twice its support, so most of the R-R' it
+  ! asks for are not on the mesh. On a 15-vector mesh 110 of the 225 pairs fall outside
+  ! and the residual comes out at 1.01 of B's own scale: all truncation, no physics.
+  ! Whoever wants to check B against H and A does it here, in k.
   SUBROUTINE wgauge_check_bmn_identity(nb, nw, nnt, k, eig, u_matrix, u_opt, mmn_k, bmesh)
     INTEGER, INTENT(IN) :: nb, nw, nnt, k
     REAL,    INTENT(IN) :: eig(:, :)
