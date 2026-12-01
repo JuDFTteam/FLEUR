@@ -102,9 +102,12 @@ CONTAINS
         TYPE(t_radfun), INTENT(IN) :: radfun(:) !unused, the radial integrals are precomputed in rsoc
 
         INTEGER :: num_bands
-        INTEGER :: n, l, m, lm, ll1, jcof, icof
-        INTEGER :: i, j, j0, i1, j1, na, lm1, m1
-        COMPLEX :: cof_lm
+        INTEGER :: n, l, m, ll1, jcof, icof
+        INTEGER :: j, jl, i1, j1, na, m1
+        INTEGER :: nb, nloc, nl, nrl, nrmax
+        REAL    :: rs
+        COMPLEX :: sa
+        COMPLEX, ALLOCATABLE :: s(:,:,:), b(:,:,:)
 
         IF (.NOT.ALLOCATED(this%mat)) THEN
             CALL judft_bug("soc_calc_matrix_elements: The result matrix is not allocated.")
@@ -122,37 +125,54 @@ CONTAINS
             CALL judft_bug("soc_calc_matrix_elements: The matrix size does not match the abc coefficients.")
         END IF
 
+        !Ket bands handled by this rank: j = n_rank+1, n_rank+1+n_size, ... (row-cyclic),
+        !stored in local column jl = (j-1)/n_size + 1.
+        nb = num_bands
+        nloc = 0
+        IF (this%fmpi%n_rank+1 <= nb) nloc = (nb - this%fmpi%n_rank - 1)/this%fmpi%n_size + 1
+        IF (nloc == 0) RETURN
+        nrmax = SIZE(this%rsoc%rso,1)
+        ALLOCATE(s(nloc, 2*this%atoms%lmaxd+1, nrmax), b(nloc, 2*this%atoms%lmaxd+1, nrmax))
+
         CALL timestart("SOC matrix elements")
         DO n = 1,this%atoms%ntype
          DO j1=1,2
             DO i1=1,2
-               !Distribute the column (ket) band index row-cyclically over the
-               !sub_comm group; for n_size==1/n_rank==0 this is the full 1..num_bands
-               !loop with j0==j, i.e. identical to the serial case.
-               DO j = this%fmpi%n_rank+1, num_bands, this%fmpi%n_size
-                  j0 = (j-1)/this%fmpi%n_size + 1
-                  DO na = 1, this%atoms%neq(n)
-                     DO l = 1,this%atoms%lmax(n)
-                        ll1 = l*(l+1)
+               DO na = 1, this%atoms%neq(n)
+                  DO l = 1,this%atoms%lmax(n)
+                     ll1 = l*(l+1)
+                     nl = 2*l+1
+                     nrl = abc(1,n)%n_r(l)
+                     !s(j,m,jcof) = sum_m1 soangl(l,m1,j1,l,m,i1) * conj(c_j1(j,lm1,jcof))
+                     s(:,1:nl,1:nrl) = CMPLX(0.,0.)
+                     DO jcof = 1,nrl
                         DO m = -l,l
-                           lm = ll1 + m
-                           DO jcof=1,abc(1,n)%n_r(l)
-                              cof_lm = CMPLX(0.,0.)
-                              DO m1 = -l,l
-                                 lm1 = ll1 + m1
-                                 cof_lm = cof_lm + this%rsoc%soangl(l,m1,j1,l,m,i1)*conjg(abc(j1,n)%cof(j,lm1,jcof,na))
-                              ENDDO
-                              DO icof=1,abc(1,n)%n_r(l)
-                                 DO i=1, num_bands
-                                    this%mat(i1,j1)%data_c(i,j0) = this%mat(i1,j1)%data_c(i,j0) +&
-                                    abc(i1,n)%cof(i,lm,icof,na)*this%rsoc%rso(icof,jcof,n,l,i1,j1)*cof_lm
-                                 ENDDO
+                           DO m1 = -l,l
+                              sa = this%rsoc%soangl(l,m1,j1,l,m,i1)
+                              DO jl = 1,nloc
+                                 j = this%fmpi%n_rank + 1 + (jl-1)*this%fmpi%n_size
+                                 s(jl,m+l+1,jcof) = s(jl,m+l+1,jcof) + sa*conjg(abc(j1,n)%cof(j,ll1+m1,jcof,na))
                               ENDDO
                            ENDDO
                         ENDDO
                      ENDDO
-                  ENDDO  ! na
-               ENDDO     ! j-states
+                     !b(j,m,icof) = sum_jcof rso(icof,jcof) * s(j,m,jcof)
+                     b(:,1:nl,1:nrl) = CMPLX(0.,0.)
+                     DO jcof = 1,nrl
+                        DO icof = 1,nrl
+                           rs = this%rsoc%rso(icof,jcof,n,l,i1,j1)
+                           b(:,1:nl,icof) = b(:,1:nl,icof) + rs*s(:,1:nl,jcof)
+                        ENDDO
+                     ENDDO
+                     !mat(i,j) += sum_{m,icof} c_i1(i,lm,icof) * b(j,m,icof)
+                     DO icof = 1,nrl
+                        CALL zgemm('N','T',nb,nloc,nl,CMPLX(1.,0.), &
+                                   abc(i1,n)%cof(:,ll1-l:ll1+l,icof,na),SIZE(abc(i1,n)%cof,1), &
+                                   b(:,:,icof),nloc,CMPLX(1.,0.), &
+                                   this%mat(i1,j1)%data_c,SIZE(this%mat(i1,j1)%data_c,1))
+                     ENDDO
+                  ENDDO ! l
+               ENDDO  ! na
             ENDDO   !i1 spin
          ENDDO !!j1 spin
       ENDDO !n atom types
