@@ -27,9 +27,10 @@ MODULE m_matrix_element_factory
     USE m_types_potden
     USE m_types_mpi
     USE m_types_hybinp, ONLY: t_hybinp
-    USE m_judft, ONLY: judft_error, judft_bug
+    USE m_judft, ONLY: judft_error, judft_bug, timestart, timestop
     USE m_eig66_io, ONLY: read_eig
     USE m_types_matelements
+    USE m_dwigner, ONLY: d_wigner
     IMPLICIT NONE
     PRIVATE
 
@@ -306,13 +307,16 @@ CONTAINS
             num_bands = MIN(num_bands, neig_actual)
         END IF
 
+        CALL timestart("melem radial functions")
         CALL ensure_radial(atoms, input, enpara, fmpi, vtot)
+        CALL timestop("melem radial functions")
 
         !Eigenvectors and abc coefficients for this k-point and band selection. Several
         !k-points are held at once, so asking for a neighbour does not discard the k it is
         !a neighbour of.
         is = acquire_slot(eig_id, ikpt, nrec, layout%layout, l_hit, ev_list)
         IF (.NOT.l_hit) THEN
+            CALL timestart("melem read eigenvectors")
             !Read and select the state vectors
             !TODO: at the secvar_soc call site the eigenvectors are also read in
             !t_secvar%initialize (needed there for the back-transform); a getter
@@ -347,9 +351,12 @@ CONTAINS
                 CALL melem_stack_spinor(kslot(is)%zmat(1), kslot(is)%zmat(2), kslot(is)%zmat_spinor(1))
             END IF
 
+            CALL timestop("melem read eigenvectors")
+
             !Calculate the abc coefficients for all atom types and both spins
             ALLOCATE(kslot(is)%abc(2, atoms%ntype))
             DO n = 1, atoms%ntype
+                CALL timestart("melem abc coefficients")
                 DO jsp = 1, n_comp
                     !A single radial set serves both components of a spinor.
                     jsp_rad = radial_slot(radfun_store, jsp)
@@ -361,15 +368,18 @@ CONTAINS
                                                    radfun_store(n), noco, nococonv, jsp_rad, n, &
                                                    kslot(is)%zmat(MIN(jsp, nrec)))
                 END DO
+                CALL timestop("melem abc coefficients")
                 !The coefficients come out expanded about the local frame of each atom,
                 !which is what lets every atom of a type share one radial set. Here they are
                 !re-expanded about the global frame, once, for everyone: an operator that
                 !contracts them against a quantity carrying no atom index cannot undo a
                 !per-atom rotation afterwards, and one that could would be doing it twice.
+                CALL timestart("melem rotate abc")
                 CALL ensure_wigner(atoms, sym, cell)
                 DO jsp = 1, n_comp
                     CALL kslot(is)%abc(jsp,n)%rot_to_unrotated(wgn_carrier, atoms, sym, n)
                 END DO
+                CALL timestop("melem rotate abc")
                 !A state with no spin structure is its own second channel. Two real
                 !components must never be equated.
                 IF (n_comp == 1) kslot(is)%abc(2,n) = kslot(is)%abc(1,n)
@@ -392,7 +402,6 @@ CONTAINS
     !> a density matrix or a Green function asks for it and stops at the l of a Hubbard
     !> shell, and the one on hybinp exists only along the hybrid-functional path.
     SUBROUTINE ensure_wigner(atoms, sym, cell)
-        USE m_dwigner, ONLY: d_wigner
         TYPE(t_atoms), INTENT(IN) :: atoms
         TYPE(t_sym),   INTENT(IN) :: sym
         TYPE(t_cell),  INTENT(IN) :: cell
@@ -451,6 +460,7 @@ CONTAINS
 
         !Provide the result matrix; its spinor structure (2x2 or single block)
         !follows from the spinor flags of the matrix-element object
+        CALL timestart("melem init_mat")
 #ifdef CPP_MPI
         IF (fmpi%n_size > 1) THEN
             !Eigenvalue parallelization: distribute the matrix blocks row-cyclically
@@ -462,6 +472,7 @@ CONTAINS
 #else
         CALL matel%init_mat(num_bands)
 #endif
+        CALL timestop("melem init_mat")
 
         !Compute the matrix elements. zmat is the state at this k-point in as few matrices
         !as it takes: one when it is a whole spinor, two when the records are independent

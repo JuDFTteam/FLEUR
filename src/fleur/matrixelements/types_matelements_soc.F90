@@ -144,6 +144,7 @@ CONTAINS
                      nl = 2*l+1
                      nrl = abc(1,n)%n_r(l)
                      !s(j,m,jcof) = sum_m1 soangl(l,m1,j1,l,m,i1) * conj(c_j1(j,lm1,jcof))
+                     CALL timestart("SOC angular contraction")
                      s(:,1:nl,1:nrl) = CMPLX(0.,0.)
                      DO jcof = 1,nrl
                         DO m = -l,l
@@ -156,6 +157,8 @@ CONTAINS
                            ENDDO
                         ENDDO
                      ENDDO
+                     CALL timestop("SOC angular contraction")
+                     CALL timestart("SOC radial contraction")
                      !b(j,m,icof) = sum_jcof rso(icof,jcof) * s(j,m,jcof)
                      b(:,1:nl,1:nrl) = CMPLX(0.,0.)
                      DO jcof = 1,nrl
@@ -164,6 +167,8 @@ CONTAINS
                            b(:,1:nl,icof) = b(:,1:nl,icof) + rs*s(:,1:nl,jcof)
                         ENDDO
                      ENDDO
+                     CALL timestop("SOC radial contraction")
+                     CALL timestart("SOC zgemm")
                      !mat(i,j) += sum_{m,icof} c_i1(i,lm,icof) * b(j,m,icof)
                      DO icof = 1,nrl
                         CALL zgemm('N','T',nb,nloc,nl,CMPLX(1.,0.), &
@@ -171,6 +176,7 @@ CONTAINS
                                    b(:,:,icof),nloc,CMPLX(1.,0.), &
                                    this%mat(i1,j1)%data_c,SIZE(this%mat(i1,j1)%data_c,1))
                      ENDDO
+                     CALL timestop("SOC zgemm")
                   ENDDO ! l
                ENDDO  ! na
             ENDDO   !i1 spin
