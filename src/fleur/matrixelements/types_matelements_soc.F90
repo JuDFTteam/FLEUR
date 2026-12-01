@@ -122,6 +122,7 @@ CONTAINS
             CALL judft_bug("soc_calc_matrix_elements: The matrix size does not match the abc coefficients.")
         END IF
 
+        CALL timestart("SOC matrix elements")
         DO n = 1,this%atoms%ntype
          DO j1=1,2
             DO i1=1,2
@@ -155,6 +156,7 @@ CONTAINS
             ENDDO   !i1 spin
          ENDDO !!j1 spin
       ENDDO !n atom types
+      CALL timestop("SOC matrix elements")
 
       !> The result is conj(<i|H_so|j>) = sum c_i*conj(c_j)*conj(soangl(i-part,j-part)),
       !> and conj(soangl(a,b)) = soangl(b,a) as soangl is Hermitian.
