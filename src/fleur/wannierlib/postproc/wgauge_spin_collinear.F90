@@ -259,10 +259,43 @@ CONTAINS
       INTEGER, INTENT(IN) :: distk(:)
       TYPE(t_mpi), INTENT(IN) :: fmpi
 
-      INTEGER :: nb, nw, n2, nkl, kl, gk, iu, irpt, i, j, kk, is, js, ib, jb, ic, nrpts
-      INTEGER, ALLOCATABLE :: gk_loc(:), irvec(:, :), ndegen(:)
+      INTEGER :: nrpts
+      INTEGER, ALLOCATABLE :: irvec(:, :), ndegen(:)
+      COMPLEX, ALLOCATABLE :: sr(:, :, :, :)
+
+      CALL wgauge_soc_collinear_build(num_wann, soc4, v_ch, cell, kpts, distk, fmpi, &
+                                      sr, irvec, ndegen, nrpts)
+      IF (fmpi%irank == 0) THEN
+         CALL wgauge_write_realspace(sr, irvec, ndegen, nrpts, 2*num_wann, 4, 'spinor2x2', wannierlib_export_file('rssocmat.1'), fmpi%irank)
+         WRITE (oUnit, '(a,i0,a)') 'wannierlib: wrote rssocmat.1 (2N collinear spin-orbit, ', nrpts, ' R-vectors, distributed FT)'
+      END IF
+      IF (ALLOCATED(sr)) DEALLOCATE (sr)
+      IF (ALLOCATED(irvec)) DEALLOCATE (irvec, ndegen)
+   END SUBROUTINE wgauge_soc_collinear
+
+   SUBROUTINE wgauge_soc_collinear_build(num_wann, soc4, v_ch, cell, kpts, distk, fmpi, &
+                                         sr, irvec, ndegen, nrpts)
+      INTEGER, INTENT(IN) :: num_wann
+      !> The four spin blocks of H_SOC on this rank's k-slice, in the Bloch basis:
+      !> (num_bands, num_bands, 4, nk_loc), ordered (1,1) (1,2) (2,1) (2,2).
+      COMPLEX, INTENT(IN) :: soc4(:, :, :, :)
+      COMPLEX, INTENT(IN) :: v_ch(:, :, :, :)
+      TYPE(t_cell), INTENT(IN) :: cell
+      TYPE(t_kpts), INTENT(IN) :: kpts
+      INTEGER, INTENT(IN) :: distk(:)
+      TYPE(t_mpi), INTENT(IN) :: fmpi
+
+      !> The 2N operator on the Wigner-Seitz mesh, and the mesh it lives on. Handed back
+      !> rather than written here so that one build serves both the real-space file and
+      !> the interpolation: the two differ only in what they do with sr.
+      COMPLEX, ALLOCATABLE, INTENT(OUT) :: sr(:, :, :, :)   !< (2nw, 2nw, nrpts, 4)
+      INTEGER, ALLOCATABLE, INTENT(OUT) :: irvec(:, :), ndegen(:)
+      INTEGER,              INTENT(OUT) :: nrpts
+
+      INTEGER :: nb, nw, n2, nkl, kl, gk, i, j, kk, is, js, ib, jb, ic
+      INTEGER, ALLOCATABLE :: gk_loc(:)
       COMPLEX, ALLOCATABLE :: tmp(:, :), blk(:, :)
-      COMPLEX, ALLOCATABLE :: soc_loc(:, :, :, :), s1(:, :, :), sr(:, :, :, :)
+      COMPLEX, ALLOCATABLE :: soc_loc(:, :, :, :), s1(:, :, :)
 
       nb = SIZE(soc4, 1); nw = num_wann; n2 = 2*nw
 
@@ -272,14 +305,14 @@ CONTAINS
       IF (SIZE(v_ch) == 0) CALL juDFT_error( &
          "wgauge_soc_collinear: no gauge was kept for this operator", &
          hint="the run has to ask for it before the channels are wannierised", &
-         calledby="wgauge_soc_collinear")
+         calledby="wgauge_soc_collinear_build")
       IF (SIZE(v_ch, 1) /= nb .OR. SIZE(v_ch, 2) /= nw .OR. SIZE(v_ch, 4) /= 2) &
          CALL juDFT_error("wgauge_soc_collinear: the gauges do not match the manifold", &
                           hint=manifold_sizes(v_ch, nb, nw), &
-                          calledby="wgauge_soc_collinear")
+                          calledby="wgauge_soc_collinear_build")
       IF (SIZE(soc4, 3) /= 4) CALL juDFT_error( &
          "wgauge_soc_collinear: the SOC operator did not keep its four spin blocks", &
-         calledby="wgauge_soc_collinear")
+         calledby="wgauge_soc_collinear_build")
 
       nkl = COUNT(distk == fmpi%irank); ALLOCATE (gk_loc(nkl)); j = 0
       DO i = 1, SIZE(distk)
@@ -287,7 +320,7 @@ CONTAINS
       END DO
       IF (SIZE(soc4, 4) < nkl) CALL juDFT_error( &
          "wgauge_soc_collinear: fewer SOC slices than k-points on this rank", &
-         calledby="wgauge_soc_collinear")
+         calledby="wgauge_soc_collinear_build")
 
       ALLOCATE (tmp(nb, nw), blk(nw, nw))
       ALLOCATE (soc_loc(n2, n2, 4, MAX(1, nkl)), source=CMPLX(0.0, 0.0))
@@ -313,14 +346,8 @@ CONTAINS
          IF (kk == 1) ALLOCATE (sr(n2, n2, nrpts, 4))
          sr(:, :, :, kk) = s1; DEALLOCATE (s1)
       END DO
-      IF (fmpi%irank == 0) THEN
-         CALL wgauge_write_realspace(sr, irvec, ndegen, nrpts, n2, 4, 'spinor2x2', wannierlib_export_file('rssocmat.1'), fmpi%irank)
-         WRITE (oUnit, '(a,i0,a)') 'wannierlib: wrote rssocmat.1 (2N collinear spin-orbit, ', nrpts, ' R-vectors, distributed FT)'
-      END IF
       DEALLOCATE (soc_loc, gk_loc)
-      IF (ALLOCATED(sr)) DEALLOCATE (sr)
-      IF (ALLOCATED(irvec)) DEALLOCATE (irvec, ndegen)
-   END SUBROUTINE wgauge_soc_collinear
+   END SUBROUTINE wgauge_soc_collinear_build
 
    !> The cross-spin exchange-field block over the whole mesh, in the Bloch basis and in
    !> the format the classic route writes as updown.perpmag: a title, nbnd/nkpt/nbnd, and
