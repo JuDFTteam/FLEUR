@@ -196,6 +196,7 @@ CONTAINS
       END IF
 
 ! Allocations
+      CALL timestart("abcof setup")
       CALL fjgj%alloc(MAXVAL(lapw%nv), atoms%lmaxd, jspin, noco)
       ! abCoeffs is allocated per atom below and filled in hsmt_ab.
       ALLOCATE (abTemp(SIZE(this%cof, 1), 0:2*SIZE(this%cof, 2) - 1))
@@ -206,6 +207,7 @@ CONTAINS
 ! Initializations
       acof_size = size(this%cof, 1)
 !$acc enter data create(abTemp,fjgj,fjgj%fj,fjgj%gj,work_c)
+      CALL timestop("abcof setup")
       
 
 !Use inversion symmetry explicitely
@@ -318,12 +320,16 @@ CONTAINS
             ! With the abCoeffs storage active the array may come from there (l_reused).
             l_reused = .FALSE.
             abSize = hsmt_ab_size(atoms, iType, .FALSE.)
+            CALL timestart("abCoeffs alloc")
             l_reused = abcoeff_store_alloc(abCoeffs, abSize, lapw%nv(iintsp), lapw%nk, iintsp, jspin, iAtom, .FALSE., .TRUE.)
+            CALL timestop("abCoeffs alloc")
+            CALL timestart("abCoeffs enter data")
             IF (l_reused) THEN
                !$acc enter data copyin(abCoeffs)
             ELSE
                !$acc enter data create(abCoeffs)
             END IF
+            CALL timestop("abCoeffs enter data")
             CALL hsmt_ab(sym, atoms, noco, nococonv, jspin, iintsp, iType, iAtom, cell, lapw, fjgj, abCoeffs, abSize, .FALSE., l_store=.TRUE., l_skip=l_reused)
 !!$acc end data
             CALL timestop("hsmt_ab")
@@ -355,6 +361,7 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
             CALL timestop("gemm")
             ! Release the device copy and the host array before the next call.
             ! the storage keeps the host copy
+            CALL timestart("abcof release abCoeffs")
             IF (l_use_abcoeff_store) THEN
                !$acc update self(abCoeffs)
             END IF
@@ -362,6 +369,7 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
             ! Hand abCoeffs to the optional store for later reuse (no-op unless on).
             CALL abcoeff_store_save(abCoeffs, lapw%nk, iintsp, jspin, iAtom, .FALSE.)
             IF (ALLOCATED(abCoeffs)) DEALLOCATE(abCoeffs)
+            CALL timestop("abcof release abCoeffs")
 
             CALL timestart("local orbitals")
 ! Treatment of local orbitals
@@ -429,9 +437,11 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
             CALL timestop("local orbitals")
          END DO ! loop over interstitial spin
       END DO ! loop over atoms
+      CALL timestart("abcof exit data")
 !$acc exit data delete(abTemp,fjgj%fj,fjgj%gj,work_c)
 !$acc exit data delete(fjgj)
       DEALLOCATE (work_c)
+      CALL timestop("abcof exit data")
 
 ! Treatment of atoms inversion symmetric to others (never reached for SOC)
       IF (l_useinversionsym) THEN
@@ -505,6 +515,7 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
       REAL, ALLOCATABLE    :: s2h_v(:), eig_ne(:)
 
       CALL timestart("abcof")
+      CALL timestart("force arrays zero")
       force%acoflo  = CMPLX(0.0,0.0)
       force%bcoflo  = CMPLX(0.0,0.0)
       force%e1cof   = CMPLX(0.0,0.0)
@@ -512,6 +523,7 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
       force%aveccof = CMPLX(0.0,0.0)
       force%bveccof = CMPLX(0.0,0.0)
       force%cveccof = CMPLX(0.0,0.0)
+      CALL timestop("force arrays zero")
 ! Checks
       IF (zmat%l_real) THEN
          IF (noco%l_noco) CALL judft_bug("BUG in abcof, l_noco but real?")
@@ -548,6 +560,7 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
       END IF
 
 ! Allocations
+      CALL timestart("abcof setup")
       CALL fjgj%alloc(MAXVAL(lapw%nv), atoms%lmaxd, jspin, noco)
       ! abCoeffs is allocated per atom below and filled in hsmt_ab.
       ALLOCATE (abTemp(SIZE(this%cof, 1), 0:2*SIZE(this%cof, 2) - 1))
@@ -564,6 +577,7 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
       acof_size = size(this%cof, 1)
 !$acc enter data create(abTemp,fjgj,fjgj%fj,fjgj%gj,work_c)
 !$acc enter data create(lhs,abB,resA,resB,s2h_v,fgpl) copyin(eig_ne)
+      CALL timestop("abcof setup")
 
 
 !Use inversion symmetry explicitely
@@ -608,16 +622,22 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
             ! With the abCoeffs storage active the array may come from there (l_reused).
             l_reused = .FALSE.
             abSize = hsmt_ab_size(atoms, iType, .FALSE.)
+            CALL timestart("abCoeffs alloc")
             l_reused = abcoeff_store_alloc(abCoeffs, abSize, lapw%nv(iintsp), lapw%nk, iintsp, jspin, iAtom, .FALSE., .TRUE.)
+            CALL timestop("abCoeffs alloc")
+            CALL timestart("abCoeffs enter data")
             IF (l_reused) THEN
                !$acc enter data copyin(abCoeffs)
             ELSE
                !$acc enter data create(abCoeffs)
             END IF
+            CALL timestop("abCoeffs enter data")
             CALL hsmt_ab(sym, atoms, noco, nococonv, jspin, iintsp, iType, iAtom, cell, lapw, fjgj, abCoeffs, abSize, .FALSE., l_store=.TRUE., l_skip=l_reused)
 !!$acc end data
             ! work_c and abCoeffs were filled on the device; the force part below runs on the host
+            CALL timestart("abCoeffs/work_c D2H")
             !$acc update self(abCoeffs,work_c)
+            CALL timestop("abCoeffs/work_c D2H")
             ! rows 1..nA: A for all lm; rows nA+1..abSize: B of the LAPW channels (boff)
             boff(0:atoms%lmax(iType)) = atoms%udot_rows(atoms%lmax(iType), iType)
             CALL timestop("hsmt_ab")
@@ -679,6 +699,7 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
             CALL timestop("force contributions")
             ! Release the device copy and the host array before the next call.
             ! the storage keeps the host copy
+            CALL timestart("abcof release abCoeffs")
             IF (l_use_abcoeff_store) THEN
                !$acc update self(abCoeffs)
             END IF
@@ -686,6 +707,7 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
             ! Hand abCoeffs to the optional store for later reuse (no-op unless on).
             CALL abcoeff_store_save(abCoeffs, lapw%nk, iintsp, jspin, iAtom, .FALSE.)
             IF (ALLOCATED(abCoeffs)) DEALLOCATE(abCoeffs)
+            CALL timestop("abcof release abCoeffs")
 
 
             CALL timestart("local orbitals")
@@ -762,10 +784,12 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
             CALL timestop("local orbitals")
          END DO ! loop over interstitial spin
       END DO ! loop over atoms
+      CALL timestart("abcof exit data")
 !$acc exit data delete(abTemp,fjgj%fj,fjgj%gj,work_c)
 !$acc exit data delete(lhs,abB,resA,resB,s2h_v,fgpl,eig_ne)
 !$acc exit data delete(fjgj)
       DEALLOCATE (work_c)
+      CALL timestop("abcof exit data")
 
 
 ! Treatment of atoms inversion symmetric to others (never reached for SOC)

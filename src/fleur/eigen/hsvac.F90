@@ -123,6 +123,7 @@ CONTAINS
 
                !---> update hamiltonian and overlap matrices
                IF (iSpinPr==iSpin) THEN
+                  CALL timestart("hsvac: S update")
                   !$OMP PARALLEL DO DEFAULT(shared) SCHEDULE(dynamic,4) &
                   !$OMP& PRIVATE(ikG,ikG0,ikG2,ikGPr,sij,apw_lo)
                   DO ikG = fmpi%n_rank + 1, lapw%nv(iSpin), fmpi%n_size
@@ -165,9 +166,11 @@ CONTAINS
                      END IF
                   END DO
                   !$OMP END PARALLEL DO
+                  CALL timestop("hsvac: S update")
                END IF
 
                !--->    hamiltonian update
+               CALL timestart("hsvac: H update")
                !$OMP PARALLEL DO DEFAULT(shared) SCHEDULE(dynamic,4) &
                !$OMP& PRIVATE(ikG,ikG0,ikG2,ikGPr,ikGPr2,hij)
                DO ikG = fmpi%n_rank+1,lapw%nv(iSpin),fmpi%n_size
@@ -189,6 +192,7 @@ CONTAINS
                   END DO
                END DO
                !$OMP END PARALLEL DO
+               CALL timestop("hsvac: H update")
                !--->    end of loop over different parts of the potential matrix
             END DO
             !---> end of loop over vacua

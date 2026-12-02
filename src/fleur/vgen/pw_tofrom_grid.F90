@@ -4,6 +4,7 @@
 ! of the MIT license as expressed in the LICENSE file in more detail.
 !--------------------------------------------------------------------------------
 MODULE m_pw_tofrom_grid
+   USE m_juDFT
    USE m_types_fftGrid
    USE m_types_xcpot
    USE m_grdrsis
@@ -153,6 +154,7 @@ CONTAINS
        ENDIF
     END IF
 !    if (gmaxz>0.0) write(*,*) "Present in pw_to_grid"
+    CALL timestart("pw_to_grid: rho on grid")
     IF (PRESENT(rho)) THEN
     !Put den_pw on grid and store into rho(:,1:2)
         DO js=1,jspins
@@ -198,6 +200,8 @@ CONTAINS
           END DO
        ENDIF
     ENDIF
+    CALL timestop("pw_to_grid: rho on grid")
+    CALL timestart("pw_to_grid: gradients")
     IF (dograds) THEN
       IF (PRESENT(xcpot)) THEN
          CALL xcpot%alloc_gradients(griddim,jspins,grad)
@@ -356,6 +360,7 @@ CONTAINS
        END IF
 
     ENDIF
+    CALL timestop("pw_to_grid: gradients")
     rhoCutGrad = 3.0e-6
     IF (PRESENT(rho)) THEN
        WHERE(ABS(rho) < d_15) rho = d_15
@@ -415,17 +420,22 @@ CONTAINS
     ALLOCATE ( fg3(stars%ng3) )
     DO js = 1,SIZE(v_in,2)
        fftgrid%grid=v_in(0:,js)
+       call timestart("pw_from_grid: FFT")
        call fftgrid%perform_fft(forward=.true.)
+       call timestop("pw_from_grid: FFT")
+       call timestart("pw_from_grid: takeField")
        if (gmaxz>0.0) then
           call fftgrid%takeFieldFromGrid(stars,fg3,gmax,gmaxz)
        else
           call fftgrid%takeFieldFromGrid(stars,fg3,gmax)
        END IF
+       call timestop("pw_from_grid: takeField")
        v_out_pw(:,js) = v_out_pw(:,js) + fg3(:)
 
        !----> add to warped coulomb potential
        IF (present(v_out_pw_w)) THEN
          if (size(fftgrid%grid)==size(stars%ufft)) THEN
+            call timestart("pw_from_grid: warped")
             fftgrid%grid=v_in(0:,js)*stars%ufft
             call fftgrid%perform_fft(forward=.true.)
             if (gmaxz>0.0) then
@@ -433,6 +443,7 @@ CONTAINS
             else
                call fftgrid%takeFieldFromGrid(stars,fg3,gmax)
             end if
+            call timestop("pw_from_grid: warped")
             fg3 = fg3*stars%nstr
          else
           call convol(stars,fg3)

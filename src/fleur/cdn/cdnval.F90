@@ -327,11 +327,18 @@ CONTAINS
          DO itype = 1, atoms%ntype
             abc_itype=min(itype,size(abc,2)) !abc might be only needed for a single itype
             DO ispin = jsp_start, jsp_end
-               IF (input%l_f) CALL force%init2(noccbd, input, atoms)
+               IF (input%l_f) THEN
+                  CALL timestart("force init2")
+                  CALL force%init2(noccbd, input, atoms)
+                  CALL timestop("force init2")
+               END IF
+               CALL timestart("abc init")
                call abc(ispin, abc_itype)%init(input, atoms, noccbd, itype)
+               CALL timestop("abc init")
                call abc(ispin, abc_itype)%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, zMat)
                DO ispinpr = jsp_start, ispin
                   ispin123 = merge(ispin, 3, ispin == ispinpr) !sometimes the "3rd" spin is the off-diagonal part
+                  CALL timestart("MT dos/mcd/orbcomp/slab/orbmom")
                   !Calculate the density matrix for LDA+U and related methods
                   IF (atoms%n_u + atoms%n_opc .GT. 0) THEN
                      CALL n_mat(atoms, radfun(itype), sym, noccbd, we, abc(ispin, abc_itype), &
@@ -362,6 +369,7 @@ CONTAINS
                   IF (noco%l_soc .AND. ispin == ispinpr .AND. l_moessbauerHFF &
                       .AND. PRESENT(moessbauerParams)) &
                      CALL orb%calc_hff_orbital(atoms, radfun(itype), itype, ispin, moessbauerParams%hypFineContribs(:, itype, ispin, 3))
+                  CALL timestop("MT dos/mcd/orbcomp/slab/orbmom")
 
                   !Now calculate the density matrix as needed to construct the charge
                   call denmatrix(ispin, ispinpr, itype)%rhonmt(atoms, sphhar, we, noccbd, itype, &

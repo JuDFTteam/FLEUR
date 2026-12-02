@@ -69,71 +69,103 @@ contains
       complex, allocatable     :: work_c(:)
 
       call timestart("CUDA GEV")
+      call timestart("cuda: init handle")
       call cuda_init_handle()
+      call timestop("cuda: init handle")
 
+      call timestart("cuda: alloc")
       allocate (t_mat::zmat)
       allocate (eig_tmp(hmat%matsize1))
       call zmat%alloc(hmat%l_real, hmat%matsize1, ne)
+      call timestop("cuda: alloc")
     !!$acc Data copyin(hmat,smat)
       if (hmat%l_real) then
          associate (h => hmat%data_r, s => smat%data_r)
             ! only the eigenvectors in the first ne_found columns of h are copied back
+            call timestart("cuda: H2D")
             !$ACC DATA copyin(s,h) COPYOUT(eig_tmp)
+            call timestop("cuda: H2D")
+            call timestart("cuda: bufferSize")
             !$ACC HOST_DATA USE_DEVICE(s,h,eig_tmp)
             istat = cusolverDnDsygvdx_bufferSize(handle, CUSOLVER_EIG_TYPE_1, CUSOLVER_EIG_MODE_VECTOR, CUSOLVER_EIG_RANGE_I, &
                                                  CUBLAS_FILL_MODE_UPPER, hmat%matsize1, h, hmat%matsize1, &
                                                  s, smat%matsize1, 0.0, 0.0, 1, ne, ne_found, eig_tmp, lwork_d)
             !$acc end host_data
             if (istat /= CUSOLVER_STATUS_SUCCESS) call judft_error('cusolverDnZhegvdx_buffersize failed')
+            call timestop("cuda: bufferSize")
+            call timestart("cuda: work alloc")
             allocate (work_d(lwork_d))
             !$ACC DATA create(work_d,devinfo)
+            call timestop("cuda: work alloc")
+            call timestart("cuda: solve")
             !$ACC HOST_DATA USE_DEVICE(s,h,eig_tmp,work_d,devinfo)
             istat = cusolverDnDsygvdx(handle, CUSOLVER_EIG_TYPE_1, CUSOLVER_EIG_MODE_VECTOR, CUSOLVER_EIG_RANGE_I, &
                                       CUBLAS_FILL_MODE_UPPER, hmat%matsize1, h, hmat%matsize1, &
                                       s, smat%matsize1, 0.0, 0.0, 1, ne, ne_found, eig_tmp, work_d, lwork_d, devinfo(1))
             !$ACC END HOST_DATA
             !$acc update self(devinfo)
+            call timestop("cuda: solve")
             !$ACC END DATA
+            call timestart("cuda: D2H")
             if (istat == CUSOLVER_STATUS_SUCCESS .and. devinfo(1) == 0) then
                !$acc update self(h(:, 1:ne_found))
             end if
+            call timestop("cuda: D2H")
+            call timestart("cuda: end data")
             !$ACC END DATA
+            call timestop("cuda: end data")
             if (istat /= CUSOLVER_STATUS_SUCCESS) call judft_error('cusolverDnDsygvdx failed')
             if (devinfo(1) /= 0) call judft_error("cusolverDnDsygvdx failed", no=devinfo(1))
+            call timestart("cuda: copy to zmat")
             ne = ne_found
             call zmat%alloc(hmat%l_real, hmat%matsize1, ne_found)
             zmat%data_r = h(:, :ne_found)
             eig = eig_tmp(:ne)
+            call timestop("cuda: copy to zmat")
          end associate
       else
          associate (h => hmat%data_c, s => smat%data_c)
+            call timestart("cuda: H2D")
             !$ACC DATA copyin(s,h) COPYOUT(eig_tmp)
+            call timestop("cuda: H2D")
+            call timestart("cuda: bufferSize")
             !$ACC HOST_DATA USE_DEVICE(s,h,eig_tmp)
             istat = cusolverDnZhegvdx_bufferSize(handle, CUSOLVER_EIG_TYPE_1, CUSOLVER_EIG_MODE_VECTOR, CUSOLVER_EIG_RANGE_I, &
                                                  CUBLAS_FILL_MODE_UPPER, hmat%matsize1, h, hmat%matsize1, &
                                                  s, smat%matsize1, 0.0, 0.0, 1, ne, ne_found, eig_tmp, lwork_d)
             !$acc end host_data
             if (istat /= CUSOLVER_STATUS_SUCCESS) write (*, *) 'cusolverDnZhegvdx_buffersize failed'
+            call timestop("cuda: bufferSize")
+            call timestart("cuda: work alloc")
             allocate (work_c(lwork_d))
             !$ACC DATA create(work_c,devinfo)
+            call timestop("cuda: work alloc")
+            call timestart("cuda: solve")
             !$ACC HOST_DATA USE_DEVICE(s,h,eig_tmp,work_c,devinfo)
             istat = cusolverDnZhegvdx(handle, CUSOLVER_EIG_TYPE_1, CUSOLVER_EIG_MODE_VECTOR, CUSOLVER_EIG_RANGE_I, &
                                       CUBLAS_FILL_MODE_UPPER, hmat%matsize1, h, hmat%matsize1, &
                                       s, smat%matsize1, 0.0, 0.0, 1, ne, ne_found, eig_tmp, work_c, lwork_d, devinfo(1))
             !$ACC END HOST_DATA
             !$acc update self(devinfo)
+            call timestop("cuda: solve")
             if (istat /= CUSOLVER_STATUS_SUCCESS) then
                write (*, *) devinfo
                call judft_error('cusolverDnZhegvdx failed')
             end if
             if (devinfo(1) /= 0) call judft_error("cusolverDnZhegvdx failed", no=devinfo(1))
             !$ACC END DATA
+            call timestart("cuda: D2H")
             !$acc update self(h(:, 1:ne_found))
+            call timestop("cuda: D2H")
+            call timestart("cuda: end data")
             !$ACC END DATA
+            call timestop("cuda: end data")
+            call timestart("cuda: copy to zmat")
             ne = ne_found
             call zmat%alloc(hmat%l_real, hmat%matsize1, ne_found)
             zmat%data_c = h(:, :ne_found)
             eig = eig_tmp(:ne)
+            call timestop("cuda: copy to zmat")
 
          end associate
       end if

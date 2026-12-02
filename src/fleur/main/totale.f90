@@ -103,6 +103,7 @@ CONTAINS
 
     !CALL den%init(stars,atoms,sphhar,vacuum,noco ,input%jspins,.FALSE.,POTDEN_TYPE_DEN)
     IF (fmpi%irank==0) THEN
+       CALL timestart("totale: energy terms")
        WRITE (oUnit,FMT=8000)
 8000   FORMAT (/,/,/,5x,'t o t a l  e n e r g y')
        !
@@ -245,13 +246,18 @@ CONTAINS
           WRITE (oUnit,FMT=8081) results%tote-0.5e0*results%ts
        END IF
 
+       CALL timestop("totale: energy terms")
+
        ! vdW D3 Grimme contribution
+       CALL timestart("totale: vdW")
        IF (btest(input%vdW,0)) THEN
          if (.not.allocated(results%force_vdw)) ALLOCATE(results%force_vdW(3,atoms%ntype))
          call vdW_fleur_grimme(input,atoms,sym,cell,results%e_vdW,results%force_vdw)
       ENDIF
+      CALL timestop("totale: vdW")
       !ADD vdW contribution to energy (is zero if no vdW was evaluated)
       results%tote=results%tote+results%e_vdW
+      CALL timestart("totale: XML output")
       WRITE(attributes(1),'(f20.10)') results%tote
        WRITE(attributes(2),'(a)') 'Htr'
        WRITE(attributes(3),'(a)') 'HF'
@@ -289,6 +295,7 @@ CONTAINS
        CALL writeXMLElementFormPoly('freeEnergy',(/'value'/),(/results%tote-results%ts/),reshape((/38,20/),(/1,2/)))
        CALL writeXMLElementFormPoly('extrapolationTo0K',(/'value'/),(/results%tote-0.5e0*results%ts/),reshape((/31,20/),(/1,2/)))
        CALL closeXMLElement('totalEnergy')
+       CALL timestop("totale: XML output")
 8060   FORMAT (/,/,' ---->    total energy=',t40,f20.10,' htr')
 8061   FORMAT (/,/,' ----> HF total energy=',t40,f20.10,' htr')
 8050   FORMAT (/,10x,'Madelung term for atom type:',i3,t40,f20.10)
