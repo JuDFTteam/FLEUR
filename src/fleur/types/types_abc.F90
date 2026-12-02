@@ -7,6 +7,7 @@
 MODULE m_types_abc
 #ifdef _OPENACC
    use cublas
+   use cudafor
 #define CPP_ACC acc
 #define CPP_OMP no_OMP_used
 #define zgemm_acc cublaszgemm
@@ -143,6 +144,9 @@ CONTAINS
       INTEGER :: i, j, iLAPW, l, lm, nap, jAtom, lmp, m, nkvec, iAtom, acof_size, iAtom_l, jatom_l
       INTEGER :: inv_f, ilo, iintsp, nintsp, nvmax, lo, inap, abSize, nbasf, islot
       INTEGER :: nA, nB, na1, na2
+#ifdef _OPENACC
+      INTEGER :: istat
+#endif
       INTEGER :: boff(0:atoms%lmaxd)
       REAL    :: tmk, qss(3)
       COMPLEX :: phase, term1, ctmp
@@ -321,6 +325,7 @@ CONTAINS
 ! Force contributions, with work_c and abCoeffs still on the device
             IF (l_force) THEN
                CALL timestart("force contributions")
+               CALL timestart("force: (k+G) setup")
                DO iLAPW = 1, nvmax
                   fg(:) = MERGE(lapw%gvec(:, iLAPW, iintsp), lapw%gvec(:, iLAPW, jspin), noco%l_ss) + qss
                   fk = lapw%bkpt + fg(:)
@@ -331,8 +336,10 @@ CONTAINS
                   fgpl(:, iLAPW) = MATMUL(fgr, cell%bmat)
                END DO
                !$acc update device(s2h_v,fgpl)
+               CALL timestop("force: (k+G) setup")
 
                ! The four force terms share one ZGEMM with the A and one with the B coefficients
+               CALL timestart("force: lhs")
                !$CPP_OMP PARALLEL DO default(shared) private(iLAPW,i)
                !$acc parallel loop collapse(2) present(lhs,work_c,s2h_v,fgpl,eig_ne)
                DO iLAPW = 1, nvmax
@@ -344,7 +351,9 @@ CONTAINS
                   END DO
                END DO
                !$CPP_OMP END PARALLEL DO
+               CALL timestop("force: lhs")
 
+               CALL timestart("force: ZGEMM")
 !$acc host_data use_device(lhs,abCoeffs,resA)
                CALL zgemm_acc("N", "T", 4*ne, nA, nvmax, CMPLX(1.0, 0.0), lhs, 4*ne, abCoeffs, SIZE(abCoeffs, 1), &
                               CMPLX(0.0, 0.0), resA, 4*ne)
@@ -361,8 +370,16 @@ CONTAINS
                                  CMPLX(0.0, 0.0), resB, 4*ne)
 !$acc end host_data
                END IF
+#ifdef _OPENACC
+               ! cuBLAS runs asynchronously; wait so that the timer covers the ZGEMMs
+               istat = cudaDeviceSynchronize()
+#endif
+               CALL timestop("force: ZGEMM")
+               CALL timestart("force: resA/resB D2H")
                !$acc update self(resA,resB)
+               CALL timestop("force: resA/resB D2H")
 
+               CALL timestart("force: accumulate")
                force%e1cof(:ne, 0:nA-1, iAtom) = force%e1cof(:ne, 0:nA-1, iAtom) + resA(:ne, :)
                DO i = 1, 3
                   force%aveccof(i, :ne, 0:nA-1, iAtom) = force%aveccof(i, :ne, 0:nA-1, iAtom) + resA(i*ne+1:(i+1)*ne, :)
@@ -373,6 +390,7 @@ CONTAINS
                      CALL add_udot_rows(force%bveccof(i, :, :, iAtom), resB(i*ne+1:(i+1)*ne, :nB), boff(0:atoms%lmax(iType)), nA)
                   END DO
                END IF
+               CALL timestop("force: accumulate")
                CALL timestop("force contributions")
             END IF
 
