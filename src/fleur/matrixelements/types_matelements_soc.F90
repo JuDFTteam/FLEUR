@@ -102,12 +102,10 @@ CONTAINS
         TYPE(t_radfun), INTENT(IN) :: radfun(:) !unused, the radial integrals are precomputed in rsoc
 
         INTEGER :: num_bands
-        INTEGER :: n, l, m, ll1, jcof, icof
-        INTEGER :: j, jl, i1, j1, na, m1
-        INTEGER :: nb, nloc, nl, nrl, nrmax
-        REAL    :: rs
-        COMPLEX :: sa
-        COMPLEX, ALLOCATABLE :: s(:,:,:), b(:,:,:)
+        INTEGER :: n, l, m, m1, ll1, icof, jcof, c, c1, c2
+        INTEGER :: j, jl, i1, j1, na, neq
+        INTEGER :: nb, nloc, nl, nrl, ka, ktot
+        COMPLEX, ALLOCATABLE :: ca(:,:,:), cc(:,:,:), bm(:,:), mm(:,:)
 
         IF (.NOT.ALLOCATED(this%mat)) THEN
             CALL judft_bug("soc_calc_matrix_elements: The result matrix is not allocated.")
@@ -131,61 +129,71 @@ CONTAINS
         nloc = 0
         IF (this%fmpi%n_rank+1 <= nb) nloc = (nb - this%fmpi%n_rank - 1)/this%fmpi%n_size + 1
         IF (nloc == 0) RETURN
-        nrmax = SIZE(this%rsoc%rso,1)
-        ALLOCATE(s(nloc, 2*this%atoms%lmaxd+1, nrmax), b(nloc, 2*this%atoms%lmaxd+1, nrmax))
 
         CALL timestart("SOC matrix elements")
         DO n = 1,this%atoms%ntype
-         DO j1=1,2
-            DO i1=1,2
-               DO na = 1, this%atoms%neq(n)
-                  DO l = 1,this%atoms%lmax(n)
-                     ll1 = l*(l+1)
-                     nl = 2*l+1
-                     nrl = abc(1,n)%n_r(l)
-                     !s(j,m,jcof) = sum_m1 soangl(l,m1,j1,l,m,i1) * conj(c_j1(j,lm1,jcof))
-                     CALL timestart("SOC angular contraction")
-                     s(:,1:nl,1:nrl) = CMPLX(0.,0.)
-                     DO jcof = 1,nrl
-                        DO m = -l,l
-                           DO m1 = -l,l
-                              sa = this%rsoc%soangl(l,m1,j1,l,m,i1)
-                              DO jl = 1,nloc
-                                 j = this%fmpi%n_rank + 1 + (jl-1)*this%fmpi%n_size
-                                 s(jl,m+l+1,jcof) = s(jl,m+l+1,jcof) + sa*conjg(abc(j1,n)%cof(j,ll1+m1,jcof,na))
-                              ENDDO
-                           ENDDO
-                        ENDDO
-                     ENDDO
-                     CALL timestop("SOC angular contraction")
-                     CALL timestart("SOC radial contraction")
-                     !b(j,m,icof) = sum_jcof rso(icof,jcof) * s(j,m,jcof)
-                     b(:,1:nl,1:nrl) = CMPLX(0.,0.)
-                     DO jcof = 1,nrl
-                        DO icof = 1,nrl
-                           rs = this%rsoc%rso(icof,jcof,n,l,i1,j1)
-                           b(:,1:nl,icof) = b(:,1:nl,icof) + rs*s(:,1:nl,jcof)
-                        ENDDO
-                     ENDDO
-                     CALL timestop("SOC radial contraction")
-                     CALL timestart("SOC zgemm")
-                     !mat(i,j) += sum_{m,icof} c_i1(i,lm,icof) * b(j,m,icof)
-                     DO icof = 1,nrl
-                        CALL zgemm('N','T',nb,nloc,nl,CMPLX(1.,0.), &
-                                   abc(i1,n)%cof(:,ll1-l:ll1+l,icof,na),SIZE(abc(i1,n)%cof,1), &
-                                   b(:,:,icof),nloc,CMPLX(1.,0.), &
-                                   this%mat(i1,j1)%data_c,SIZE(this%mat(i1,j1)%data_c,1))
-                     ENDDO
-                     CALL timestop("SOC zgemm")
-                  ENDDO ! l
-               ENDDO  ! na
-            ENDDO   !i1 spin
-         ENDDO !!j1 spin
-      ENDDO !n atom types
-      CALL timestop("SOC matrix elements")
+           neq = this%atoms%neq(n)
+           DO l = 1,this%atoms%lmax(n)
+              ll1 = l*(l+1)
+              nl = 2*l+1
+              nrl = abc(1,n)%n_r(l)
+              ka = nl*nrl          !coefficients of one atom, ordered (m, icof)
+              ktot = ka*neq        !all equivalent atoms share one contraction
+              ALLOCATE(ca(nb,ktot,2), cc(nloc,ktot,2), bm(nloc,ktot), mm(ka,ka))
 
-      !> The result is conj(<i|H_so|j>) = sum c_i*conj(c_j)*conj(soangl(i-part,j-part)),
-      !> and conj(soangl(a,b)) = soangl(b,a) as soangl is Hermitian.
+              !Bra coefficients c_i(i,(m,icof,na)) and conjugated ket coefficients of this rank's bands
+              CALL timestart("SOC gather")
+              DO j1 = 1,2
+                 DO na = 1,neq
+                    DO icof = 1,nrl
+                       DO m = -l,l
+                          c = (m+l+1) + nl*(icof-1) + ka*(na-1)
+                          ca(:,c,j1) = abc(j1,n)%cof(:,ll1+m,icof,na)
+                          DO jl = 1,nloc
+                             j = this%fmpi%n_rank + 1 + (jl-1)*this%fmpi%n_size
+                             cc(jl,c,j1) = CONJG(abc(j1,n)%cof(j,ll1+m,icof,na))
+                          ENDDO
+                       ENDDO
+                    ENDDO
+                 ENDDO
+              ENDDO
+              CALL timestop("SOC gather")
+
+              DO j1 = 1,2
+                 DO i1 = 1,2
+                    !Angular and radial contraction matrix, rows (m1,jcof), columns (m,icof)
+                    DO icof = 1,nrl
+                       DO m = -l,l
+                          c2 = (m+l+1) + nl*(icof-1)
+                          DO jcof = 1,nrl
+                             DO m1 = -l,l
+                                c1 = (m1+l+1) + nl*(jcof-1)
+                                mm(c1,c2) = this%rsoc%soangl(l,m1,j1,l,m,i1) * this%rsoc%rso(icof,jcof,n,l,i1,j1)
+                             ENDDO
+                          ENDDO
+                       ENDDO
+                    ENDDO
+                    CALL timestart("SOC zgemm")
+                    !b(j,(m,icof)) = sum_{(m1,jcof)} conj(c_j1(j,(m1,jcof))) mm((m1,jcof),(m,icof))
+                    DO na = 1,neq
+                       CALL zgemm('N','N',nloc,ka,ka,CMPLX(1.,0.), &
+                                  cc(1,ka*(na-1)+1,j1),nloc,mm,ka,CMPLX(0.,0.), &
+                                  bm(1,ka*(na-1)+1),nloc)
+                    ENDDO
+                    !mat(i,j) += sum_{(m,icof,na)} c_i1(i,(m,icof,na)) * b(j,(m,icof,na))
+                    CALL zgemm('N','T',nb,nloc,ktot,CMPLX(1.,0.), &
+                               ca(1,1,i1),nb,bm,nloc,CMPLX(1.,0.), &
+                               this%mat(i1,j1)%data_c,SIZE(this%mat(i1,j1)%data_c,1))
+                    CALL timestop("SOC zgemm")
+                 ENDDO ! i1 spin
+              ENDDO ! j1 spin
+              DEALLOCATE(ca, cc, bm, mm)
+           ENDDO ! l
+        ENDDO !n atom types
+        CALL timestop("SOC matrix elements")
+
+        !> The result is conj(<i|H_so|j>) = sum c_i*conj(c_j)*conj(soangl(i-part,j-part)),
+        !> and conj(soangl(a,b)) = soangl(b,a) as soangl is Hermitian.
 
     END SUBROUTINE soc_calc_matrix_elements
 END MODULE m_types_matelements_soc  
