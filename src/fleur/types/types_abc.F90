@@ -494,7 +494,7 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
 
 ! Local scalars
       INTEGER :: i, iLAPW, l, lm, nap, jAtom, lmp, m, nkvec, iAtom, acof_size, iAtom_l, jatom_l,j
-      INTEGER :: inv_f, ie, ilo, kspin, iintsp, nintsp, nvmax, lo, inap, abSize, nbasf, nA, nB
+      INTEGER :: inv_f, ie, ilo, kspin, iintsp, nintsp, nvmax, lo, inap, abSize, nbasf, nA, nB, na1, na2
       INTEGER :: boff(0:atoms%lmaxd)
       REAL    :: tmk, qss(3)
       COMPLEX :: phase, c_1, c_2, term1, ctmp
@@ -515,14 +515,17 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
       REAL, ALLOCATABLE    :: s2h_v(:), eig_ne(:)
 
       CALL timestart("abcof")
+      ! Only the atoms of this type are written here and read by the force routines
       CALL timestart("force arrays zero")
-      force%acoflo  = CMPLX(0.0,0.0)
-      force%bcoflo  = CMPLX(0.0,0.0)
-      force%e1cof   = CMPLX(0.0,0.0)
-      force%e2cof   = CMPLX(0.0,0.0)
-      force%aveccof = CMPLX(0.0,0.0)
-      force%bveccof = CMPLX(0.0,0.0)
-      force%cveccof = CMPLX(0.0,0.0)
+      na1 = atoms%firstAtom(itype)
+      na2 = na1 + atoms%neq(itype) - 1
+      force%acoflo(:,:,:,na1:na2)    = CMPLX(0.0,0.0)
+      force%bcoflo(:,:,:,na1:na2)    = CMPLX(0.0,0.0)
+      force%e1cof(:,:,na1:na2)       = CMPLX(0.0,0.0)
+      force%e2cof(:,:,na1:na2)       = CMPLX(0.0,0.0)
+      force%aveccof(:,:,:,na1:na2)   = CMPLX(0.0,0.0)
+      force%bveccof(:,:,:,na1:na2)   = CMPLX(0.0,0.0)
+      force%cveccof(:,:,:,:,na1:na2) = CMPLX(0.0,0.0)
       CALL timestop("force arrays zero")
 ! Checks
       IF (zmat%l_real) THEN

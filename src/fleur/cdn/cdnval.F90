@@ -318,6 +318,16 @@ CONTAINS
                END IF
             END IF
          END IF
+         ! The force coefficient arrays are reset per atom type in calc_force_abc
+         IF (input%l_f) THEN
+            CALL timestart("force init2")
+            CALL force%init2(noccbd, input, atoms)
+            IF (l_socForceNoco .AND. jspin == 1) THEN
+               CALL forceSoc(1)%init2(noccbd, input, atoms)
+               CALL forceSoc(2)%init2(noccbd, input, atoms)
+            END IF
+            CALL timestop("force init2")
+         END IF
          call timestart("Atoms loop")
          ! valence density in the atomic spheres
          !!$OMP PARALLEL DO DEFAULT(NONE) PRIVATE(itype, ispin, ispinpr, ispin123, abc_itype, abc) &
@@ -327,11 +337,6 @@ CONTAINS
          DO itype = 1, atoms%ntype
             abc_itype=min(itype,size(abc,2)) !abc might be only needed for a single itype
             DO ispin = jsp_start, jsp_end
-               IF (input%l_f) THEN
-                  CALL timestart("force init2")
-                  CALL force%init2(noccbd, input, atoms)
-                  CALL timestop("force init2")
-               END IF
                CALL timestart("abc init")
                call abc(ispin, abc_itype)%init(input, atoms, noccbd, itype)
                CALL timestop("abc init")
@@ -399,7 +404,6 @@ CONTAINS
             END DO ! end loop over ispin
             IF (l_socForceNoco .AND. jspin == 1) THEN
                DO ispin = 1, 2
-                  CALL forceSoc(ispin)%init2(noccbd, input, atoms)
                   CALL abcSoc(ispin)%init(input, atoms, noccbd, itype)
                   CALL abcSoc(ispin)%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, zMat)
                   CALL abcSoc(ispin)%calc_force_abc(input, atoms, sym, cell, lapw, &
