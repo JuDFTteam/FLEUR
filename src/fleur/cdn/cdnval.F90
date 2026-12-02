@@ -318,7 +318,7 @@ CONTAINS
                END IF
             END IF
          END IF
-         ! The force coefficient arrays are reset per atom type in calc_force_abc
+         ! The force coefficient arrays are reset per atom type in calc_abc
          IF (input%l_f) THEN
             CALL timestart("force init2")
             CALL force%init2(noccbd, input, atoms)
@@ -340,7 +340,13 @@ CONTAINS
                CALL timestart("abc init")
                call abc(ispin, abc_itype)%init(input, atoms, noccbd, itype)
                CALL timestop("abc init")
-               call abc(ispin, abc_itype)%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, zMat)
+               IF (input%l_f) THEN
+                  ! also the force coefficients, from the same matching coefficients
+                  call abc(ispin, abc_itype)%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, &
+                                                      zMat, eig, force)
+               ELSE
+                  call abc(ispin, abc_itype)%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, zMat)
+               END IF
                DO ispinpr = jsp_start, ispin
                   ispin123 = merge(ispin, 3, ispin == ispinpr) !sometimes the "3rd" spin is the off-diagonal part
                   CALL timestart("MT dos/mcd/orbcomp/slab/orbmom")
@@ -382,9 +388,6 @@ CONTAINS
                end do !loop over ispinpr
                IF (input%l_f) THEN
                   !Calculate force contributions
-                  call abc(ispin, abc_itype)%calc_force_abc(input, atoms, sym, cell, lapw, &
-                                                        noccbd, radfun(itype), noco, nococonv, ispin, itype, zmat, eig, force)
-
                   CALL addContribsA21A12(force, input, atoms, sym, cell, enpara, &
                         radfun(itype), tlmplm, vtot, abc(ispin,abc_itype), noccbd, ispin, eig, MERGE(0.5*we, we, l_socForceDn), &
                         results, jsp_start, jspin, nbasfcn, zMat, lapw, &
@@ -392,9 +395,8 @@ CONTAINS
                   IF (l_socForceDn) THEN
                      ! Spin-down spinor component in the same first-variation basis
                      CALL abcDn%init(input, atoms, noccbd, itype)
-                     CALL abcDn%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, zMatDn)
-                     CALL abcDn%calc_force_abc(input, atoms, sym, cell, lapw, &
-                                               noccbd, radfun(itype), noco, nococonv, ispin, itype, zMatDn, eig, force)
+                     CALL abcDn%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, &
+                                         zMatDn, eig, force)
                      CALL addContribsA21A12(force, input, atoms, sym, cell, enpara, &
                            radfun(itype), tlmplm, vtot, abcDn, noccbd, ispin, eig, 0.5*we, results, jsp_start, jspin, nbasfcn, zMatDn, lapw, &
                                             sphhar, lapw%gvec(1, :, :), lapw%gvec(2, :, :), lapw%gvec(3, :, :), bkpt, itype)
@@ -405,9 +407,8 @@ CONTAINS
             IF (l_socForceNoco .AND. jspin == 1) THEN
                DO ispin = 1, 2
                   CALL abcSoc(ispin)%init(input, atoms, noccbd, itype)
-                  CALL abcSoc(ispin)%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, zMat)
-                  CALL abcSoc(ispin)%calc_force_abc(input, atoms, sym, cell, lapw, &
-                                                    noccbd, radfun(itype), noco, nococonv, ispin, itype, zMat, eig, forceSoc(ispin))
+                  CALL abcSoc(ispin)%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, &
+                                              zMat, eig, forceSoc(ispin))
                END DO
                CALL force_a21_soc(atoms, sym, cell, nococonv, tlmplm%rsoc, itype, noccbd, we, abcSoc(1), abcSoc(2), &
                                   forceSoc(1), forceSoc(2), force%f_a21_soc, results)
