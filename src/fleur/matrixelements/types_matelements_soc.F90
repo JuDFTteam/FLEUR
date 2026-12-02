@@ -19,6 +19,12 @@
 !>  which is the conjugate of the <i|H_so|j> this type documents. The consumer
 !>  undoes it.
 MODULE m_types_matelements_soc
+#ifdef _OPENACC
+    USE cublas
+#define zgemm_acc cublaszgemm
+#else
+#define zgemm_acc zgemm
+#endif
     USE m_types_matelements
     USE m_types_mat
     USE m_types_rsoc
@@ -102,10 +108,10 @@ CONTAINS
         TYPE(t_radfun), INTENT(IN) :: radfun(:) !unused, the radial integrals are precomputed in rsoc
 
         INTEGER :: num_bands
-        INTEGER :: n, l, m, m1, ll1, icof, jcof, c, c1, c2
+        INTEGER :: n, l, m, m1, ll1, icof, jcof, c, c1, c2, kc, cl
         INTEGER :: j, jl, i1, j1, na, neq
         INTEGER :: nb, nloc, nl, nrl, ka, ktot
-        COMPLEX, ALLOCATABLE :: ca(:,:,:), cc(:,:,:), bm(:,:), mm(:,:)
+        COMPLEX, ALLOCATABLE :: ca(:,:), cc(:,:), bm(:,:), mm(:,:), res(:,:)
 
         IF (.NOT.ALLOCATED(this%mat)) THEN
             CALL judft_bug("soc_calc_matrix_elements: The result matrix is not allocated.")
@@ -131,36 +137,43 @@ CONTAINS
         IF (nloc == 0) RETURN
 
         CALL timestart("SOC matrix elements")
-        DO n = 1,this%atoms%ntype
-           neq = this%atoms%neq(n)
-           DO l = 1,this%atoms%lmax(n)
-              ll1 = l*(l+1)
-              nl = 2*l+1
-              nrl = abc(1,n)%n_r(l)
-              ka = nl*nrl          !coefficients of one atom, ordered (m, icof)
-              ktot = ka*neq        !all equivalent atoms share one contraction
-              ALLOCATE(ca(nb,ktot,2), cc(nloc,ktot,2), bm(nloc,ktot), mm(ka,ka))
+        DO j1 = 1,2
+           DO i1 = 1,2
+#ifdef _OPENACC
+              !The block is accumulated on the device and added to the result at the end
+              ALLOCATE(res(nb,nloc))
+              res = CMPLX(0.,0.)
+              !$acc enter data copyin(res)
+#endif
+              DO n = 1,this%atoms%ntype
+                 neq = this%atoms%neq(n)
+                 DO l = 1,this%atoms%lmax(n)
+                    ll1 = l*(l+1)
+                    nl = 2*l+1
+                    nrl = abc(1,n)%n_r(l)
+                    ka = nl*nrl          !coefficients of one atom, ordered (m, icof)
+                    ktot = ka*neq        !all equivalent atoms share one contraction
+                    ALLOCATE(ca(nb,ktot), cc(nloc*neq,ka), bm(nloc*neq,ka), mm(ka,ka))
 
-              !Bra coefficients c_i(i,(m,icof,na)) and conjugated ket coefficients of this rank's bands
-              CALL timestart("SOC gather")
-              DO j1 = 1,2
-                 DO na = 1,neq
-                    DO icof = 1,nrl
-                       DO m = -l,l
-                          c = (m+l+1) + nl*(icof-1) + ka*(na-1)
-                          ca(:,c,j1) = abc(j1,n)%cof(:,ll1+m,icof,na)
-                          DO jl = 1,nloc
-                             j = this%fmpi%n_rank + 1 + (jl-1)*this%fmpi%n_size
-                             cc(jl,c,j1) = CONJG(abc(j1,n)%cof(j,ll1+m,icof,na))
-                          ENDDO
+                    !Bra coefficients ca(i,(na,m,icof)) and conjugated ket coefficients
+                    !cc((jl,na),(m,icof)) of this rank's bands
+                    CALL timestart("SOC gather")
+                    !$OMP PARALLEL DO DEFAULT(shared) PRIVATE(kc,na,cl,icof,m,c,jl,j)
+                    DO kc = 1,ktot
+                       na = (kc-1)/ka + 1
+                       cl = kc - ka*(na-1)
+                       icof = (cl-1)/nl + 1
+                       m = cl - 1 - nl*(icof-1) - l
+                       c = na + neq*(cl-1)
+                       ca(:,c) = abc(i1,n)%cof(:,ll1+m,icof,na)
+                       DO jl = 1,nloc
+                          j = this%fmpi%n_rank + 1 + (jl-1)*this%fmpi%n_size
+                          cc(jl+nloc*(na-1),cl) = CONJG(abc(j1,n)%cof(j,ll1+m,icof,na))
                        ENDDO
                     ENDDO
-                 ENDDO
-              ENDDO
-              CALL timestop("SOC gather")
+                    !$OMP END PARALLEL DO
+                    CALL timestop("SOC gather")
 
-              DO j1 = 1,2
-                 DO i1 = 1,2
                     !Angular and radial contraction matrix, rows (m1,jcof), columns (m,icof)
                     DO icof = 1,nrl
                        DO m = -l,l
@@ -173,27 +186,46 @@ CONTAINS
                           ENDDO
                        ENDDO
                     ENDDO
+
                     CALL timestart("SOC zgemm")
-                    !b(j,(m,icof)) = sum_{(m1,jcof)} conj(c_j1(j,(m1,jcof))) mm((m1,jcof),(m,icof))
-                    DO na = 1,neq
-                       CALL zgemm('N','N',nloc,ka,ka,CMPLX(1.,0.), &
-                                  cc(1,ka*(na-1)+1,j1),nloc,mm,ka,CMPLX(0.,0.), &
-                                  bm(1,ka*(na-1)+1),nloc)
-                    ENDDO
-                    !mat(i,j) += sum_{(m,icof,na)} c_i1(i,(m,icof,na)) * b(j,(m,icof,na))
-                    CALL zgemm('N','T',nb,nloc,ktot,CMPLX(1.,0.), &
-                               ca(1,1,i1),nb,bm,nloc,CMPLX(1.,0.), &
-                               this%mat(i1,j1)%data_c,SIZE(this%mat(i1,j1)%data_c,1))
+                    !$acc enter data copyin(ca,cc,mm) create(bm)
+#ifdef _OPENACC
+                    CALL soc_block_gemm(nb,nloc,neq,ka,ca,cc,mm,bm,res,nb)
+#else
+                    CALL soc_block_gemm(nb,nloc,neq,ka,ca,cc,mm,bm,this%mat(i1,j1)%data_c,SIZE(this%mat(i1,j1)%data_c,1))
+#endif
+                    !$acc exit data delete(ca,cc,mm,bm)
                     CALL timestop("SOC zgemm")
-                 ENDDO ! i1 spin
-              ENDDO ! j1 spin
-              DEALLOCATE(ca, cc, bm, mm)
-           ENDDO ! l
-        ENDDO !n atom types
+                    DEALLOCATE(ca, cc, bm, mm)
+                 ENDDO ! l
+              ENDDO !n atom types
+#ifdef _OPENACC
+              !$acc exit data copyout(res)
+              this%mat(i1,j1)%data_c(1:nb,1:nloc) = this%mat(i1,j1)%data_c(1:nb,1:nloc) + res
+              DEALLOCATE(res)
+#endif
+           ENDDO ! i1 spin
+        ENDDO ! j1 spin
         CALL timestop("SOC matrix elements")
 
         !> The result is conj(<i|H_so|j>) = sum c_i*conj(c_j)*conj(soangl(i-part,j-part)),
         !> and conj(soangl(a,b)) = soangl(b,a) as soangl is Hermitian.
 
     END SUBROUTINE soc_calc_matrix_elements
+
+    !> res(i,j) += sum_{(na,c)} ca(i,(na,c)) * sum_{c'} cc((j,na),c') mm(c',c)
+    !> Every array is already on the device in OpenACC builds. bm holds the
+    !> intermediate; its memory is read once as (nloc*neq, ka) and once as (nloc, neq*ka).
+    SUBROUTINE soc_block_gemm(nb, nloc, neq, ka, ca, cc, mm, bm, res, ldres)
+        INTEGER, INTENT(IN)    :: nb, nloc, neq, ka, ldres
+        COMPLEX, INTENT(IN)    :: ca(nb,neq*ka), cc(nloc*neq,ka), mm(ka,ka)
+        COMPLEX, INTENT(INOUT) :: bm(nloc*neq,ka), res(ldres,nloc)
+
+        !$acc host_data use_device(cc,mm,bm)
+        CALL zgemm_acc('N','N',nloc*neq,ka,ka,CMPLX(1.,0.),cc,nloc*neq,mm,ka,CMPLX(0.,0.),bm,nloc*neq)
+        !$acc end host_data
+        !$acc host_data use_device(ca,bm,res)
+        CALL zgemm_acc('N','T',nb,nloc,neq*ka,CMPLX(1.,0.),ca,nb,bm,nloc,CMPLX(1.,0.),res,ldres)
+        !$acc end host_data
+    END SUBROUTINE soc_block_gemm
 END MODULE m_types_matelements_soc  
