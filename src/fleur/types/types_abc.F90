@@ -225,6 +225,8 @@ CONTAINS
 ! generate the spinors (chi)
       IF (noco%l_noco) ccchi = conjg(nococonv%umat(itype))
 
+! Upload zMat once for all atoms; only a reference count if the caller already did
+!$acc enter data copyin(zMat, zMat%data_r, zMat%data_c)
 ! loop over atoms
       DO iAtom_l = 1, atoms%neq(itype)
          iAtom = iAtom_l - 1 + atoms%firstAtom(itype)
@@ -437,6 +439,7 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
             CALL timestop("local orbitals")
          END DO ! loop over interstitial spin
       END DO ! loop over atoms
+!$acc exit data delete(zMat%data_r, zMat%data_c, zMat)
       CALL timestart("abcof exit data")
 !$acc exit data delete(abTemp,fjgj%fj,fjgj%gj,work_c)
 !$acc exit data delete(fjgj)
@@ -598,6 +601,8 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
       ! generate the spinors (chi)
       IF (noco%l_noco) ccchi = conjg(nococonv%umat(itype))
 
+! Upload zMat once for all atoms; only a reference count if the caller already did
+!$acc enter data copyin(zMat, zMat%data_r, zMat%data_c)
 ! loop over atoms
       DO iAtom_l = 1, atoms%neq(itype)
          iAtom = iAtom_l - 1 + atoms%firstAtom(itype)
@@ -784,6 +789,7 @@ CALL zgemm_acc("T","T",ne,abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abC
             CALL timestop("local orbitals")
          END DO ! loop over interstitial spin
       END DO ! loop over atoms
+!$acc exit data delete(zMat%data_r, zMat%data_c, zMat)
       CALL timestart("abcof exit data")
 !$acc exit data delete(abTemp,fjgj%fj,fjgj%gj,work_c)
 !$acc exit data delete(lhs,abB,resA,resB,s2h_v,fgpl,eig_ne)

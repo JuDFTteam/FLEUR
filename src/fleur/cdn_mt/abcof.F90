@@ -139,6 +139,8 @@ INTEGER,OPTIONAL,INTENT(IN):: nat_start,nat_stop
     l_useinversionsym=any(sym%invsat==2)!.and.(.not.noco%l_soc).and.(.not.present(nat_start))
 
     
+    ! Upload zMat once for all atoms; only a reference count if the caller already did
+    !$acc enter data copyin(zMat, zMat%data_r, zMat%data_c)
     ! loop over atoms
     DO iAtom = 1,atoms%nat
        !There might be a parallelization over atoms...
@@ -413,6 +415,7 @@ INTEGER,OPTIONAL,INTENT(IN):: nat_start,nat_stop
              IF (ALLOCATED(abCoeffs)) DEALLOCATE(abCoeffs)
        END DO ! loop over interstitial spin
     END DO ! loop over atoms
+    !$acc exit data delete(zMat%data_r, zMat%data_c, zMat)
     !$acc exit data delete(abTemp,fjgj%fj,fjgj%gj,work_c)
     !$acc exit data delete(fjgj)
     DEALLOCATE(work_c)
