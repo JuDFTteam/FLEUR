@@ -75,6 +75,9 @@ def test_film_nonsymmorphic_matches_nosym(execute_fleur):
 
     sym, nosym = scf(""), scf("_nosym")
     assert len(sym) == len(nosym) == 3
+    # Forces only in the last iteration (itmax=3): the distance stays above minDistance before
+    for data in (sym, nosym):
+        assert [bool(d["forces"]) for d in data] == [False, False, True], "forces in the wrong iterations"
     atom_type = [1, 1, 2, 2]  # nosym atom -> sym atom type
     for s, n in zip(sym, nosym):
         assert abs(s["etot"] - n["etot"]) < 1.0e-7, f"total energy: {s['etot']} vs {n['etot']}"
@@ -83,7 +86,7 @@ def test_film_nonsymmorphic_matches_nosym(execute_fleur):
             assert abs(s["mt"][t] - n["mt"][atom]) < 5.0e-6, f"MT charge of atom {atom}"
         assert len(s["vac"]) == 1 and len(n["vac"]) == 2
         assert all(abs(s["vac"][0] - v) < 1.0e-6 for v in n["vac"]), f"vacuum charge: {s['vac']} vs {n['vac']}"
-        for t, atom in ((1, 1), (2, 3)):  # representative atoms
+        for t, atom in ((1, 1), (2, 3)) if s["forces"] else ():  # representative atoms
             assert max(abs(a - b) for a, b in zip(s["forces"][t], n["forces"][atom])) < 1.0e-5, \
                 f"force on atom {atom}: {s['forces'][t]} vs {n['forces'][atom]}"
 

@@ -174,10 +174,10 @@ CONTAINS
        !                 CDN_INPUT_DEN_const,0,fermiEnergyTemp,l_qfix,den)
 
 
-       ! CLASSICAL HELLMAN-FEYNMAN FORCE
-       CALL force_a3(atoms,sym,sphhar, input, den%mt,vCoul%mt, results%force)
-
        IF (input%l_f) THEN
+          ! CLASSICAL HELLMAN-FEYNMAN FORCE
+          CALL force_a3(atoms,sym,sphhar, input, den%mt,vCoul%mt, results%force)
+
           ! core contribution to force: needs TOTAL POTENTIAL and core charge
 
           IF (input%ctail.AND.(input%f_level.GE.1)) THEN
@@ -310,7 +310,8 @@ CONTAINS
           CALL exit_sf(jsp,atoms,results%force)
        END DO
     END IF
-    CALL force_w(fmpi,input,atoms,sym,results,cell ,vacuum)
+    ! Without forces in this iteration force_w would print partial forces and overwrite force_old
+    IF (input%l_f) CALL force_w(fmpi,input,atoms,sym,results,cell ,vacuum)
 
   END SUBROUTINE totale
 END MODULE m_totale
