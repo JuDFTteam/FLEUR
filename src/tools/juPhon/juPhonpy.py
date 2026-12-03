@@ -76,7 +76,7 @@ def generate_dict(
     formula,
     atom_types
 ):
-    """
+    r"""
    Generate a dictionary containing all relevant data for a DFPT Phonon calculation. This dict can be exported for visualization
 
    Parameters
@@ -179,10 +179,19 @@ def read_phonon_hdf(filename):
         c = arr[..., 0] + 1j * arr[..., 1]
         return c.T if c.ndim == 2 else c
 
+    def scalar(attr):
+        # FLEUR writes scalar attributes as 1-element arrays
+        return np.asarray(attr).ravel()[0]
+
+    def to_str(attr):
+        # labels are stored as arrays of single characters
+        arr = np.asarray(attr).ravel()
+        return ''.join(c.decode() if isinstance(c, bytes) else str(c) for c in arr).strip()
+
     data = {}
     with h5py.File(filename, 'r') as f:
         gen = f['general']
-        data['nAtoms'] = int(gen.attrs['nAtoms'])
+        data['nAtoms'] = int(scalar(gen.attrs['nAtoms']))
         data['amat'] = gen['amat'][()].T
         data['bmat'] = gen['bmat'][()].T
         data['positions'] = gen['positions'][()]
@@ -193,16 +202,12 @@ def read_phonon_hdf(filename):
         if 'specialPointIndices' in qgrp:
             data['specialPointIndices'] = qgrp['specialPointIndices'][()]
         groups = sorted((g for g in qgrp.values() if isinstance(g, h5py.Group)),
-                        key=lambda g: int(g.attrs['iQ']))
+                        key=lambda g: int(scalar(g.attrs['iQ'])))
 
-        data['iq'] = np.array([int(g.attrs['iQ']) for g in groups])
+        data['iq'] = np.array([int(scalar(g.attrs['iQ'])) for g in groups])
         data['qpoints'] = np.array([g.attrs['qvec'] for g in groups])
-        data['weights'] = np.array([float(g.attrs['weight']) for g in groups])
-        labels = []
-        for g in groups:
-            label = g.attrs.get('label', '')
-            labels.append(label.decode() if isinstance(label, bytes) else str(label))
-        data['labels'] = labels
+        data['weights'] = np.array([float(scalar(g.attrs['weight'])) for g in groups])
+        data['labels'] = [to_str(g.attrs.get('label', '')) for g in groups]
 
         if groups:
             data['eigenvalues'] = np.array([g['eigenvalues'][()] for g in groups])
@@ -429,16 +434,17 @@ def calc_q_distance(arr,bmat,number_q):
         - `distance[0]` is incremented by the distance to the BZ-zone center
         - `distance[q]` contains the cumulative arc length of the path.
     bmat : ndarray, shape (3, 3)
-        Reciprocal lattice matrix.
+        Reciprocal lattice matrix as in FLEUR, i.e. bmat[i, :] is the
+        reciprocal lattice vector b_i.
     number_q : int
         Number of q-points in the path.
- 
+
     Returns
     -------
     distance
-   
-    """    
-    q_cart = cast_cartesian(arr, bmat)
+
+    """
+    q_cart = cast_cartesian(arr, np.transpose(bmat))
     
     distance = np.zeros(number_q)
 
@@ -566,10 +572,13 @@ def cast_cartesian(arr,bmat):
     Convert reduced (fractional) coordinates to Cartesian coordinates.
 
     Given an array of q-points (or atomic positions) expressed in reduced
-    coordinates and a reciprocal lattice matrix ``bmat``, this function computes
-    their Cartesian representation:
+    coordinates and a matrix ``bmat`` whose columns are the basis vectors,
+    this function computes their Cartesian representation:
 
         q_cart = bmat · q_frac
+
+    FLEUR's amat has the lattice vectors as columns and can be passed
+    directly; FLEUR's bmat has them as rows and must be transposed.
     """
     y = np.zeros(np.shape(arr))
     for i in range(len(arr[:,0])):
