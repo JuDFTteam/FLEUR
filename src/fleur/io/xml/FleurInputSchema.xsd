@@ -177,7 +177,7 @@
          </xsd:element>
          <xsd:element maxOccurs="1" minOccurs="0" name="prodBasis" type="ProdBasisIRType">
             <xsd:annotation>
-               <xsd:documentation>Product basis parameters for hybrid functional calculations.</xsd:documentation>
+               <xsd:documentation>Parameters of the mixed product basis for hybrid functional calculations (xcFunctional pbe0 or hse). Required for these functionals; inpgen writes it if hybinp=t.</xsd:documentation>
             </xsd:annotation>
          </xsd:element>
          <xsd:element maxOccurs="1" minOccurs="0" name="soc" type="SOCType">
@@ -893,7 +893,7 @@
       </xsd:sequence>
       <xsd:attribute name="name" type="XCFunctionalEnum" use="required">
          <xsd:annotation>
-            <xsd:documentation>Functional name. LDA: x-a, mjw, pz, bh, wign, hl, vwn. GGA: l91, pw91, pbe, rpbe, Rpbe, wc, PBEs. Hybrid: pbe0, hse, vhse, lhse, hf. Or LibXC for custom functionals.</xsd:documentation>
+            <xsd:documentation>Functional name. LDA: x-a, mjw, pz, bh, wign, hl, vwn. GGA: l91, pw91, pbe, rpbe, Rpbe, wc, PBEs. Hybrid: pbe0, hse, vhse, lhse, hf. Or LibXC for custom functionals. Only pbe0 and hse switch on the hybrid functional scheme (25% exact exchange; HSE with range separation 0.11/bohr). It needs the prodBasis elements in calculationSetup and in every species, and a k-point mesh that contains Gamma as first point.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
       <xsd:attribute default="F" name="relativisticCorrections" type="FleurBool" use="optional">
@@ -910,36 +910,36 @@
 
    <xsd:complexType name="ProdBasisIRType">
       <xsd:annotation>
-         <xsd:documentation>Product basis for GW/hybrid calculations in intermediate representation.</xsd:documentation>
+         <xsd:documentation>Mixed product basis for hybrid functional calculations. The products of Kohn-Sham states are expanded in products of radial functions in the muffin-tin spheres and in plane waves in the interstitial region.</xsd:documentation>
       </xsd:annotation>
      <xsd:attribute name="gcutm" type="xsd:double" use="required">
         <xsd:annotation>
-           <xsd:documentation>G-vector cutoff for mixed product basis (in atomic units).</xsd:documentation>
+           <xsd:documentation>Cutoff of the plane waves of the mixed basis in the interstitial region, |q+G| &lt;= gcutm, in 1/bohr. inpgen writes Kmax-0.5, rounded to one decimal. Gmax should be at least 2*Kmax+gcutm, otherwise Fleur stops with a warning.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="bands" type="xsd:integer" use="required">
         <xsd:annotation>
-           <xsd:documentation>Number of bands to include in the calculation.</xsd:documentation>
+           <xsd:documentation>Number of Kohn-Sham states per k-point in which the non-local exchange matrix is evaluated. The number is adjusted at every k-point so that no degenerate multiplet is split. Larger values are reduced to cutoffs/@numbands. inpgen writes 0.75*numbands. This is the main convergence parameter of a hybrid functional calculation.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="tolerance" type="xsd:double" use="optional" default="0.00001">
         <xsd:annotation>
-           <xsd:documentation>Tolerance for linear dependence in product basis.</xsd:documentation>
+           <xsd:documentation>Threshold for linear dependencies of the product basis functions in the muffin-tin spheres; functions below it are dropped. inpgen writes 0.0001.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="lexp" type="xsd:integer" use="optional" default="16">
         <xsd:annotation>
-           <xsd:documentation>Maximum angular momentum for product basis expansion.</xsd:documentation>
+           <xsd:documentation>Maximum angular momentum of the expansion of plane waves in the muffin-tin spheres, used for the Coulomb matrix.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="ewaldlambda" type="xsd:integer" use="optional" default="3">
         <xsd:annotation>
-           <xsd:documentation>Ewald lambda parameter for long-range treatment.</xsd:documentation>
+           <xsd:documentation>Parameter of the Ewald summation of the structure constants in the Coulomb matrix.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="fftcut" type="xsd:double" use="optional" default="1.0">
         <xsd:annotation>
-           <xsd:documentation>FFT cutoff factor.</xsd:documentation>
+           <xsd:documentation>Factor for the cutoff of the FFT grid on which the interstitial part of the products of wavefunctions is calculated. The cutoff is fftcut*(2*Kmax+gcutm). 1.0 is exact, smaller values are faster but less stable.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
    </xsd:complexType>
@@ -1092,19 +1092,22 @@
    </xsd:complexType>
 
    <xsd:complexType name="ProdBasisMTType">
+     <xsd:annotation>
+        <xsd:documentation>Mixed product basis in the muffin-tin sphere of this species, for hybrid functional calculations.</xsd:documentation>
+     </xsd:annotation>
      <xsd:attribute name="lcutm" type="xsd:integer" use="required">
         <xsd:annotation>
-           <xsd:documentation>Angular momentum cutoff for muffin-tin spheres in product basis.</xsd:documentation>
+           <xsd:documentation>Maximum angular momentum L of the product basis functions in the muffin-tin sphere. inpgen writes 4.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="lcutwf" type="xsd:integer" use="required">
         <xsd:annotation>
-           <xsd:documentation>Angular momentum cutoff for wave functions in product basis.</xsd:documentation>
+           <xsd:documentation>Maximum angular momentum l of the wavefunction components that are projected onto the product basis in the muffin-tin sphere. inpgen writes lmax-lmax/10.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="select" type="xsd:string" use="optional" default="4 0 4 2">
         <xsd:annotation>
-           <xsd:documentation>Selection parameters for product basis construction (four integers controlling basis selection). Default: '4 0 4 2' balances accuracy and efficiency.</xsd:documentation>
+           <xsd:documentation>Four integers: the maximum l of the radial functions u and udot in the first factor of the products and the maximum l of u and udot in the second factor. Local orbitals are always included. Default: '4 0 4 2'.</xsd:documentation>
          </xsd:annotation>
      </xsd:attribute>
    </xsd:complexType>
@@ -2147,7 +2150,7 @@
       </xsd:annotation>
       <xsd:attribute name="itmax" type="xsd:nonNegativeInteger" use="required">
          <xsd:annotation>
-            <xsd:documentation>Maximum number of SCF iterations to perform.</xsd:documentation>
+            <xsd:documentation>Maximum number of SCF iterations to perform. For hybrid functionals: maximum number of evaluations of the non-local exchange operator.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
       <xsd:attribute default="99" name="maxIterBroyd" type="xsd:nonNegativeInteger" use="optional">
@@ -2177,7 +2180,7 @@
       </xsd:attribute>
       <xsd:attribute default="0.0" name="minDistance" type="FleurDouble" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Convergence criterion: stop if density distance falls below this value.</xsd:documentation>
+            <xsd:documentation>Convergence criterion: stop if density distance falls below this value. For hybrid functionals the exchange operator is updated each time the distance falls below it. inpgen writes 1e-5 for these functionals.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
       <xsd:attribute name="maxTimeToStartIter" type="FleurDouble" use="optional">
@@ -3050,7 +3053,7 @@
       </xsd:attribute>
       <xsd:attribute name="nkq_pairs" type="xsd:nonNegativeInteger" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Number of k-q pairs for response calculations.</xsd:documentation>
+            <xsd:documentation>Number of (k,q) pairs of the k-point set for hybrid functional calculations. Written by inpgen.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
    </xsd:complexType>
