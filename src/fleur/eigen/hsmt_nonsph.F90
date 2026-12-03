@@ -428,6 +428,8 @@ CONTAINS
             END IF
             ! Release the device copies and host arrays before the next nn.
             ! the storage keeps the host copy
+            ! (includes waiting for the preceding asynchronous cuBLAS work)
+            CALL timestart("nonsph: abCoeffs store/free")
             IF (l_use_abcoeff_store) THEN
                !$acc update self(abCoeffs)
             END IF
@@ -444,9 +446,12 @@ CONTAINS
                ! the unprimed abCoeffs.
                DEALLOCATE(abCoeffsPr)
             END IF
+            CALL timestop("nonsph: abCoeffs store/free")
          END IF
       END DO
 
+      ! (includes waiting for the preceding asynchronous cuBLAS work)
+      CALL timestart("nonsph: accumulate+cleanup")
 #ifdef _OPENACC
          IF (hmat%l_real) THEN
             !$acc kernels present(hmat,hmat%data_r,data_c) default(none)
@@ -477,6 +482,7 @@ CONTAINS
       DEALLOCATE(ab_select,ab1,ab2,h_loc)
       IF (ALLOCATED(data_c)) DEALLOCATE(data_c)
       !$acc end data
+      CALL timestop("nonsph: accumulate+cleanup")
       CALL timestop("non-spherical setup")
    END SUBROUTINE hsmt_nonsph
 

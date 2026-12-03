@@ -100,17 +100,21 @@ module m_VYukawaFilm
 
       ! VACUUM POTENTIAL
 
+      call timestart("VYukawaFilm: vacuum")
       call VYukawaFilmVacuumVariant1( &
               stars, vacuum, cell, sym, input, atoms%rmt(1), &
               psq, den%vac(:vacuum%nmzxyd,2:,:,1), REAL(den%vac(:,1,:,1)), & ! TODO: AN TB; den reinpacken statt Einzelgrößen!!
               VYukawa%vac(:,:,:,1), alphm )
+      call timestop("VYukawaFilm: vacuum")
 
       ! INTERSTITIAL POTENTIAL
 
+      call timestart("VYukawaFilm: interstitial")
       call VYukawaFilmInterstitialVariant1( &
               stars, vacuum, cell, sym, input, &
               psq, VYukawa%vac(:,:,:,1), alphm, &
               VYukawa%pw(:,1) )
+      call timestop("VYukawaFilm: interstitial")
 
     else ChooseVariant
 
@@ -132,14 +136,18 @@ module m_VYukawaFilm
 
     ! MUFFIN-TIN POTENTIAL
 
+    call timestart("VYukawaFilm: vmts")
     call vmts( input, fmpi, stars, sphhar, atoms, sym, cell, .FALSE., &
                VYukawa, den, 1 )
+    call timestop("VYukawaFilm: vmts")
  
     ! MODIFICATION FOR CHARGE NEUTRALITY
 
+    call timestart("VYukawaFilm: modify")
     call VYukawaModify( stars, vacuum, cell, sym, input, fmpi, atoms, sphhar, noco, nococonv,&
                         den, &
                         VYukawa )
+    call timestop("VYukawaFilm: modify")
 
   end subroutine VYukawaFilm
 
@@ -977,7 +985,9 @@ module m_VYukawaFilm
     end do
 
     ! integrate the potential over the film region
+    call timestart("VYukawaModify: integrate_cdn")
     call integrate_cdn( stars,nococonv, atoms, sym, vacuum, input, cell,   VYukawaModification, q, qis, qmt, qvac, qtot, qistot  )
+    call timestop("VYukawaModify: integrate_cdn")
     q0 = qtot / cell%area
     ldh = input%preconditioning_param * dh
     qhat = ( q0 / ( 2 * dh ) ) / ( sinh(ldh) / ( ldh * cosh( ldh ) ) - 1 )
@@ -1027,8 +1037,10 @@ module m_VYukawaFilm
 
     ! MUFFIN-TIN POTENTIAL
 
+    call timestart("VYukawaModify: vmts")
     call Vmts( input, fmpi, stars, sphhar, atoms, sym, cell, .FALSE., &
                VYukawaModification, den, 1 )
+    call timestop("VYukawaModify: vmts")
 
     ! APPLYING THE MODIFICATION TO THE YUKAWA POTENTIAL
 

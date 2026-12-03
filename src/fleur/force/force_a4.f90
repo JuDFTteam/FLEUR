@@ -60,7 +60,9 @@ CONTAINS
       CALL timestart("force_a4")
 
       ! Read in core density.
+      CALL timestart("force_a4: readCoreDensity")
       CALL readCoreDensity(input,atoms,rhoc,tec,qintc)
+      CALL timestop("force_a4: readCoreDensity")
 
       DO jsp = 1, input%jspins
          DO n = 1, atoms%ntype
