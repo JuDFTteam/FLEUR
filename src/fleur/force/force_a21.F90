@@ -92,6 +92,7 @@ CONTAINS
 
             ! Non-spherical part, one ZGEMM per atom: W = V*T with V = [aveccof, bveccof]
             ! (rows: band ie of direction i) and T the conjugated u/udot blocks of tlmplm%h
+            CALL timestart("force_a21 nonspherical")
             nlm = (atoms%lmax(n)+1)**2
             ALLOCATE (tmat(2*nlm,2*nlm), vmat(3*ne,2*nlm), wmat(3*ne,2*nlm), cmat(ne,2*nlm))
             DO lm1 = 0, nlm-1
@@ -123,7 +124,9 @@ CONTAINS
                END DO
             END DO
             DEALLOCATE (tmat, vmat, wmat, cmat)
+            CALL timestop("force_a21 nonspherical")
 
+            CALL timestart("force_a21 spherical")
             DO ie = 1,ne
                DO l1 = 0,atoms%lmax(n)
                   ll1 = l1* (l1+1)
@@ -148,9 +151,13 @@ CONTAINS
                END DO ! l1
             END DO ! ie
 
+            CALL timestop("force_a21 spherical")
+
             ! Add the local orbital and U contribution to a21:
 
+            CALL timestart("force_a21 lo")
             CALL force_a21_lo(atoms,jsp,n,we,eig,ne,abc,aveccof,bveccof,cveccof,tlmplm,rf,a21)
+            CALL timestop("force_a21 lo")
 
             IF (atoms%n_u+atoms%n_hia>0) THEN
                CALL force_a21_U(atoms,n,jsp,we,ne,rf,vTot%mmpMat(:,:,:,jsp),abc,aveccof,bveccof,cveccof,a21)

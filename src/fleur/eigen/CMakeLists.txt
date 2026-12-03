@@ -22,7 +22,6 @@ src/fleur/eigen/int_21lo.f90
 src/fleur/eigen/hsvac.F90
 src/fleur/eigen/orthoglo.F90
 src/fleur/eigen/setabc1lo.f90
-src/fleur/eigen/slomat.F90
 #src/fleur/eigen/tlmplm_store.F90
 src/fleur/eigen/vacfun.F90
 src/fleur/eigen/eigen_redist_matrix.F90

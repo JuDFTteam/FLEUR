@@ -355,6 +355,10 @@ CONTAINS
 
             !Calculate the abc coefficients for all atom types and both spins
             ALLOCATE(kslot(is)%abc(2, atoms%ntype))
+            !The eigenvectors go to the device once for all types, not once per atom
+            DO jsp = 1, nrec
+                CALL zmat_device_enter(kslot(is)%zmat(jsp))
+            END DO
             DO n = 1, atoms%ntype
                 CALL timestart("melem abc coefficients")
                 DO jsp = 1, n_comp
@@ -384,6 +388,9 @@ CONTAINS
                 !components must never be equated.
                 IF (n_comp == 1) kslot(is)%abc(2,n) = kslot(is)%abc(1,n)
             END DO
+            DO jsp = 1, nrec
+                CALL zmat_device_exit(kslot(is)%zmat(jsp))
+            END DO
             kslot(is)%n_comp = n_comp
 
             kslot(is)%eig_id = eig_id
@@ -395,6 +402,18 @@ CONTAINS
         END IF
 
     END SUBROUTINE ensure_slot
+
+    !> Copy the eigenvector arrays to the device (OpenACC only).
+    SUBROUTINE zmat_device_enter(zMat)
+        TYPE(t_mat), INTENT(IN) :: zMat
+        !$acc enter data copyin(zMat, zMat%data_r, zMat%data_c)
+    END SUBROUTINE zmat_device_enter
+
+    !> Release the device copy made by zmat_device_enter.
+    SUBROUTINE zmat_device_exit(zMat)
+        TYPE(t_mat), INTENT(IN) :: zMat
+        !$acc exit data delete(zMat%data_r, zMat%data_c, zMat)
+    END SUBROUTINE zmat_device_exit
 
     !> The Wigner matrices, built once per run.
     !>
