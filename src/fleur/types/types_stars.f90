@@ -77,6 +77,7 @@ MODULE m_types_stars
      PROCEDURE :: map_2nd_vac
      PROCEDURE :: fill_2nd_vac
      PROCEDURE :: reset_stars
+     PROCEDURE :: zero_star
   END TYPE t_stars
 CONTAINS
   SUBROUTINE mpi_bc_stars(this,mpi_comm,irank)
@@ -500,4 +501,16 @@ CONTAINS
      IF (ALLOCATED(stars%phi2)) DEALLOCATE(stars%phi2)
      IF (ALLOCATED(stars%r2gphs)) DEALLOCATE(stars%r2gphs)
   END SUBROUTINE
+
+  PURE INTEGER FUNCTION zero_star(stars)
+     !! Index of the star with |G+q| = 0: 1 for q = 0, 0 if there is none
+     CLASS(t_stars), INTENT(IN) :: stars
+
+     INTEGER :: k
+
+     zero_star = 0
+     DO k = 1, stars%ng3
+        IF (stars%sk3(k) < 1e-9) zero_star = k
+     END DO
+  END FUNCTION zero_star
 END MODULE m_types_stars

@@ -83,7 +83,7 @@ contains
 
     complex                                      :: vintcza, xint, rhobar,vslope
     integer                                      :: i, i3, irec2, irec3, ivac, j, js, k, k3
-    integer                                      :: lh, n, nzst1, first_star
+    integer                                      :: lh, n, nzst1, first_star, k0
     integer                                      :: imz, imzxy, ichsmrg, ivfft
     integer                                      :: l, nat , ncsh
     real                                         :: ani, g3, z , sigmaa(2)
@@ -277,9 +277,16 @@ contains
           ! if( abs( real( psq(1) ) ) * cell%omtil < 0.01 ) vCoul%pw(1,ispin) = 0.0
           ! there is a better option now using qfix in mix
         else
+          k0 = stars%zero_star() ! star with |G+q| = 0, 0 if none
           vCoul%pw(1,ispin) = cmplx(0.0,0.0)
-          first_star = MERGE(2,1,stars%sk3(1)< 1E-9)
-          vCoul%pw(first_star:stars%ng3,ispin) = fpi_const * psq(first_star:stars%ng3) / stars%sk3(first_star:stars%ng3) ** 2
+          first_star = MERGE(2,1,k0==1)
+          IF (k0 > 1) THEN ! G+q = 0 inside the star list
+             vCoul%pw(first_star:k0-1,ispin) = fpi_const * psq(first_star:k0-1) / stars%sk3(first_star:k0-1) ** 2
+             vCoul%pw(k0,ispin) = cmplx(0.0,0.0)
+             vCoul%pw(k0+1:stars%ng3,ispin) = fpi_const * psq(k0+1:stars%ng3) / stars%sk3(k0+1:stars%ng3) ** 2
+          ELSE
+             vCoul%pw(first_star:stars%ng3,ispin) = fpi_const * psq(first_star:stars%ng3) / stars%sk3(first_star:stars%ng3) ** 2
+          END IF
         end if
       end if
     call timestop("interstitial")

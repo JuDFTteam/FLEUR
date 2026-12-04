@@ -253,7 +253,7 @@ contains
     complex,          intent(out)  :: qlmp_out(-atoms%lmaxd:,0:,:)
     LOGICAL,          INTENT(IN)   :: l_dfptvgen
 
-    integer                        :: n, k, l, ll1, lm, ierr, m
+    integer                        :: n, k, l, ll1, lm, ierr, m, k0
     integer                        :: maxBunchSize, numBunches, iBunch, firstStar, iTempArray
     complex                        :: sk3i, cil, nqpw, temp
     complex                        :: pylm(( maxval( atoms%lmax ) + 1 ) ** 2, atoms%ntype)
@@ -272,7 +272,8 @@ contains
 
     call mpi_bc(qpw,0,fmpi%mpi_comm)
 
-    firstStar = MERGE(2,1,norm2(stars%center)<=1e-8)
+    k0 = stars%zero_star() ! star with |G+q| = 0, 0 if none
+    firstStar = MERGE(2,1,k0==1)
     maxBunchSize = 2*getNumberOfThreads() ! This bunch size is kind of a magic number detrmined from some
                                           ! naive performance tests for a 64 atom unit cell
     CALL calcNumberComputationBunches(firstStar, stars%ng3, maxBunchSize, numBunches)
@@ -284,9 +285,10 @@ contains
     DO iBunch = mpiLoop%bunchMinIndex, mpiLoop%bunchMaxIndex
        CALL ompLoop%init(iBunch,numBunches,firstStar,stars%ng3)
        !$OMP parallel do default( NONE ) &
-       !$OMP SHARED(input,atoms,stars,sym,cell,ompLoop,qpw,qlmpStars,potdenType) &
+       !$OMP SHARED(input,atoms,stars,sym,cell,ompLoop,qpw,qlmpStars,potdenType,k0) &
        !$OMP private(iTempArray,pylm,nqpw,n,sk3r,aj,rl2,il,kl,sk3i,l,cil,ll1,m,lm)
        do k = ompLoop%bunchMinIndex, ompLoop%bunchMaxIndex
+          if (k == k0) cycle ! G+q = 0 term is added below
           iTempArray = k - ompLoop%bunchMinIndex + 1
           call phasy1( atoms, stars, sym, cell, k, pylm )
           nqpw = qpw(k) * stars%nstr(k)
@@ -333,14 +335,14 @@ contains
     END DO
     !$OMP END PARALLEL DO
 
-    if ( fmpi%irank == 0 .AND. norm2(stars%center)<1e-8 ) then
-      ! q=0 term: see (A19) (Coulomb case) or (A20) (Yukawa case)
+    if ( fmpi%irank == 0 .AND. k0 > 0 ) then
+      ! G+q=0 term: see (A19) (Coulomb case) or (A20) (Yukawa case)
       do n = 1, atoms%ntype
         if ( potdenType /= POTDEN_TYPE_POTYUK ) then
-          qlmp(0,0,n) = qlmp(0,0,n) + qpw(1) * stars%nstr(1) * atoms%volmts(n) / sfp_const
+          qlmp(0,0,n) = qlmp(0,0,n) + qpw(k0) * stars%nstr(k0) * atoms%volmts(n) / sfp_const
         else
           call ModSphBessel( il(0:1), kl(0:1), input%preconditioning_param * atoms%rmt(n), 1 )
-          qlmp(0,0,n) = qlmp(0,0,n) + qpw(1) * stars%nstr(1) * sfp_const * atoms%rmt(n) ** 2 * il(1) / input%preconditioning_param
+          qlmp(0,0,n) = qlmp(0,0,n) + qpw(k0) * stars%nstr(k0) * sfp_const * atoms%rmt(n) ** 2 * il(1) / input%preconditioning_param
         end if
       end do
     end if
