@@ -194,6 +194,7 @@ CONTAINS
         IF (irank==0) THEN
            CALL fleur_help()
            call fleur_version()
+           call fleur_features()
            call fleur_dropxmlschema()
         END IF
     END SUBROUTINE
