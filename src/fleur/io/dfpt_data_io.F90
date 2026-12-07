@@ -8,6 +8,8 @@ module m_dfpt_data_io
    !!   /dielectricTensor        @qlim   tensor(3,3)       (field direction, field direction)
    !!   /dielectricTensorStatic          tensor(3,3)
    !!   /bornEffectiveCharges    @nAtoms charges(3,3,nat)  (displacement direction, field direction, atom)
+   !! The writers also produce the text files diel_tensor, diel_tensor_static and born_eff_charge;
+   !! these are output only, the readers use dfpt_data.hdf.
 #ifdef CPP_HDF
    use hdf5
    use m_hdf_tools
@@ -34,7 +36,10 @@ contains
 
 #ifdef CPP_HDF
       integer(HID_T) :: fid, gid
+#endif
 
+      call write_tensor_txt("diel_tensor", dielten)
+#ifdef CPP_HDF
       call open_data_file(fid)
       call new_group(fid, GRP_DIELTEN, gid)
       call io_write_attreal0(gid, 'qlim', qlim)
@@ -67,7 +72,10 @@ contains
 
 #ifdef CPP_HDF
       integer(HID_T) :: fid, gid
+#endif
 
+      call write_tensor_txt("diel_tensor_static", dielten)
+#ifdef CPP_HDF
       call open_data_file(fid)
       call new_group(fid, GRP_DIELTEN_STATIC, gid)
       call io_write_var(gid, 'tensor', dielten)
@@ -84,11 +92,22 @@ contains
       type(t_atoms), intent(in) :: atoms
       real,          intent(in) :: bec(:,:,:)
 
+      integer :: iType, iDir, iUnit
 #ifdef CPP_HDF
       integer(HID_T) :: fid, gid
       integer        :: iAtom
       real           :: charges(3,3,atoms%nat)
+#endif
 
+      open(newunit=iUnit, file="born_eff_charge", status='replace', action='write', form='formatted')
+      do iType = 1, atoms%ntype
+         write(iUnit,'(A,12X,I4,1X,A)') 'atom No:', iType, trim(atoms%speciesName(iType))
+         do iDir = 1, 3
+            write(iUnit,'(2(es16.8,1x),es16.8)') bec(iType,iDir,:)
+         end do
+      end do
+      close(iUnit)
+#ifdef CPP_HDF
       do iAtom = 1, atoms%nat
          charges(:,:,iAtom) = bec(atoms%itype(iAtom),:,:)
       end do
@@ -130,6 +149,21 @@ contains
       call judft_error("DFPT data IO requires FLEUR compiled with HDF5.", calledby="read_dfpt_bec")
 #endif
    end subroutine read_dfpt_bec
+
+   subroutine write_tensor_txt(filename, tensor) !for ongoing debugging purposes only
+      !! 3x3 tensor as text, one row per line.
+
+      character(len=*), intent(in) :: filename
+      real,             intent(in) :: tensor(3,3)
+
+      integer :: iDir, iUnit
+
+      open(newunit=iUnit, file=filename, status='replace', action='write', form='formatted')
+      do iDir = 1, 3
+         write(iUnit,'(2(es16.8,1x),es16.8)') tensor(iDir,:)
+      end do
+      close(iUnit)
+   end subroutine write_tensor_txt
 
 #ifdef CPP_HDF
    subroutine open_data_file(fid)
