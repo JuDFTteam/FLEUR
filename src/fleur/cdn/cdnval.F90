@@ -144,13 +144,13 @@ CONTAINS
       ! Local Scalars
       INTEGER :: ikpt, ikpt_i, jsp_start, jsp_end, ispin, jsp, max_length_k_list, nk
       INTEGER :: iErr, nbands, noccbd, iType, ispinpr, ispin123
-      INTEGER :: skip_t, skip_tt, nbasfcn,abc_itype
+      INTEGER :: skip_t, skip_tt, nbasfcn,abc_itype, l
       LOGICAL :: l_real, l_corespec, l_empty, l_doKED
       LOGICAL :: l_moessbauerHFF, l_dmdos, l_socForceDn, l_socForceNoco
 
       ! Local Arrays
       REAL, ALLOCATABLE  :: we(:), eig(:)
-      REAL                  :: bkpt(3)
+      REAL                  :: bkpt(3), spinAxis(3)
       INTEGER, ALLOCATABLE  :: ev_list(:)
 
       TYPE(t_lapw)              :: lapw
@@ -379,7 +379,7 @@ CONTAINS
                                                                               ispin, moments%clmom(:, itype, ispin))
                   IF (noco%l_soc .AND. ispin == ispinpr .AND. l_moessbauerHFF &
                       .AND. PRESENT(moessbauerParams)) &
-                     CALL orb%calc_hff_orbital(atoms, radfun(itype), itype, ispin, moessbauerParams%hypFineContribs(:, itype, ispin, 3))
+                     CALL orb%calc_hff_orbital(atoms, radfun(itype), itype, ispin, moessbauerParams%hypFineOrbVec(:, :, itype, ispin))
                   CALL timestop("MT dos/mcd/orbcomp/slab/orbmom")
 
                   !Now calculate the density matrix as needed to construct the charge
@@ -492,8 +492,8 @@ CONTAINS
                             SIZE(moments%clmom(:,:,jsp_start:jsp_end)), &
                             MPI_DOUBLE_PRECISION, MPI_SUM, fmpi%mpi_comm, iErr)
          IF (l_moessbauerHFF .AND. PRESENT(moessbauerParams)) THEN
-            CALL MPI_ALLREDUCE(MPI_IN_PLACE, moessbauerParams%hypFineContribs(-1,1,jsp_start,3), &
-                               SIZE(moessbauerParams%hypFineContribs(:,:,jsp_start:jsp_end,3)), &
+            CALL MPI_ALLREDUCE(MPI_IN_PLACE, moessbauerParams%hypFineOrbVec(1,-1,1,jsp_start), &
+                               SIZE(moessbauerParams%hypFineOrbVec(:,:,:,jsp_start:jsp_end)), &
                                MPI_DOUBLE_PRECISION, MPI_SUM, fmpi%mpi_comm, iErr)
          END IF
       END IF
@@ -505,6 +505,19 @@ CONTAINS
                CALL priv_sym_clmom(sym, cell, moments%clmom(:, itype, ispin))
             END DO
          END DO
+         ! Orbital hyperfine field: symmetrize <L/r^3> like clmom, project on the spin axis
+         IF (l_moessbauerHFF .AND. PRESENT(moessbauerParams)) THEN
+            DO itype = 1, atoms%ntype
+               spinAxis = priv_spin_axis(noco, nococonv, itype)
+               DO ispin = jsp_start, jsp_end
+                  DO l = -1, 3
+                     CALL priv_sym_clmom(sym, cell, moessbauerParams%hypFineOrbVec(:, l, itype, ispin))
+                     moessbauerParams%hypFineContribs(l, itype, ispin, 3) = &
+                        DOT_PRODUCT(spinAxis, moessbauerParams%hypFineOrbVec(:, l, itype, ispin))
+                  END DO
+               END DO
+            END DO
+         END IF
       END IF
 
       IF (gfinp%n > 0 .AND. PRESENT(greensfImagPart)) THEN
@@ -529,7 +542,8 @@ CONTAINS
                   moessbauerParams%hypFineContribs(:, itype, ispin, 1) = moessbauerParams%hypFineContribs(:, itype, ispin, 1) &
                      + denmatrix(ispin, ispin, itype)%hff_contact(radfun(itype), atoms, itype, ispin)
                   moessbauerParams%hypFineContribs(:, itype, ispin, 2) = moessbauerParams%hypFineContribs(:, itype, ispin, 2) &
-                     + denmatrix(ispin, ispin, itype)%hff_dipolar(radfun(itype), atoms, sphhar, sym, itype, ispin)
+                     + denmatrix(ispin, ispin, itype)%hff_dipolar(radfun(itype), atoms, sphhar, sym, itype, ispin, &
+                                                                  priv_spin_axis(noco, nococonv, itype))
                END DO
             END DO
          END IF
@@ -571,6 +585,27 @@ CONTAINS
       CALL timestop("cdnval")
 
    END SUBROUTINE cdnval
+
+   FUNCTION priv_spin_axis(noco, nococonv, itype) RESULT(spinAxis)
+      ! Spin quantization axis of atom type itype in the global frame (as in orbMoments)
+      TYPE(t_noco),     INTENT(IN) :: noco
+      TYPE(t_nococonv), INTENT(IN) :: nococonv
+      INTEGER,          INTENT(IN) :: itype
+      REAL                         :: spinAxis(3)
+
+      REAL :: theta, phi
+
+      theta = 0.0
+      phi = 0.0
+      IF (noco%l_noco) THEN
+         theta = nococonv%beta(itype)
+         phi = nococonv%alph(itype)
+      ELSE IF (noco%l_soc) THEN
+         theta = nococonv%theta
+         phi = nococonv%phi
+      END IF
+      spinAxis = (/SIN(theta)*COS(phi), SIN(theta)*SIN(phi), COS(theta)/)
+   END FUNCTION priv_spin_axis
 
    SUBROUTINE priv_sym_clmom(sym, cell, L)
       ! Symmetrize the orbital moment pseudovector L over all crystal symmetry
