@@ -182,7 +182,6 @@ CONTAINS
       CALL check_input_switches_all_pe(fi%input, fi%hybinp, fi%mpinp)
       CALL check_bfield(fi%field, fi%noco, fi%atoms, fi%sym, fi%cell)
       call make_xcpot(fmpi, xcpot, fi%atoms, fi%input)
-      if (fi%noco%l_noco.and..not.xcpot%vxc_is_LDA()) call judft_warn("Noco should be used only with LDA",hint="GGA calculations and l_noco=T can be very error prone due.")
       CALL nococonv%init(fi%noco)
       CALL nococonv%init_ss(fi%noco, fi%atoms)
       !CALL ylmnorm_init(MAX(fi%atoms%lmaxd, 2*fi%hybinp%lexp))
