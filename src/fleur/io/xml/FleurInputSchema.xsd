@@ -4281,6 +4281,11 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
                <xsd:documentation>Parameters for post-processing of DFPT calculations.</xsd:documentation>
             </xsd:annotation>
          </xsd:element>
+         <xsd:element minOccurs="0" name="bfield" type="DFPTBfieldType">
+            <xsd:annotation>
+               <xsd:documentation>Parameters for magnetic (Zeeman) field calculations using DFPT.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
          <xsd:element minOccurs="0" name="postprocess" type="DFPTPostprocessType">
             <xsd:annotation>
                <xsd:documentation>Parameters for post-processing of DFPT calculations.</xsd:documentation>
@@ -4329,7 +4334,7 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
       </xsd:attribute>
       <xsd:attribute name="l_bfield" type="FleurBool" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Include (bare) electric field perturbation.</xsd:documentation>
+            <xsd:documentation>Include (bare) magnetic (Zeeman) field perturbation.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
    </xsd:complexType>
@@ -4387,6 +4392,19 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
          </xsd:attribute>
    </xsd:complexType>
 
+
+   <xsd:complexType name="DFPTBfieldType">
+      <xsd:annotation>
+            <xsd:documentation>Parameters specifying the magnetic (Zeeman) field DFPT calculation.</xsd:documentation>
+      </xsd:annotation>
+         <xsd:all>
+            <xsd:element maxOccurs="1" minOccurs="0" name="qVectors" type="QListType">
+               <xsd:annotation>
+                  <xsd:documentation>List of q-vectors (internal coordinates) for the longitudinal magnetic field perturbation.</xsd:documentation>
+               </xsd:annotation>
+            </xsd:element>
+         </xsd:all>
+   </xsd:complexType>
 
    <xsd:complexType name="DFPTEfieldType">
       <xsd:annotation>
@@ -4453,6 +4471,11 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
       <xsd:attribute name="l_elph" type="FleurBool" use="optional">
          <xsd:annotation>
             <xsd:documentation>Calculate electron-phonon coupling.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="l_dielten_static" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Calculate the static dielectric tensor from diel_tensor, born_eff_charge and the Gamma dynamical matrix in dynmat.hdf.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
       <xsd:attribute name="bandWindow" type="BandWindowRestricted" use="optional">
