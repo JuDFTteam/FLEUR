@@ -281,14 +281,28 @@ contains
                 end if
             end if 
 
-            dfpt_tag = dfptDensityArchiveName(sternheimerJob%kind_name(), q_list(iQ), iDtype, iDir)
+            if (sternheimerJob%l_efield) then
+                dfpt_tag = dfptDensityArchiveName(sternheimerJob%kind_name(), iDir=iDir)
+            else if (sternheimerJob%l_bfield) then
+                dfpt_tag = dfptDensityArchiveName(sternheimerJob%kind_name(), q_list(iQ), iDir=iDir)
+            else
+                dfpt_tag = dfptDensityArchiveName(sternheimerJob%kind_name(), q_list(iQ), iDtype, iDir)
+            end if
 
-            if (fmpi%irank==0) then 
+            if (fmpi%irank==0) then
                 write(*,*) 'Starting calculation for:'
-                write(*,*) ' q         = ', this%qVectors(:,q_list(iQ))
-                write(*,*) ' atom      = ', iDtype
-                write(*,*) ' direction = ', iDir
-            end if 
+                if (sternheimerJob%l_phonon) write(*,'(2x,a)') 'perturbation = phonon'
+                if (sternheimerJob%l_BEC)    write(*,'(2x,a)') 'perturbation = Born effective charge'
+                if (sternheimerJob%l_efield) write(*,'(2x,a)') 'perturbation = electric field'
+                if (sternheimerJob%l_bfield) write(*,'(2x,a)') 'perturbation = magnetic field'
+                if (.not.sternheimerJob%l_efield) write(*,'(2x,a,3f12.6)') 'q            = ', this%qVectors(:,q_list(iQ))
+                if (sternheimerJob%l_phonon .or. sternheimerJob%l_BEC) write(*,'(2x,a,i0)') 'atom         = ', iDtype
+                if (sternheimerJob%l_bfield) then
+                    write(*,'(2x,a)') 'field        = along spin quantization axis'
+                else
+                    write(*,'(2x,a,i0)') 'direction    = ', iDir
+                end if
+            end if
 
             ! reset arrays 
             call starsq%reset_stars()
