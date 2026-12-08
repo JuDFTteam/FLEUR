@@ -27,6 +27,10 @@ module m_types_denmatrix
    implicit none
    private
    public :: mpi_collect, init, l_like_charge, hff_contact, hff_dipolar, rhonmt, to_full_density, t_denmatrix
+
+   ! Valence s contact hyperfine field: Breit integral over large and small component (.true.)
+   ! or Bluegel's Thomson-sphere average of the large component (.false.).
+   logical, parameter :: l_hffContactBreit = .true.
    type:: t_denmatrix
       integer, private:: itype = 0
       logical         :: l_triang = .false.
@@ -102,7 +106,7 @@ contains
       real                            :: contribs(-1:3)
 
       integer :: l, i, j, lmax
-      real    :: radThomson, thomsonInt
+      real    :: radThomson, contactInt
       real    :: integrand(atoms%jmtd)
 
       contribs = 0.0
@@ -112,17 +116,28 @@ contains
       do l = 0, lmax
          do i = 1, radfun%n_r(l)
             do j = 1, radfun%n_r(l)
-               ! Thomson-smeared integrand: large component only, per-atom
-               integrand(1:atoms%jri(itype)) = radfun%R(1:atoms%jri(itype), 1, i, l, ispin) &
-                                             * radfun%R(1:atoms%jri(itype), 1, j, l, ispin) &
-                                             * 0.5 * radThomson &
-                                             / (4.0 * pi_const * atoms%rmsh(1:atoms%jri(itype), itype)**2 &
-                                                * (atoms%rmsh(1:atoms%jri(itype), itype) + 0.5*radThomson)**2)
+               if (l == 0 .and. l_hffContactBreit) then
+                  ! Breit integral: for l=0 the scalar-relativistic equation is the Dirac equation with
+                  ! kappa=-1. Same scale as the Thomson form, since int g f dr = -1/(4c) int g^2 d(1/M)/dr dr.
+                  integrand(1:atoms%jri(itype)) = -c_light(1.0) / pi_const * 0.5 &
+                                                * (radfun%R(1:atoms%jri(itype), 1, i, l, ispin) &
+                                                   * radfun%R(1:atoms%jri(itype), 2, j, l, ispin) &
+                                                   + radfun%R(1:atoms%jri(itype), 2, i, l, ispin) &
+                                                   * radfun%R(1:atoms%jri(itype), 1, j, l, ispin)) &
+                                                / atoms%rmsh(1:atoms%jri(itype), itype)**2
+               else
+                  ! Thomson-smeared integrand: large component only, per-atom
+                  integrand(1:atoms%jri(itype)) = radfun%R(1:atoms%jri(itype), 1, i, l, ispin) &
+                                                * radfun%R(1:atoms%jri(itype), 1, j, l, ispin) &
+                                                * 0.5 * radThomson &
+                                                / (4.0 * pi_const * atoms%rmsh(1:atoms%jri(itype), itype)**2 &
+                                                   * (atoms%rmsh(1:atoms%jri(itype), itype) + 0.5*radThomson)**2)
+               end if
                call intgr3(integrand(1:atoms%jri(itype)), atoms%rmsh(1:atoms%jri(itype), itype), &
-                           atoms%dx(itype), atoms%jri(itype), thomsonInt)
-               thomsonInt = real(this%mat(i, j, l, l, 0)) * thomsonInt / atoms%neq(itype)
-               contribs(l) = contribs(l) + thomsonInt
-               contribs(-1) = contribs(-1) + thomsonInt
+                           atoms%dx(itype), atoms%jri(itype), contactInt)
+               contactInt = real(this%mat(i, j, l, l, 0)) * contactInt / atoms%neq(itype)
+               contribs(l) = contribs(l) + contactInt
+               contribs(-1) = contribs(-1) + contactInt
             end do
          end do
       end do
