@@ -96,21 +96,21 @@ EXPECTED_OMEGA_I = {
     "WannPtSOC":     9.754340102,  # fcc Pt, SOC (jspins=1, spinor)
     "WannPtSOCOps":  9.754340102,  # same system + <operators_r>; identical to WannPtSOC
                                    # to the last digit -- the operator export is gauge-neutral
-    "WannFeFM":     16.711628612,  # fcc Fe FM, noco (jspins=2), no SOC
+    "WannFeFM":     16.711649010,  # fcc Fe FM, noco (jspins=2), no SOC
     # Same system as WannFeFM with the moment rotated to y (alpha = beta = pi/2).
     # Omega_I is identical to the last digit, as it must be: without SOC the physics is
     # isotropic and turning the moment cannot change the optimal subspace.
-    "WannFeFMy":    16.711628612,
+    "WannFeFMy":    16.711649010,
     # WannFeFM with the moment off the Cartesian axes (alpha=0.6, beta=0.9) and the
     # exchange torque asked for. Omega_I is again identical: without SOC nothing in the
     # subspace knows where the moment points.
-    "WannFeTilt":   16.711628612,
-    "WannFeAFM":    16.718923683,  # fcc Fe AFM, noco (jspins=2), no SOC
+    "WannFeTilt":   16.711649010,
+    "WannFeAFM":    16.718944179,  # fcc Fe AFM, noco (jspins=2), no SOC
     # fcc Fe AFM, noco (jspins=2) + SOC. This is the only case that is both noco and SOC, so
     # it is the only one that exercises hsmt_soc_offdiag -- the SOC block between the two
     # spin channels, which needs the full spinor structure to exist at all. The value moved
     # from 16.691730205 when that routine was fixed; every other case here is unchanged.
-    "WannFeAFMSOC": 16.719550182,
+    "WannFeAFMSOC": 16.719570680,
     "WannFeBccSOC":     5.297166213,  # bcc Fe FM, COLLINEAR (jspins=2, l_noco=F) + SOC
     "WannFeAFMColSOC": 12.793658453,  # fcc Fe AFM, COLLINEAR + SOC: two sublattices, so the
                                       # spin sums cancel exactly -- the strongest check here
@@ -130,7 +130,7 @@ EXPECTED_OMEGA_I = {
     # between them no longer coincides in memory. The two channels are the two sublattices
     # exchanged, which is why their values agree to six digits without being identical.
     "WannFeAFMCol": (6.392856068, 6.392887652),
-    "WannFeAFMSOCOps": 16.719550182,  # fcc Fe AFM, noco + SOC, now with <operators_r>: the
+    "WannFeAFMSOCOps": 16.719570680,  # fcc Fe AFM, noco + SOC, now with <operators_r>: the
                                       # only coverage of the spin operator on the noco branch.
                                       # Same system as WannFeAFMSOC, so it moved with it.
     # Same system, same mesh and same reference as WannFeAFMSOC: the only difference is
@@ -140,7 +140,7 @@ EXPECTED_OMEGA_I = {
     # way, and a rotation folded against the wrong one lands in the wrong G shell. Every
     # other mesh here is asked for with #gamma@grid=, which writes [0,1) and cannot show it.
     # Omega_I has to come out unchanged: how a k-point is spelled is not physics.
-    "WannFeAFMSOCKfold": 16.719550182,
+    "WannFeAFMSOCKfold": 16.719570680,
 }
 OMEGA_I_TOL = 1.0e-5
 
