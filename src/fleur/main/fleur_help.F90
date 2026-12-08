@@ -43,6 +43,7 @@ CONTAINS
     CALL print_argument("-genEnpara")
     CALL print_argument("-h")
     call print_argument("-version")
+    call print_argument("-features")
     WRITE(*,'(a)')""
     WRITE(*,'(a)')"Control FLEUR job:"
     CALL print_argument("-check")
@@ -127,6 +128,7 @@ CONTAINS
     CALL new_argument(0,"-serial_diag","Use serial diagonalization in parallel code","")
     CALL new_argument(0,"-disable_progress_thread","Do not use progress_thread","")
     CALL new_argument(0,"-abcoeff_store","Cache and reuse the LAPW matching coefficients (abCoeffs) computed in hsmt_ab","")
+    CALL new_argument(0,"-uhu_direct","Check C of the modern theory against a direct uHu in the muffin tins","")
     CALL new_argument(0,"-use_scalapack_redist","Use Scalapack for redistributing the matices","")   
     CALL new_argument(0,"-use_fast_redist","Use specialized fast row-cyclic to 2D redistribution in mpimat_copy","")
     !Debugging
@@ -142,6 +144,7 @@ CONTAINS
     CALL new_argument(0,"-genEnpara","Generate an 'enpara' file for the energy parameters","")
     CALL new_argument(0,"-h","Print this message","")
     CALL new_argument(0,"-version","Show important version information about the fleur executable","")
+    CALL new_argument(0,"-features","Print the features this executable was built with as JSON (for workflow tools)","")
     CALL new_argument(0,"-no_send","Do not send usage data","")
     !HDF density
     CALL new_argument(0,"-no_cdn_hdf","Disable HDF charge density mode (activated by default if HDF5 is available)","")

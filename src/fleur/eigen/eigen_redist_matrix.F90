@@ -5,6 +5,7 @@
 !--------------------------------------------------------------------------------
 
 MODULE m_eigen_redist_matrix
+   USE m_juDFT
    USE m_types_mpimat
 #ifdef CPP_MPI
    USE mpi
@@ -50,15 +51,19 @@ CONTAINS
        mPr=m
     ENDIF
 
+    CALL timestart("redist: init final")
     IF (.NOT.PRESENT(mat_final_templ)) THEN
        CALL mat_final%init(mat(1,1)%l_real,mpr,m,fmpi%diag_sub_comm,MPIMAT_2D_BLOCK_CYCLIC)
     ELSE
        CALL mat_final%init(mat_final_templ)
     ENDIF
+    CALL timestop("redist: init final")
     !up-up component (or only component in collinear case)
     IF (SIZE(mat)==1) THEN
+       CALL timestart("redist: move")
        CALL mat_final%move(mat(1,1))
        CALL mat(1,1)%free()
+       CALL timestop("redist: move")
        RETURN
     ENDIF
 

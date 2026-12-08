@@ -12,7 +12,6 @@ module m_eigen_diag
    use m_types_mpimat
    use m_types_mat
    use m_types_solver
-   use m_lapack
 #ifdef CPP_MPI
    use mpi
 #endif
@@ -97,7 +96,7 @@ contains
          parallel = .false.
       end select
 
-      call select_solver(parallel,diag_solver=solver,diag_transform=transform)
+      call select_solver(parallel,diag_solver=solver,diag_transform=transform,standard=.true.)
       if (solver%standard) THEN
          call timestart("Diagonalization")
          call solver%solve_std(hmat, ne, eig, ev)

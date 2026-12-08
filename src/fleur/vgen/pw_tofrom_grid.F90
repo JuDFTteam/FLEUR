@@ -4,6 +4,7 @@
 ! of the MIT license as expressed in the LICENSE file in more detail.
 !--------------------------------------------------------------------------------
 MODULE m_pw_tofrom_grid
+   USE m_juDFT
    USE m_types_fftGrid
    USE m_types_xcpot
    USE m_grdrsis
@@ -24,7 +25,7 @@ MODULE m_pw_tofrom_grid
    REAL            :: gmax
    REAL            :: gmaxz
 
-   PUBLIC :: init_pw_grid, pw_to_grid, pw_from_grid, finish_pw_grid
+   PUBLIC :: init_pw_grid, pw_to_grid, pw_from_grid, finish_pw_grid, grid_divergence
 CONTAINS
   SUBROUTINE init_pw_grid(stars,sym,cell,xcpot)
     IMPLICIT NONE
@@ -153,6 +154,7 @@ CONTAINS
        ENDIF
     END IF
 !    if (gmaxz>0.0) write(*,*) "Present in pw_to_grid"
+    CALL timestart("pw_to_grid: rho on grid")
     IF (PRESENT(rho)) THEN
     !Put den_pw on grid and store into rho(:,1:2)
         DO js=1,jspins
@@ -198,6 +200,8 @@ CONTAINS
           END DO
        ENDIF
     ENDIF
+    CALL timestop("pw_to_grid: rho on grid")
+    CALL timestart("pw_to_grid: gradients")
     IF (dograds) THEN
       IF (PRESENT(xcpot)) THEN
          CALL xcpot%alloc_gradients(griddim,jspins,grad)
@@ -356,6 +360,7 @@ CONTAINS
        END IF
 
     ENDIF
+    CALL timestop("pw_to_grid: gradients")
     rhoCutGrad = 3.0e-6
     IF (PRESENT(rho)) THEN
        WHERE(ABS(rho) < d_15) rho = d_15
@@ -415,17 +420,22 @@ CONTAINS
     ALLOCATE ( fg3(stars%ng3) )
     DO js = 1,SIZE(v_in,2)
        fftgrid%grid=v_in(0:,js)
+       call timestart("pw_from_grid: FFT")
        call fftgrid%perform_fft(forward=.true.)
+       call timestop("pw_from_grid: FFT")
+       call timestart("pw_from_grid: takeField")
        if (gmaxz>0.0) then
           call fftgrid%takeFieldFromGrid(stars,fg3,gmax,gmaxz)
        else
           call fftgrid%takeFieldFromGrid(stars,fg3,gmax)
        END IF
+       call timestop("pw_from_grid: takeField")
        v_out_pw(:,js) = v_out_pw(:,js) + fg3(:)
 
        !----> add to warped coulomb potential
        IF (present(v_out_pw_w)) THEN
          if (size(fftgrid%grid)==size(stars%ufft)) THEN
+            call timestart("pw_from_grid: warped")
             fftgrid%grid=v_in(0:,js)*stars%ufft
             call fftgrid%perform_fft(forward=.true.)
             if (gmaxz>0.0) then
@@ -433,6 +443,7 @@ CONTAINS
             else
                call fftgrid%takeFieldFromGrid(stars,fg3,gmax)
             end if
+            call timestop("pw_from_grid: warped")
             fg3 = fg3*stars%nstr
          else
           call convol(stars,fg3)
@@ -441,6 +452,38 @@ CONTAINS
        ENDIF
     END DO
   END SUBROUTINE pw_from_grid
+
+  SUBROUTINE grid_divergence(cell,h,div)
+    !! Divergence of a vector field on the xc FFT grid. Each Cartesian component is transformed
+    !! with a plain FFT; the components are not lattice-symmetric scalars, so no star projection.
+    IMPLICIT NONE
+    TYPE(t_cell),INTENT(IN) :: cell
+    REAL,INTENT(IN)         :: h(:,:)    !(points,3)
+    REAL,INTENT(OUT)        :: div(:)    !(points)
+
+    INTEGER :: k, idx, d(3), ig(3)
+    REAL    :: g(3)
+
+    d = fftgrid%dimensions
+    div = 0.0
+    DO k = 1, 3
+       fftgrid%grid = CMPLX(h(:,k),0.0)
+       CALL fftgrid%perform_fft(forward=.TRUE.)
+       DO idx = 0, fftgrid%gridLength-1
+          ig = [MODULO(idx,d(1)), MODULO(idx/d(1),d(2)), idx/(d(1)*d(2))]
+          ig = MERGE(ig-d, ig, 2*ig > d)
+          ! Nyquist components of even grids have no real derivative
+          IF (ANY(2*ABS(ig) == d)) THEN
+             fftgrid%grid(idx) = CMPLX(0.0,0.0)
+             CYCLE
+          END IF
+          g = MATMUL(REAL(ig), cell%bmat)
+          fftgrid%grid(idx) = fftgrid%grid(idx)*CMPLX(0.0,-g(k))/fftgrid%gridLength
+       END DO
+       CALL fftgrid%perform_fft(forward=.FALSE.)
+       div = div + REAL(fftgrid%grid)
+    END DO
+  END SUBROUTINE grid_divergence
 
   SUBROUTINE finish_pw_grid()
     IMPLICIT NONE

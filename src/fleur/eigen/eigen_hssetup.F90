@@ -44,6 +44,11 @@ MODULE m_eigen_hssetup
    implicit none
    PRIVATE
    PUBLIC :: hsvac_hyb
+#ifdef _OPENACC
+   INTERFACE priv_zero_on_device
+      MODULE PROCEDURE priv_zero_on_device_r, priv_zero_on_device_c
+   END INTERFACE
+#endif
 #ifndef _OPENACC
    PUBLIC :: eigen_hssetup
 #endif
@@ -227,9 +232,25 @@ IF (fmpi%n_size == 1) THEN
    DO i = 1, nspins
       DO j = 1, nspins
          CALL smat(i, j)%init(fi%input%l_real, lapw%nv(i) + fi%atoms%nlotot, lapw%nv(j) + fi%atoms%nlotot, fmpi%sub_comm, MPIMAT_ROWCYCLIC)
+         CALL timestart("hssetup: hmat init")
          CALL hmat(i, j)%init(smat(i, j))
+         CALL timestop("hssetup: hmat init")
       END DO
    END DO
+
+   ! H and S are built on the device by hs_int and hsmt and copied back after hsmt
+   CALL timestart("hssetup: device create+zero")
+   DO i = 1, nspins
+      DO j = 1, nspins
+         !$acc enter data copyin(hmat(i,j),smat(i,j))
+         !$acc enter data create(hmat(i,j)%data_r,smat(i,j)%data_r,hmat(i,j)%data_c,smat(i,j)%data_c)
+         CALL priv_zero_on_device(hmat(i,j)%data_r)
+         CALL priv_zero_on_device(smat(i,j)%data_r)
+         CALL priv_zero_on_device(hmat(i,j)%data_c)
+         CALL priv_zero_on_device(smat(i,j)%data_c)
+      END DO
+   END DO
+   CALL timestop("hssetup: device create+zero")
 
    CALL timestart("Interstitial part")
    !Generate interstitial part of Hamiltonian
@@ -248,11 +269,8 @@ IF (fmpi%n_size == 1) THEN
    CALL timestop("Interstitial part")
    CALL timestart("MT part")
    !MT-part of Hamiltonian. In case of fi%noco, we need an loop over the local spin of the fi%atoms
-   DO i = 1, nspins; DO j = 1, nspins
-   !$acc enter data copyin(hmat(i,j),smat(i,j))
-   !$acc enter data copyin(hmat(i,j)%data_r,smat(i,j)%data_r,hmat(i,j)%data_c,smat(i,j)%data_c)
-   END DO; END DO
    CALL hsmt(fi%atoms, fi%sym, enpara, isp, fi%input, fmpi, fi%noco, nococonv, fi%cell, lapw, td, smat, hmat)
+   CALL timestart("H&S device->host copy")
    DO i = 1, nspins; DO j = 1, nspins; if (hmat(1, 1)%l_real) THEN
    !$acc exit data copyout(hmat(i,j)%data_r,smat(i,j)%data_r) delete(hmat(i,j)%data_c,smat(i,j)%data_c)
    !$acc exit data delete(hmat(i,j),smat(i,j))
@@ -260,6 +278,7 @@ IF (fmpi%n_size == 1) THEN
    !$acc exit data copyout(hmat(i,j)%data_c,smat(i,j)%data_c) delete(hmat(i,j)%data_r,smat(i,j)%data_r)
    !$acc exit data delete(hmat(i,j),smat(i,j))
    END IF; END DO; END DO
+   CALL timestop("H&S device->host copy")
    CALL timestop("MT part")
 
    IF (fi%atoms%n_v.GT.0) THEN
@@ -311,6 +330,18 @@ ELSE
       END DO
    END DO
 
+   ! H and S are built on the device by hs_int and hsmt and copied back after hsmt
+   DO i = 1, nspins
+      DO j = 1, nspins
+         !$acc enter data copyin(hmat_mpi(i,j),smat_mpi(i,j))
+         !$acc enter data create(hmat_mpi(i,j)%data_r,smat_mpi(i,j)%data_r,hmat_mpi(i,j)%data_c,smat_mpi(i,j)%data_c)
+         CALL priv_zero_on_device(hmat_mpi(i,j)%data_r)
+         CALL priv_zero_on_device(smat_mpi(i,j)%data_r)
+         CALL priv_zero_on_device(hmat_mpi(i,j)%data_c)
+         CALL priv_zero_on_device(smat_mpi(i,j)%data_c)
+      END DO
+   END DO
+
    CALL timestart("Interstitial part")
    !Generate interstitial part of Hamiltonian
    ALLOCATE(vpw_wTemp(SIZE(v%pw_w,1),SIZE(v%pw_w,2)))
@@ -327,10 +358,6 @@ ELSE
    CALL timestop("Interstitial part")
    CALL timestart("MT part")
    !MT-part of Hamiltonian. In case of fi%noco, we need an loop over the local spin of the fi%atoms
-   DO i = 1, nspins; DO j = 1, nspins
-   !$acc enter data copyin(hmat_mpi(i,j),smat_mpi(i,j))
-   !$acc enter data copyin(hmat_mpi(i,j)%data_r,smat_mpi(i,j)%data_r,hmat_mpi(i,j)%data_c,smat_mpi(i,j)%data_c)
-   END DO; END DO
    CALL hsmt(fi%atoms, fi%sym, enpara, isp, fi%input, fmpi, fi%noco, nococonv, fi%cell, lapw, td, smat_mpi, hmat_mpi)
    DO i = 1, nspins; DO j = 1, nspins; if (hmat_mpi(1, 1)%l_real) THEN
    !$acc exit data copyout(hmat_mpi(i,j)%data_r,smat_mpi(i,j)%data_r) delete(hmat_mpi(i,j)%data_c,smat_mpi(i,j)%data_c)
@@ -408,4 +435,20 @@ END SUBROUTINE eigen_hssetup
       END IF
    END SUBROUTINE hsvac_hyb
 
+#ifdef _OPENACC
+   ! Zero a mapped matrix on the device. A kernel on hmat(i,j)%data would map all of hmat.
+   SUBROUTINE priv_zero_on_device_r(a)
+      REAL, INTENT(INOUT) :: a(:, :)
+      !$acc kernels present(a)
+      a = 0.0
+      !$acc end kernels
+   END SUBROUTINE priv_zero_on_device_r
+
+   SUBROUTINE priv_zero_on_device_c(a)
+      COMPLEX, INTENT(INOUT) :: a(:, :)
+      !$acc kernels present(a)
+      a = 0.0
+      !$acc end kernels
+   END SUBROUTINE priv_zero_on_device_c
+#endif
 END MODULE m_eigen_hssetup

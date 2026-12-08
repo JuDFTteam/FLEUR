@@ -7,7 +7,8 @@
 ! Copyright (c) 2026 Peter Gruenberg Institut, Forschungszentrum Juelich, Germany
 !--------------------------------------------------------------------------------
 MODULE m_types_wannierlib
-  USE m_types_melem_optable, ONLY: WANNIERLIB_INTERP, WANNIERLIB_OPR, melem_exposed_find
+  USE m_types_melem_optable, ONLY: WANNIERLIB_INTERP, WANNIERLIB_OPR, WANNIERLIB_OPK, &
+                                  WANNIERLIB_OP_NAMES, melem_exposed_find
   USE m_types_kpts
   USE m_juDFT
   USE m_types_atoms
@@ -16,6 +17,7 @@ MODULE m_types_wannierlib
   USE m_constants,ONLY: ounit
   USE m_mpi_bc_tool
   USE m_types_xml
+  USE m_calculator, ONLY: evaluateList
   USE m_constants
   IMPLICIT NONE
   PRIVATE
@@ -46,63 +48,81 @@ MODULE m_types_wannierlib
     CHARACTER(LEN=20) :: species = ''
   END TYPE t_wannierlib_proj
 
-  !> One <operator> of <interpolation>: which operator, which components of it, and
-  !> whether the site-summed projection is wanted.
+  !> One operator asked for with ki="T" in <operators>: which one to project onto the
+  !> bands interpolated on the domains of <interpolation>.
   TYPE t_wannierlib_op
     SEQUENCE
-    CHARACTER(LEN=20) :: name = ''   ! hamiltonian/spin/orbital/spin_orbit/velocity/...
-    CHARACTER(LEN=32) :: comp = ''   ! requested components; '' = all of the operator rank
-    INTEGER :: total = 1             ! 1 = write the summed-over-atoms projection
+    CHARACTER(LEN=20) :: name = ''   ! hamiltonian/spin/orbital/spinOrbit/velocity/...
   END TYPE t_wannierlib_op
 
   !> The <export> block: copy out matrices the run already holds, for someone outside.
   !>
   !> PROVISIONAL. Nothing inside FLEUR reads any of these back. They exist so a run can be
   !> cross-checked against a standalone wannier90.x, and so tools that consume Wannier data
-  !> -- WannierBerri, irrep -- can be fed without recomputing. Grouped rather than left as
-  !> four loose flags precisely because it is provisional: one object is one seam, whether
+  !> -- WannierBerri, irrep -- can be fed without recomputing. Grouped rather than left
+  !> as loose flags precisely because it is provisional: one object is one seam, whether
   !> the block is later promoted or dropped.
   TYPE t_wannierlib_export
     SEQUENCE
-    LOGICAL :: w90 = .FALSE.     ! <export wannier90="T"/>:      .amn/.mmn/.eig
-    LOGICAL :: basis = .FALSE.   ! <export wannierberri="T"/>:   WF<n>_basis.hdf
-    LOGICAL :: gauge = .FALSE.   ! <export gauge="T"/>:          WF<n>_gauge.hdf, u_opt and u_mlwf
-    LOGICAL :: bloch = .FALSE.   ! <export blochOperators="T"/>: WF<n>_s0.dat
+    !> The five files a standalone wannier90.x needs, as one set: the .win that declares
+    !> the run, the three matrices, and the .chk Wannier90 writes itself in its own format.
+    LOGICAL :: w90 = .FALSE.     ! <export wannier90="T"/>:  .win/.amn/.mmn/.eig/.chk
+    !> Not a consumer but a fact about the run: the b-shells and the neighbour topology,
+    !> fixed before any gauge exists and shared by everything built from them.
+    LOGICAL :: bmesh = .FALSE.   ! <export bmesh="T"/>:          WF<spin>_bmesh.hdf
+    LOGICAL :: orbitrans = .FALSE. ! <export orbitrans="T"/>:    input/, renamed, + four structural
+    LOGICAL :: juwip = .FALSE.   ! <export juwip="T"/>:         w90files/, names unchanged
+    !> The field keeps the content as its name and the attribute names the consumer, as
+    !> w90 does for wannier90.
+    LOGICAL :: basis = .FALSE.        ! <export irrep="T"/>:   WF<spin>_basis.hdf
+    !> The one flag here that names no consumer: .xsf and .vts are read by XCrySDen and
+    !> by ParaView, and by more than those two, so the file says what it holds instead.
+    LOGICAL :: plot = .FALSE.    ! <export plotWF="T"/>:          WF<n>_<nnn>.xsf and .vts
+    !> Cost is one wann_real per grid point per band per k-point, so this number is the
+    !> whole price of the plot: 40^3 is 500x the work of 8^3. Left at 40^3, what it was
+    !> before it could be asked for.
+    INTEGER :: plot_grid(3) = [40, 40, 40]  ! <plotWF grid="40 40 40"/>
+    !> How many cells the region spans. plot_region used to hardwire one, which cuts any
+    !> function wider than the cell: in graphene (a = 2.46 A) a sigma function still holds
+    !> half its maximum at the cell wall. The grid is scaled with it, so the resolution is
+    !> the one grid= asked for and the cost grows with the product of the three.
+    INTEGER :: plot_cells(3) = [1, 1, 1]    ! <plotWF cells="1 1 1"/>
   END TYPE t_wannierlib_export
 
   TYPE, EXTENDS(t_fleurinput_base) :: t_wannierlib_wannierize
     LOGICAL :: l_wannierize = .FALSE.
     ! Convenience flags DERIVED from the operator list ops(:) below (set in read_xml).
     ! They gate the coarse-mesh provider calls; the actual dispatch loops over ops(:).
-    LOGICAL :: l_interpolation = .FALSE.   ! an <operator name="hamiltonian"> is requested
-    LOGICAL :: l_spin = .FALSE.            ! an <operator name="spin"> is requested
-    LOGICAL :: l_orbmom = .FALSE.          ! an <operator name="orbital"> is requested
-    LOGICAL :: l_socop = .FALSE.           ! an <operator name="spin_orbit"> is requested
-    LOGICAL :: l_operators_r = .FALSE.     ! an <operators_r> block (real-space O(R) export) is present
-    !> The <export> block: one boolean per artefact, all off by default. They are grouped
+    LOGICAL :: l_interpolation = .FALSE.   ! <hamiltonian ki="T"/>
+    LOGICAL :: l_spin = .FALSE.            ! some row asks for the spin, in any basis
+    LOGICAL :: l_orbmom = .FALSE.          ! some row asks for the orbital moment
+    LOGICAL :: l_socop = .FALSE.           ! some row asks for the spin-orbit operator
+    LOGICAL :: l_operators_r = .FALSE.     ! some row has rs="T" (real-space O(R) export)
+    LOGICAL :: l_operators_k = .FALSE.     ! some row has ks="T" (Bloch basis, no gauge)
+    !> The <export> block: one switch per consumer, all off by default. They are grouped
     !> under one element because they answer the same question -- hand the run's own
-    !> matrices to someone outside -- and differ only in who reads them. What <operators_r>
-    !> and <interpolation> write is NOT here: those compute something first and writing it
-    !> is the last step, while these copy out what the run already holds.
+    !> matrices to someone outside -- and differ only in who reads them. What the rs and
+    !> ki switches of <operators> ask for is NOT here: those compute something first and
+    !> writing it is the last step, while these copy out what the run already holds.
     TYPE(t_wannierlib_export) :: export
-    !> Opt-in: put the Wannier functions themselves on a real-space grid and write them
-    !> as XSF. Off by default because it costs a second pass over the k-points, reading
-    !> the states back once the gauge is known; nothing else in the run needs it.
-    !> XML @plotWF.
-    LOGICAL :: l_plot_wf = .FALSE.
-
     ! --- opt-in output domains (<domain> children of <interpolation>) ---
     ! One <domain> per set of k-points the operators are evaluated on, repeatable and
     ! without kinds: @listName (required) names a kPointList of kpts.xml, @suffix tails the
-    ! output names, @npts subdivides each segment of the list. Operators declared with no
+    ! output names, @refinementPoints subdivides each segment of the list. Operators declared with no
     ! domain are an error rather than a silent no-op.
-    !> One entry per <domain>. The count and the suffixes ARE broadcast -- the first sets
-    !> the domain loop bound on every rank, the second is read inside that loop, where the
-    !> output name is built. The k-sets are not: only rank 0 reaches the writers. Reading
-    !> dom_kset off rank 0 is undefined behaviour, and a two-rank run can pass with it.
+    !> One entry per <domain>, broadcast whole: the count sets the domain loop bound, the
+    !> suffix names the output, and the k-set is the stretch of points each rank
+    !> interpolates. Three reals a point, so a 60x60x60 grid costs a few megabytes.
     INTEGER :: n_domains = 0
     TYPE(t_kpts), ALLOCATABLE :: dom_kset(:)
     CHARACTER(LEN=64), ALLOCATABLE :: dom_suffix(:)
+
+    !> The path <export orbitrans="T"/> falls back to when the run declares no <domain>.
+    !> Read here rather than in the export so the XML is opened once, and broadcast no more
+    !> than dom_kset is: only rank 0 reaches the writer, and l_kpath stays false elsewhere.
+    LOGICAL :: l_kpath = .FALSE.
+    CHARACTER(LEN=64) :: kpath_name = ''
+    TYPE(t_kpts) :: kpath_kset
 
     !> Minimum distance replica selection (W90 use_ws_distance); XML @useWsDistance on
     !> <interpolation>. Off by default; Wannier90's own default is on, and the difference is
@@ -118,15 +138,20 @@ MODULE m_types_wannierlib
     !> into the vacuum of a film -- and where the cell is anisotropic.
     LOGICAL :: l_ws_distance = .FALSE.
 
-    ! --- operator table: one entry per <operator name=".."> child of <interpolation> ---
+    ! --- interpolation list: one entry per <operators> row with ki="T" ---
     !> Always allocated, possibly to size zero, so SIZE() is the count and the two cannot
-    !> come apart. One entry per <operator> of <interpolation>.
+    !> come apart.
     TYPE(t_wannierlib_op), ALLOCATABLE :: ops(:)
 
-    ! --- operators_r table: one entry per <operators_r>/<operator name=".."> child ---
-    !> One name per <operator> of <operators_r>. A list of names is all this is, so it
-    !> stays a list of names rather than a record with one field in it.
+    ! --- real-space list: one entry per <operators> row with rs="T" ---
+    !> A list of names is all this is, so it stays a list of names rather than a record
+    !> with one field in it.
     CHARACTER(LEN=20), ALLOCATABLE :: op_r_name(:)
+
+    ! --- Bloch-basis list: one entry per <operators> row with ks="T". Kept apart from
+    !     the list above for the same reason the request keeps them apart: neither one
+    !     implies the other, which is why they are two switches and not one. ---
+    CHARACTER(LEN=20), ALLOCATABLE :: op_k_name(:)
 
     INTEGER :: num_wann = 0
     INTEGER :: num_bands = 0
@@ -140,8 +165,30 @@ MODULE m_types_wannierlib
     REAL :: dis_win_max = 0.0
     REAL :: dis_froz_min = 0.0
     REAL :: dis_froz_max = 0.0
-    INTEGER :: dis_num_iter = 0
-    INTEGER :: num_iter = 0      ! MLWF/wannierise iterations (W90 num_iter); XML @wannNumIter
+    !> -1 and not 0 for "the input did not say", because for both counts ZERO IS A VALUE:
+    !> the schema types each numIter as nonNegativeInteger, and 0 means do not minimise --
+    !> for the wannierise count keep the gauge the projections give, for the disentanglement
+    !> keep the subspace the projections and the frozen window define. With 0 as the
+    !> sentinel neither of the two could be asked for.
+    INTEGER :: dis_num_iter = -1
+    INTEGER :: num_iter = -1     ! MLWF/wannierise iterations (W90 num_iter); XML @wannNumIter
+    !> <transport>: Wannier90's ballistic conductance stage. The element's presence is the
+    !> switch, so there is no separate flag to fall out of step with it. The axis is held as
+    !> 1/2/3 rather than a character because every other field here is numeric and a scalar
+    !> string would be the only one of its kind crossing mpi_bc; 0 means the input named no
+    !> axis, which the adapter refuses rather than guessing.
+    LOGICAL :: l_transport = .FALSE.
+    INTEGER :: tran_axis = 0            ! 1=x, 2=y, 3=z; W90 one_dim_axis
+    REAL    :: tran_win_min = 0.0       ! Hartree, absolute; min == max means "not given"
+    REAL    :: tran_win_max = 0.0
+    REAL    :: tran_energy_step = 0.0   ! Hartree; 0 means "not given"
+    !> The two cutoffs that decide the principal layer: Wannier90 zeroes every hopping below
+    !> hrCutoff and every one reaching beyond distCutoff, and the largest |R| left along the
+    !> axis is the layer. Negative is the sentinel here too, because zero is a value for
+    !> both: it is Wannier90's own default for hr_cutoff, and for dist_cutoff it would cut
+    !> every hopping there is.
+    REAL    :: tran_hr_cutoff = -1.0    ! Hartree; < 0 means "not given"
+    REAL    :: tran_dist_cutoff = -1.0  ! Bohr;    < 0 means "not given"
     !> Projectability disentanglement (W90 dis_froz_proj / dis_proj_min / dis_proj_max).
     !> Off by default, as in Wannier90. The criterion is meaningful here because the
     !> projections are the atomic ones this code builds, which a reader of an arbitrary
@@ -160,14 +207,52 @@ MODULE m_types_wannierlib
     REAL :: dis_mix_ratio = 0.0
     REAL :: dis_conv_tol = 0.0
     REAL :: conv_tol = 0.0       ! MLWF/wannierise convergence (W90 conv_tol); XML @wannConvTol
+    !> Wannier90 only tests convergence when its window is above one, and ITS TWO WINDOWS
+    !> DO NOT START FROM THE SAME PLACE. For the MLWF iteration the reader forces -1 before
+    !> reading the keyword (wannier90_readwrite.F90), so silence there means it never tests
+    !> and runs the whole iteration count out. The disentanglement is not in that position:
+    !> its own default is 3 and its reader rejects a negative one, so it does test.
+    !> Zero here means we say nothing and leave each of them where it already was.
+    INTEGER :: dis_conv_window = 0   ! disentanglement (W90 dis_conv_window); XML @disConvWindow
+    INTEGER :: conv_window = 0       ! MLWF/wannierise (W90 conv_window);     XML @disConvWindow
     !> Preconditioned gradient in the spread minimisation (W90 precond); XML @precond.
     !> Off by default, which is also Wannier90's default.
     !>
     !> It changes the descent inside a valley, not the functional, so it cannot move the
     !> minimum.
     LOGICAL :: precond = .FALSE.
+    !> The rest of Wannier90's minimisation controls. Each one is inert unless its
+    !> attribute is present, so silence leaves Wannier90 on its own default and an older
+    !> inp.xml keeps its numbers. None of them is stored in the checkpoint either, so a
+    !> wannier90.x resuming from one takes them from the .win and not from here.
+    INTEGER :: num_cg_steps = -1          ! W90 num_cg_steps;      XML @numCgSteps
+    REAL    :: trial_step = -1.0          ! W90 trial_step;        XML @trialStep
+    REAL    :: fixed_step = -1.0          ! W90 fixed_step;        XML @fixedStep
+    LOGICAL :: guiding_centres = .FALSE.  ! W90 guiding_centres;   XML @guidingCentres
+    INTEGER :: num_guide_cycles = -1      ! W90 num_guide_cycles;  XML @numGuideCycles
+    INTEGER :: num_no_guide_iter = -1     ! W90 num_no_guide_iter; XML @numNoGuideIter
+    REAL    :: conv_noise_amp = -1.0      ! W90 conv_noise_amp;    XML @convNoiseAmp
+    INTEGER :: conv_noise_num = -1        ! W90 conv_noise_num;    XML @convNoiseNum
+    !> Order of the finite-difference stencil for the k derivatives (W90 higher_order_n);
+    !> XML @higherOrderN. Zero is our sentinel for "say nothing", so Wannier90 keeps its own
+    !> default of 1 -- the single-shell formula with an O(b^2) error. The quantities that
+    !> feel it are the ones defined as k derivatives: A, and above all C and F, which are
+    !> second derivatives and therefore carry the error squared.
+    INTEGER :: higher_order_n = 0
+    !> Tolerance Wannier90 groups the b-vectors into shells with, and checks the completeness
+    !> relation sum_b w_b b_a b_b = delta_ab with -- Eq. (B1) of Marzari and Vanderbilt. A
+    !> wannierisation runs on a uniform full-zone mesh, so when the shells come out wrong the
+    !> lattice is the first suspect and not the mesh: a slightly distorted cell splits one
+    !> shell into several, or fails (B1), and Wannier90 stops there with nothing left to
+    !> turn. The mesh is checked before Wannier90 sees it: wgauge_mp_grid refuses divisions
+    !> that do not multiply out to the k-points of the full zone, so a list that is not the
+    !> grid it claims to be stops there, with both numbers, instead of landing here. What
+    !> that test cannot see is a grid shifted off Gamma -- the count still matches -- and
+    !> such a list does reach Wannier90 as a Monkhorst-Pack grid it is not. Negative is the
+    !> sentinel for "say nothing", since zero is a value -- under it no two distances would
+    !> ever count as equal and every shell would hold one vector.
+    REAL :: kmesh_tol = -1.0
 
-    LOGICAL :: l_intp = .FALSE.         ! Do interpolation
     REAL, ALLOCATABLE :: kpts_fine(:,:) ! kPoints to interpolate on 
 
     !> One entry per <wannierproj> as read, and one per Wannier function after init has
@@ -180,6 +265,9 @@ MODULE m_types_wannierlib
   END TYPE t_wannierlib_wannierize
 
   PUBLIC :: t_wannierlib_wannierize
+  !The inpgen side needs the same count, so -wann and init_wannierlib
+  !cannot disagree about how many functions a channel is worth.
+  PUBLIC :: projection_m_count
 
 CONTAINS
 
@@ -370,7 +458,7 @@ CONTAINS
     CLASS(t_wannierlib_wannierize), INTENT(INOUT) :: this
     INTEGER, INTENT(IN) :: mpi_comm
     INTEGER, INTENT(IN), OPTIONAL :: irank
-    INTEGER :: rank, myrank, ierr, iproj, nproj, iop, nops
+    INTEGER :: rank, myrank, ierr, iproj, nproj, iop, nops, idom
 
     rank = 0
     IF (PRESENT(irank)) rank = irank
@@ -388,11 +476,21 @@ CONTAINS
     CALL mpi_bc(this%l_spin, rank, mpi_comm)
     CALL mpi_bc(this%l_orbmom, rank, mpi_comm)
     CALL mpi_bc(this%l_socop, rank, mpi_comm)
-    ! The domain COUNT is broadcast: it sets the loop bound on every rank. The k-SETS are
-    ! not, because only rank 0 reaches the writers -- so on any other rank dom_kset is
-    ! unallocated, and reading or validating it there is a bug, not a missing broadcast.
-    ! The suffixes ARE broadcast; see below.
+    ! The domain COUNT is broadcast: it sets the loop bound on every rank.
     CALL mpi_bc(this%n_domains, rank, mpi_comm)
+    !> And the k-SETS. They used to stay on rank 0, on the grounds that only rank 0 reached
+    !> the writers; that stopped holding when the interpolation was spread over the ranks,
+    !> and each one now needs the points of the stretch it interpolates. t_kpts carries its
+    !> own mpi_bc, so this hands the work to that routine instead of spelling out MPI here.
+#ifdef CPP_MPI
+    IF (myrank /= rank) THEN
+      IF (ALLOCATED(this%dom_kset)) DEALLOCATE(this%dom_kset)
+      ALLOCATE(this%dom_kset(this%n_domains))
+    END IF
+#endif
+    DO idom = 1, this%n_domains
+      CALL this%dom_kset(idom)%mpi_bc(mpi_comm, rank)
+    END DO
     !> The suffixes ARE broadcast, unlike the k-sets: they are a handful of short strings,
     !> and the output name is built inside the domain loop, which every rank turns. Leaving
     !> them on rank 0 segfaulted rank 7 -- and not rank 1, so a two-rank suite passed.
@@ -408,16 +506,26 @@ CONTAINS
 #endif
     DO iop = 1, nops
       CALL mpi_bc(rank, mpi_comm, this%ops(iop)%name)
-      CALL mpi_bc(rank, mpi_comm, this%ops(iop)%comp)
-      CALL mpi_bc(this%ops(iop)%total, rank, mpi_comm)
     END DO
     CALL mpi_bc(this%l_operators_r, rank, mpi_comm)
     CALL mpi_bc(this%export%w90, rank, mpi_comm)
+    CALL mpi_bc(this%export%orbitrans, rank, mpi_comm)
+    CALL mpi_bc(this%export%juwip, rank, mpi_comm)
+    CALL mpi_bc(this%export%plot, rank, mpi_comm)
+    CALL mpi_bc(rank, mpi_comm, this%export%plot_grid)
+    CALL mpi_bc(rank, mpi_comm, this%export%plot_cells)
     CALL mpi_bc(this%export%basis, rank, mpi_comm)
-    CALL mpi_bc(this%export%gauge, rank, mpi_comm)
-    CALL mpi_bc(this%export%bloch, rank, mpi_comm)
-    CALL mpi_bc(this%l_plot_wf, rank, mpi_comm)
+    CALL mpi_bc(this%export%bmesh, rank, mpi_comm)
+    CALL mpi_bc(this%l_transport, rank, mpi_comm)
+    CALL mpi_bc(this%tran_axis, rank, mpi_comm)
+    CALL mpi_bc(this%tran_win_min, rank, mpi_comm)
+    CALL mpi_bc(this%tran_win_max, rank, mpi_comm)
+    CALL mpi_bc(this%tran_energy_step, rank, mpi_comm)
+    CALL mpi_bc(this%tran_hr_cutoff, rank, mpi_comm)
+    CALL mpi_bc(this%tran_dist_cutoff, rank, mpi_comm)
     CALL mpi_bc(this%op_r_name, rank, mpi_comm)
+    CALL mpi_bc(this%l_operators_k, rank, mpi_comm)
+    CALL mpi_bc(this%op_k_name, rank, mpi_comm)
     CALL mpi_bc(this%num_wann, rank, mpi_comm)
     CALL mpi_bc(this%num_bands, rank, mpi_comm)
     CALL mpi_bc(this%min_band, rank, mpi_comm)
@@ -434,7 +542,19 @@ CONTAINS
     CALL mpi_bc(this%dis_mix_ratio, rank, mpi_comm)
     CALL mpi_bc(this%dis_conv_tol, rank, mpi_comm)
     CALL mpi_bc(this%conv_tol, rank, mpi_comm)
+    CALL mpi_bc(this%dis_conv_window, rank, mpi_comm)
+    CALL mpi_bc(this%conv_window, rank, mpi_comm)
     CALL mpi_bc(this%precond, rank, mpi_comm)
+    CALL mpi_bc(this%num_cg_steps, rank, mpi_comm)
+    CALL mpi_bc(this%trial_step, rank, mpi_comm)
+    CALL mpi_bc(this%fixed_step, rank, mpi_comm)
+    CALL mpi_bc(this%guiding_centres, rank, mpi_comm)
+    CALL mpi_bc(this%num_guide_cycles, rank, mpi_comm)
+    CALL mpi_bc(this%num_no_guide_iter, rank, mpi_comm)
+    CALL mpi_bc(this%conv_noise_amp, rank, mpi_comm)
+    CALL mpi_bc(this%conv_noise_num, rank, mpi_comm)
+    CALL mpi_bc(this%higher_order_n, rank, mpi_comm)
+    CALL mpi_bc(this%kmesh_tol, rank, mpi_comm)
     !> An array of a derived type does not go through the generic mpi_bc, which sizes the
     !> receivers from the message itself. The count travels first, then each record field by
     !> field -- the shape t_atoms uses for lda_u.
@@ -468,7 +588,6 @@ CONTAINS
       CALL mpi_bc(rank, mpi_comm, this%proj(iproj)%shift)
     END DO
     CALL mpi_bc(this%kpts_fine, rank, mpi_comm)
-    CALL mpi_bc(this%l_intp, rank, mpi_comm)
 
   END SUBROUTINE mpi_bc_wannierlib
 
@@ -478,17 +597,23 @@ CONTAINS
 
     CHARACTER(LEN=200) :: xPathA
     CHARACTER(LEN=200) :: xPathP
-    CHARACTER(LEN=32) :: spin_label
     CHARACTER(LEN=64) :: dom_name
     INTEGER :: idom, jdom, dom_npts
     CHARACTER(LEN=255) :: sbuf
     INTEGER :: numberNodes, ios
     INTEGER :: nSpecies, iType, nProjType, iProj, ip, nProjTotal, iRow
-    INTEGER :: nOpsRead = 0, nOprRead = 0
+    INTEGER :: nOpsRead = 0, nOprRead = 0, nOpkRead = 0
     LOGICAL :: has_wannierize
     CHARACTER(LEN=20) :: species_name
     TYPE(t_kpts) :: kpts_temp
     CHARACTER(len=40) :: kptsPath
+    REAL, ALLOCATABLE :: gridlist(:)
+    CHARACTER(LEN=20) :: opName
+    !> One slot per name of WANNIERLIB_OP_NAMES. An operator cannot be named twice -- the
+    !> schema sees to that -- so the union is the upper bound for each of the three lists.
+    CHARACTER(LEN=20) :: opk_buf(SIZE(WANNIERLIB_OP_NAMES)), &
+                         opr_buf(SIZE(WANNIERLIB_OP_NAMES)), &
+                         ops_buf(SIZE(WANNIERLIB_OP_NAMES))
 
 
     xPathA = '/fleurInput/output/wannierlib'
@@ -501,11 +626,9 @@ CONTAINS
     IF (has_wannierize) THEN
       this%l_wannierize = evaluateFirstBoolOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@wannierize'))
     END IF
-    IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@plotWF') == 1) &
-      this%l_plot_wf = evaluateFirstBoolOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@plotWF'))
 
-    ! Operator selection is now the <interpolation>/<operator> list (parsed below),
-    ! not flat @interpolation/@spinoperator/@orbmom/@socop attributes.
+    ! Operator selection is the ks/rs/ki switches of <operators> (parsed below), not
+    ! flat @interpolation/@spinoperator/@orbmom/@socop attributes.
 
     xPathA = '/fleurInput/output/wannierlib/bands'
     IF (xml%getNumberOfNodes(xPathA) == 1) THEN
@@ -517,7 +640,6 @@ CONTAINS
   
     xPathA = '/fleurInput/output/wannierlib/interpolation'
     IF (xml%getNumberOfNodes(xPathA) == 1) THEN
-      this%l_intp = evaluateFirstBoolOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@l_intp'))
 
       IF (xml%GetNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@kptsPath') == 1) THEN
         kptsPath = TRIM(ADJUSTL(xml%GetAttributeValue(TRIM(ADJUSTL(xPathA))//'/@kptsPath')))
@@ -554,19 +676,87 @@ CONTAINS
       this%dis_froz_proj = evaluateFirstBoolOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@disFrozProj'))
       this%dis_proj_min = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@disProjMin'))
       this%dis_proj_max = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@disProjMax'))
-      this%dis_num_iter = evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@numIter'))
-      this%dis_mix_ratio = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@mixRatio'))
-      this%dis_conv_tol = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@convTol'))
+      this%dis_num_iter = evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@disNumIter'))
+      this%dis_mix_ratio = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@disMixRatio'))
+      this%dis_conv_tol = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@disConvTol'))
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@disConvWindow') == 1) &
+        this%dis_conv_window = evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@disConvWindow'))
     END IF
 
     ! --- wannierization (MLWF iteration controls); defaults to the disentanglement values ---
     this%num_iter = this%dis_num_iter
     this%conv_tol = this%dis_conv_tol
+    this%conv_window = this%dis_conv_window
     xPathA = '/fleurInput/output/wannierlib/wannierization'
     IF (xml%getNumberOfNodes(xPathA) == 1) THEN
       this%num_iter = evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@numIter'))
       this%conv_tol = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@convTol'))
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@convWindow') == 1) &
+        this%conv_window = evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@convWindow'))
       this%precond = evaluateFirstBoolOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@precond'))
+      !> Like convWindow: read only when the attribute is present, so that silence
+      !> leaves Wannier90 on its own default and an older inp.xml keeps its numbers.
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@higherOrderN') == 1) &
+        this%higher_order_n = evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@higherOrderN'))
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@kmeshTol') == 1) &
+        this%kmesh_tol = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@kmeshTol'))
+
+      !> Same rule for all of these: read only when present.
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@numCgSteps') == 1) &
+        this%num_cg_steps = evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@numCgSteps'))
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@trialStep') == 1) &
+        this%trial_step = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@trialStep'))
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@fixedStep') == 1) &
+        this%fixed_step = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@fixedStep'))
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@guidingCentres') == 1) &
+        this%guiding_centres = evaluateFirstBoolOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@guidingCentres'))
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@numGuideCycles') == 1) &
+        this%num_guide_cycles = evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@numGuideCycles'))
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@numNoGuideIter') == 1) &
+        this%num_no_guide_iter = evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@numNoGuideIter'))
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@convNoiseAmp') == 1) &
+        this%conv_noise_amp = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@convNoiseAmp'))
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@convNoiseNum') == 1) &
+        this%conv_noise_num = evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@convNoiseNum'))
+    END IF
+
+    ! --- transport (Landauer); the element being there is what switches it on ---
+    xPathA = '/fleurInput/output/wannierlib/transport'
+    IF (xml%getNumberOfNodes(xPathA) == 1) THEN
+      this%l_transport = .TRUE.
+      !> The schema restricts this to x, y or z, so the default arm cannot be reached from a
+      !> validated input. It is left to fall through to 0 all the same, and the adapter says
+      !> so: an axis that never arrived must not become a silent guess at the direction.
+      SELECT CASE (TRIM(ADJUSTL(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@axis'))))
+      CASE ('x')
+        this%tran_axis = 1
+      CASE ('y')
+        this%tran_axis = 2
+      CASE ('z')
+        this%tran_axis = 3
+      END SELECT
+      !> Both ends of the window, or neither. With exactly one given the other keeps its
+      !> default of zero, the pair is still unequal, and it is passed on as a window running
+      !> from eight electron volts down to nothing: Wannier90 takes the floor of a negative
+      !> number of steps, never enters its energy loop, and writes two files holding their
+      !> header and no data while reporting success. Equal ends already mean "say nothing",
+      !> so only the half-given pair has to be refused.
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@energyMin') /= &
+          xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@energyMax')) &
+        CALL juDFT_error('wannierlib: <transport> needs energyMin and energyMax together', &
+                         calledby='read_xml_wannierlib')
+      !> Same convention as the disentanglement windows: absent means equal, equal means
+      !> "say nothing", and silence leaves Wannier90 on its own range.
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@energyMin') == 1) &
+        this%tran_win_min = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@energyMin'))
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@energyMax') == 1) &
+        this%tran_win_max = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@energyMax'))
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@energyStep') == 1) &
+        this%tran_energy_step = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@energyStep'))
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@hrCutoff') == 1) &
+        this%tran_hr_cutoff = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@hrCutoff'))
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@distCutoff') == 1) &
+        this%tran_dist_cutoff = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@distCutoff'))
     END IF
 
     ! --- interpolation domain + operator list ---
@@ -589,8 +779,8 @@ CONTAINS
           IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathP))//'/@suffix') == 1) &
             this%dom_suffix(idom) = ADJUSTL(xml%getAttributeValue(TRIM(ADJUSTL(xPathP))//'/@suffix'))
           dom_npts = 0
-          IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathP))//'/@npts') == 1) &
-            dom_npts = evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathP))//'/@npts'))
+          IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathP))//'/@refinementPoints') == 1) &
+            dom_npts = evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathP))//'/@refinementPoints'))
           ! Pulled now, while the XML is still open.
           CALL read_domain_kset_wannierlib(this%dom_kset(idom), xml, dom_name, dom_npts)
         END DO
@@ -607,75 +797,178 @@ CONTAINS
 
       this%l_ws_distance = evaluateFirstBoolOnly( &
         xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@useWsDistance'))
-      nOpsRead = xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/operator')
     END IF
 
-    ALLOCATE(this%ops(nOpsRead))
-    DO iProj = 1, nOpsRead
-      WRITE(xPathP, '(A,I0,A)') '/fleurInput/output/wannierlib/interpolation/operator[', iProj, ']'
-      this%ops(iProj)%name = ADJUSTL(xml%getAttributeValue(TRIM(ADJUSTL(xPathP))//'/@name'))
-      this%ops(iProj)%comp = ''
-      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathP))//'/@comp') == 1) &
-         this%ops(iProj)%comp = ADJUSTL(xml%getAttributeValue(TRIM(ADJUSTL(xPathP))//'/@comp'))
-      this%ops(iProj)%total = 1
-      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathP))//'/@total') == 1) THEN
-        IF (.NOT. evaluateFirstBoolOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathP))//'/@total'))) this%ops(iProj)%total = 0
-      END IF
+    ! --- <operators>: one element per operator, and on it the bases it is written in.
+    !     One pass over the elements fills the three lists the rest of the code reads:
+    !     the Bloch-basis list, the real-space list and the interpolation list. Their
+    !     contents are what they always were, so no reader of them has to change.
+    !
+    !> Only the switches an operator actually offers are read, and what says which those
+    !> are is the exposure table itself, not a second list kept here. The schema refuses
+    !> the rest -- <hamiltonian ks="T"/> is not valid input -- so the two cannot drift:
+    !> a basis added to a table without an attribute in the schema reads its default and
+    !> stays off, and an attribute without a table row is never looked for.
+    xPathA = '/fleurInput/output/wannierlib/operators'
+    nOpkRead = 0; nOprRead = 0; nOpsRead = 0
+    IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))) == 1) THEN
+      DO iProj = 1, SIZE(WANNIERLIB_OP_NAMES)
+        opName = WANNIERLIB_OP_NAMES(iProj)
+        xPathP = TRIM(ADJUSTL(xPathA))//'/'//TRIM(opName)
+        IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathP))) /= 1) CYCLE
+        IF (melem_exposed_find(opName, WANNIERLIB_OPK) > 0) THEN
+          IF (evaluateFirstBoolOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathP))//'/@ks'))) THEN
+            nOpkRead = nOpkRead + 1
+            opk_buf(nOpkRead) = opName
+          END IF
+        END IF
+        IF (melem_exposed_find(opName, WANNIERLIB_OPR) > 0) THEN
+          IF (evaluateFirstBoolOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathP))//'/@rs'))) THEN
+            nOprRead = nOprRead + 1
+            opr_buf(nOprRead) = opName
+          END IF
+        END IF
+        IF (melem_exposed_find(opName, WANNIERLIB_INTERP) > 0) THEN
+          IF (evaluateFirstBoolOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathP))//'/@ki'))) THEN
+            nOpsRead = nOpsRead + 1
+            ops_buf(nOpsRead) = opName
+          END IF
+        END IF
+      END DO
+    END IF
 
-      ! derive convenience flags that gate the coarse-mesh provider calls.
-      ! Class-C operators auto-request their prerequisite coarse matrices:
-      !   velocity is built from H alone, so it needs no coarse provider.
-      !> Which coarse matrix a name needs built for it is a column of the exposure table,
-      !> so a name added there is picked up here without being remembered twice. What is
-      !> left below maps the three CATALOGUE entries onto the three flags, and that mapping
-      !> only grows if the catalogue itself does.
+    !> ki says WHAT to interpolate and <interpolation> says WHERE. Without the element
+    !> there is no domain to land on, and the stage would silently compute nothing, which
+    !> is the failure a user cannot see.
+    IF (nOpsRead > 0 .AND. &
+        xml%getNumberOfNodes('/fleurInput/output/wannierlib/interpolation') /= 1) &
+      CALL juDFT_error('wannierlib: an operator is marked ki="T" but the run declares no '// &
+                       '<interpolation> block to interpolate it onto', &
+                       hint='add <interpolation> with at least one <domain listName=".."/>', &
+                       calledby='read_xml_wannierlib')
+
+    !> True when any element asks for that basis. An element present with every switch
+    !> off asks for nothing, and reads the same as an element that is not there.
+    this%l_operators_k = nOpkRead > 0
+    this%l_operators_r = nOprRead > 0
+
+    ALLOCATE(this%op_k_name(nOpkRead))
+    ALLOCATE(this%op_r_name(nOprRead))
+    ALLOCATE(this%ops(nOpsRead))
+
+    !> Which coarse matrix a name needs built for it is a column of the exposure table, so
+    !> a name added there is picked up without being remembered twice. What is left here
+    !> maps the three CATALOGUE entries onto the three flags, and only grows if the
+    !> catalogue does.
+    DO iProj = 1, nOpkRead
+      this%op_k_name(iProj) = opk_buf(iProj)
+      iRow = melem_exposed_find(this%op_k_name(iProj), WANNIERLIB_OPK)
+      IF (iRow > 0) THEN
+        SELECT CASE (TRIM(WANNIERLIB_OPK(iRow)%operator))
+        CASE ('spin');      this%l_spin = .TRUE.
+        CASE ('orbital');   this%l_orbmom = .TRUE.
+        CASE ('spinOrbit'); this%l_socop = .TRUE.
+        END SELECT
+      END IF
+    END DO
+    DO iProj = 1, nOprRead
+      this%op_r_name(iProj) = opr_buf(iProj)
+      iRow = melem_exposed_find(this%op_r_name(iProj), WANNIERLIB_OPR)
+      IF (iRow > 0) THEN
+        SELECT CASE (TRIM(WANNIERLIB_OPR(iRow)%operator))
+        CASE ('spin');      this%l_spin = .TRUE.
+        CASE ('orbital');   this%l_orbmom = .TRUE.
+        CASE ('spinOrbit'); this%l_socop = .TRUE.
+        END SELECT
+      END IF
+    END DO
+    DO iProj = 1, nOpsRead
+      this%ops(iProj)%name = ops_buf(iProj)
       iRow = melem_exposed_find(this%ops(iProj)%name, WANNIERLIB_INTERP)
       IF (iRow > 0) THEN
         IF (TRIM(WANNIERLIB_INTERP(iRow)%name) == 'hamiltonian') this%l_interpolation = .TRUE.
         SELECT CASE (TRIM(WANNIERLIB_INTERP(iRow)%operator))
-        CASE ('spin');       this%l_spin = .TRUE.
-        CASE ('orbital');    this%l_orbmom = .TRUE.
-        CASE ('spin_orbit'); this%l_socop = .TRUE.
+        CASE ('spin');      this%l_spin = .TRUE.
+        CASE ('orbital');   this%l_orbmom = .TRUE.
+        CASE ('spinOrbit'); this%l_socop = .TRUE.
         END SELECT
       END IF
     END DO
 
-    ! --- export: hand the run's own matrices to a reader outside. One boolean per
-    !     artefact rather than one format enumeration, because they are not alternatives:
+    ! --- export: hand the run's own matrices to a reader outside. One switch per
+    !     consumer rather than one format enumeration, because they are not alternatives:
     !     a run can want the .amn/.mmn to be replayed by wannier90.x AND the interstitial
-    !     for irrep AND the gauge, and asking for one must not turn the others off. ---
+    !     for irrep AND the gauge, and asking for one must not turn the others off.
+    !
+    !> The switch is the consumer's attribute of <export>, so turning one off is editing a
+    !> value and never deleting a line -- what a generator driving FLEUR needs. plotWF is
+    !> the one with parameters, and they stay on its own element, where they are read only
+    !> when the plot was asked for: as attributes of <export> they sat beside six unrelated
+    !> booleans and were read either way. It is the pairing <output> uses for dos/bandDOS.
     xPathA = '/fleurInput/output/wannierlib/export'
     IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))) == 1) THEN
-      this%export%w90 = evaluateFirstBoolOnly(xml%getAttributeValue( &
-        TRIM(ADJUSTL(xPathA))//'/@wannier90'))
-      this%export%basis = evaluateFirstBoolOnly(xml%getAttributeValue( &
-        TRIM(ADJUSTL(xPathA))//'/@wannierberri'))
-      this%export%gauge = evaluateFirstBoolOnly(xml%getAttributeValue( &
-        TRIM(ADJUSTL(xPathA))//'/@gauge'))
-      this%export%bloch = evaluateFirstBoolOnly(xml%getAttributeValue( &
-        TRIM(ADJUSTL(xPathA))//'/@blochOperators'))
+      this%export%w90       = export_flag(xml, xPathA, 'wannier90')
+      this%export%basis     = export_flag(xml, xPathA, 'irrep')
+      this%export%bmesh     = export_flag(xml, xPathA, 'bmesh')
+      this%export%orbitrans = export_flag(xml, xPathA, 'orbitrans')
+      this%export%juwip     = export_flag(xml, xPathA, 'juwip')
+      this%export%plot      = export_flag(xml, xPathA, 'plotWF')
+      !> wannierberri is a superset of the two above rather than a third artefact: that
+      !> wannierisation consumes the .amn/.mmn/.eig/.chk and takes its symmetry table from
+      !> what irrep reads out of the interstitial, so one element asks for everything the
+      !> route needs and nobody has to remember to light two.
+      IF (export_flag(xml, xPathA, 'wannierberri')) THEN
+        this%export%w90 = .TRUE.
+        this%export%basis = .TRUE.
+      END IF
+      xPathP = TRIM(ADJUSTL(xPathA))//'/plotWF'
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathP))) == 1) THEN
+        !> Through a variable and not straight from the call: evaluateList takes its
+        !> string as INTENT(INOUT), as types_sliceplot does for the same attribute.
+        sbuf = xml%getAttributeValue(TRIM(ADJUSTL(xPathP))//'/@grid')
+        CALL evaluateList(gridlist, sbuf)
+        IF (SIZE(gridlist) /= 3) CALL juDFT_error( &
+          'wannierlib: <plotWF grid=".."/> takes three numbers', &
+          calledby='read_xml_wannierlib')
+        !> Two points per direction is the least that spans the cell at all: the step is
+        !> v/(n-1), so n=1 divides by zero and n<1 is not a grid.
+        IF (ANY(NINT(gridlist) < 2)) CALL juDFT_error( &
+          'wannierlib: <plotWF grid=".."/> needs at least two points per direction', &
+          calledby='read_xml_wannierlib')
+        this%export%plot_grid = NINT(gridlist)
+        sbuf = xml%getAttributeValue(TRIM(ADJUSTL(xPathP))//'/@cells')
+        CALL evaluateList(gridlist, sbuf)
+        IF (SIZE(gridlist) /= 3) CALL juDFT_error( &
+          'wannierlib: <plotWF cells=".."/> takes three numbers', &
+          calledby='read_xml_wannierlib')
+        !> One cell is the whole cell; zero or less is not a region.
+        IF (ANY(NINT(gridlist) < 1)) CALL juDFT_error( &
+          'wannierlib: <plotWF cells=".."/> needs at least one cell per direction', &
+          calledby='read_xml_wannierlib')
+        this%export%plot_cells = NINT(gridlist)
+      END IF
     END IF
 
-    ! --- operators_r: real-space operator matrices O(R) (Fourier step 3, no interpolation).
-    !     Groups <operator name=".."> children written to standalone-format files. ---
-    xPathA = '/fleurInput/output/wannierlib/operators_r'
-    IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))) == 1) THEN
-      this%l_operators_r = .TRUE.
-      nOprRead = xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/operator')
-    END IF
-    ALLOCATE(this%op_r_name(nOprRead))
-    DO iProj = 1, nOprRead
-      WRITE(xPathP, '(A,I0,A)') '/fleurInput/output/wannierlib/operators_r/operator[', iProj, ']'
-      this%op_r_name(iProj) = ADJUSTL(xml%getAttributeValue(TRIM(ADJUSTL(xPathP))//'/@name'))
-      iRow = melem_exposed_find(this%op_r_name(iProj), WANNIERLIB_OPR)
-      IF (iRow > 0) THEN
-        SELECT CASE (TRIM(WANNIERLIB_OPR(iRow)%operator))
-        CASE ('spin');       this%l_spin = .TRUE.
-        CASE ('orbital');    this%l_orbmom = .TRUE.
-        CASE ('spin_orbit'); this%l_socop = .TRUE.
-        END SELECT
+    !> No <domain>, but somebody downstream still has to be told which k to resolve on.
+    !> Tied to the orbitrans flag and not made general because orbitrans is the only reader
+    !> that opens input/kpts today: a run exporting for anyone else gains no file and pays
+    !> no time, and the day a second consumer wants a path it asks here by name.
+    !>
+    !> The path is not invented. It is the first list the input already carries with
+    !> type="path", which inpgen writes for the higher-symmetry Bravais lattices and for
+    !> films but not for a monoclinic or triclinic cell, so the default names something the
+    !> caller can read off kpts.xml, and a run with no path list keeps today's silence.
+    IF (this%export%orbitrans .AND. this%n_domains < 1) THEN
+      xPathA = '/fleurInput/cell/bzIntegration/kPointLists/kPointList[@type="path"]'
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))) > 0) THEN
+        dom_name = ADJUSTL(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'[1]/@name'))
+        IF (LEN_TRIM(dom_name) > 0) THEN
+          CALL read_domain_kset_wannierlib(this%kpath_kset, xml, dom_name, 0)
+          this%kpath_name = dom_name
+          this%l_kpath = .TRUE.
+        END IF
       END IF
-    END DO
+    END IF
 
     nSpecies = xml%getNumberOfNodes('/fleurInput/atomSpecies/species')
     nProjTotal = 0
@@ -713,6 +1006,12 @@ CONTAINS
           !> copies carry the same (l, j, m_j), and the j-resolved builder ignores the spin
           !> index, so the pair came out as two identical columns and A(k) lost rank.
           !> 0 means "either", which is what makes the expansion split it in two.
+          !> The only place @spin is read. A second, unguarded read used to follow the
+          !> rest of the attributes and overwrite this one by its first character, which
+          !> turned the accepted "1", "+1" and "-1" back into 0 -- a projection asked for
+          !> on one channel came out on both. It also asked for the attribute whether or
+          !> not it was there, and an absent xPath goes through judft_warn, which is fatal
+          !> unless -warn_only: a <wannierproj> written without spin= aborted the run.
           this%proj(ip)%spin = 0
           IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathP))//'/@spin') == 1) THEN
             sbuf = ADJUSTL(xml%getAttributeValue(TRIM(ADJUSTL(xPathP))//'/@spin'))
@@ -781,16 +1080,6 @@ CONTAINS
           IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathP))//'/@shiftZ') == 1) THEN
             this%proj(ip)%shift(3) = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathP))//'/@shiftZ'))
           END IF
-
-          spin_label = ADJUSTL(xml%getAttributeValue(TRIM(ADJUSTL(xPathP))//'/@spin'))
-          SELECT CASE (spin_label(1:1))
-          CASE ('u', 'U')
-            this%proj(ip)%spin = 1
-          CASE ('d', 'D')
-            this%proj(ip)%spin = -1
-          CASE DEFAULT
-            this%proj(ip)%spin = 0
-          END SELECT
         END DO
       END DO
     END IF
@@ -804,8 +1093,8 @@ CONTAINS
   !> Subdividing only makes sense for a list whose order is a path; on a plane or a mesh the
   !> caller leaves npts at its default and the list is taken as it stands.
   !>
-  !> Runs wherever read_xml runs, but the result is consumed only on rank 0, so it is never
-  !> broadcast -- see the note on dom_kset.
+  !> Runs wherever read_xml runs; the result is broadcast with the rest of the type, since
+  !> every rank interpolates a stretch of the domain.
   SUBROUTINE read_domain_kset_wannierlib(kset, xml, listname, npts)
     TYPE(t_kpts), INTENT(OUT) :: kset
     TYPE(t_xml), INTENT(INOUT) :: xml
@@ -827,7 +1116,7 @@ CONTAINS
     IF (nraw < 1) CALL juDFT_error('wannierlib: <domain>/@listName "'//TRIM(listname)// &
                                    '" is empty', calledby='read_domain_kset_wannierlib')
     IF (nraw < 2 .AND. npts > 1) &
-      CALL juDFT_error('wannierlib: @npts needs a list with at least two k-points to subdivide', &
+      CALL juDFT_error('wannierlib: @refinementPoints needs a list with at least two k-points to subdivide', &
                        calledby='read_domain_kset_wannierlib')
     ALLOCATE(raw(3, nraw))
     raw = raw_kset%bk(:, 1:nraw)
@@ -870,5 +1159,20 @@ CONTAINS
     DEALLOCATE(raw)
   END SUBROUTINE read_domain_kset_wannierlib
 
+
+  !> Whether a consumer of <export> is switched on. An absent element and on="F" mean the
+  !> same, which is what lets a generator leave every consumer in the file and flip values.
+  !>  One consumer's switch, read as an attribute of <export>.
+  !>
+  !>  No guard on the attribute being there: the schema gives every one of the seven
+  !>  default="F" and the input is validated against it before anything is read, so one
+  !>  left out arrives here as F. An OPTIONAL attribute with no default is the case that
+  !>  aborts instead, which is why the schema side of this change carries its own check.
+  LOGICAL FUNCTION export_flag(xml, xPathExport, name) RESULT(l_on)
+    TYPE(t_xml), INTENT(INOUT) :: xml
+    CHARACTER(LEN=*), INTENT(IN) :: xPathExport, name
+    l_on = evaluateFirstBoolOnly(xml%getAttributeValue( &
+             TRIM(ADJUSTL(xPathExport))//'/@'//TRIM(name)))
+  END FUNCTION export_flag
 
 END MODULE m_types_wannierlib

@@ -1,18 +1,19 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<fleurOutput fleurOutputVersion="0.37">
-   <programVersion version="fleur 40">
-      <compilationInfo date="2025-02-27T14:28:10" user="wortmann" host="iff1149" flag="-fiopenmp -qmkl  -assume byterecl -no-wrap-margin -I/Users/wortmann/FLEUR/fleur/build/external/libxc-git" link="usr/lib64/libxml2.so"/>
-      <gitInfo version="MaX-R7.2-127-ga3e28396b-dirty" branch="MagPrecond" lastCommitHash="a3e28396b2ec759023f41840d28b6bffb96ed9a8"/>
+<fleurOutput fleurOutputVersion="0.38">
+   <programVersion version="fleur 42">
+      <compilationInfo date="2026-12-04T12:58:12" user="wortmann" host="mb-wortmann" flag="-fopenmp -ffree-line-length-none -Wno-missing-include-dirs -fno-sign-zero -fPIC" link="Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/lib/libxml2.tbd;/Library/Developer/CommandLineTools/SDK"/>
+      <gitInfo version="MaX-R8.1-1271-g4e57b392c-dirty" branch="develop" lastCommitHash="4e57b392c9c0fbdad09f09fcb9fc070866fdc5f0"/>
       <targetComputerArchitectures>GEN</targetComputerArchitectures>
       <precision type="DOUBLE"/>
       <targetStructureClass> </targetStructureClass>
       <additionalCompilerFlags>CPP_HDF</additionalCompilerFlags>
+      <programExecution commandLine="/Users/wortmann/fleur/fleur/build.debug/fleur -warn_only"/>
    </programVersion>
    <parallelSetup>
-      <openMP ompThreads="8"/>
-      <mem memoryPerNode="32336508 kB"/>
+      <openMP ompThreads="1"/>
+      <mem memoryPerNode="unknown"/>
    </parallelSetup>
-   <startDateAndTime date="2025/03/05" time="14:44:31" zone="+0100"/>
+   <startDateAndTime date="2026/12/07" time="17:48:21" zone="+0100"/>
    <!-- Now follows a dump of the inp.xml file after evaluating the Schema -->
   <fleurInput fleurInputVersion="0.38">
      <comment>
@@ -32,7 +33,7 @@
         <ldaU l_linMix="F" mixParam=".100000" spinf="2.000000" l_adjEnpara="F" l_spinoffd="F" l_nonsphDC="F" l_initialGuess="F"/>
      </calculationSetup>
      <cell>
-        <bzIntegration valenceElectrons="28.00000000" mode="hist" fermiSmearingEnergy=".00100000" l_bloechl="F" charge_excited="0.0" charge_shift="0.0">
+        <bzIntegration valenceElectrons="28.00000000" mode="hist" fermiSmearingEnergy=".00100000" l_bloechl="F">
            <kPointListSelection listName="default"/>
            <kPointLists>
            <kPointList name="default" count="3" type="unspecified">
@@ -187,112 +188,112 @@
             <atomicEP atomType="1" spin="1" branch="4p" branchLowest="-1.60" branchHighest="2.31" value="0.3329326866"/>
             <atomicEP atomType="1" spin="1" branch="3d" branchLowest="-9.99" branchHighest="0.41" value="0.2872122658"/>
             <atomicEP atomType="1" spin="1" branch="4f" branchLowest="-9.99" branchHighest="3.40" value="0.6452495401"/>
-            <loAtomicEP atomType="1" spin="1" branch="3p" branchLowest="-25.02" branchHighest="-1.60" value="-1.6124373584"/>
+            <loAtomicEP atomType="1" spin="1" branch="3p" branchLowest="-25.02" branchHighest="-1.60" value="-1.6124373585"/>
             <atomicEP atomType="2" spin="1" branch="4s" branchLowest="-2.85" branchHighest="1.75" value="0.2011176185"/>
             <atomicEP atomType="2" spin="1" branch="4p" branchLowest="-1.60" branchHighest="2.31" value="0.3329326866"/>
             <atomicEP atomType="2" spin="1" branch="3d" branchLowest="-9.99" branchHighest="0.41" value="0.2872122658"/>
             <atomicEP atomType="2" spin="1" branch="4f" branchLowest="-9.99" branchHighest="3.40" value="0.6452495401"/>
-            <loAtomicEP atomType="2" spin="1" branch="3p" branchLowest="-25.02" branchHighest="-1.60" value="-1.6124373584"/>
+            <loAtomicEP atomType="2" spin="1" branch="3p" branchLowest="-25.02" branchHighest="-1.60" value="-1.6124373585"/>
             <atomicEP atomType="1" spin="2" branch="4s" branchLowest="-2.77" branchHighest="1.81" value="0.2163764213"/>
             <atomicEP atomType="1" spin="2" branch="4p" branchLowest="-1.51" branchHighest="2.37" value="0.3443462972"/>
-            <atomicEP atomType="1" spin="2" branch="3d" branchLowest="-9.99" branchHighest="0.50" value="0.3498533446"/>
+            <atomicEP atomType="1" spin="2" branch="3d" branchLowest="-9.99" branchHighest="0.50" value="0.3498533447"/>
             <atomicEP atomType="1" spin="2" branch="4f" branchLowest="-9.99" branchHighest="3.45" value="0.6536725845"/>
-            <loAtomicEP atomType="1" spin="2" branch="3p" branchLowest="-24.99" branchHighest="-1.51" value="-1.5284551520"/>
+            <loAtomicEP atomType="1" spin="2" branch="3p" branchLowest="-24.99" branchHighest="-1.51" value="-1.5284551521"/>
             <atomicEP atomType="2" spin="2" branch="4s" branchLowest="-2.77" branchHighest="1.81" value="0.2163764213"/>
             <atomicEP atomType="2" spin="2" branch="4p" branchLowest="-1.51" branchHighest="2.37" value="0.3443462972"/>
-            <atomicEP atomType="2" spin="2" branch="3d" branchLowest="-9.99" branchHighest="0.50" value="0.3498533446"/>
+            <atomicEP atomType="2" spin="2" branch="3d" branchLowest="-9.99" branchHighest="0.50" value="0.3498533447"/>
             <atomicEP atomType="2" spin="2" branch="4f" branchLowest="-9.99" branchHighest="3.45" value="0.6536725845"/>
-            <loAtomicEP atomType="2" spin="2" branch="3p" branchLowest="-24.99" branchHighest="-1.51" value="-1.5284551520"/>
+            <loAtomicEP atomType="2" spin="2" branch="3p" branchLowest="-24.99" branchHighest="-1.51" value="-1.5284551521"/>
          </energyParameters>
          <eigenvalues>
             <eigenvaluesAt spin="1" ikpt="1" k_x="0.37500000" k_y="0.37500000" k_z="0.25000000">
-                      -1.6141861136       -1.6141861136       -1.6139781993       -1.6139781993       -1.6112829465
-                      -1.6112829465       -1.5301842374       -1.5301842374       -1.5300111375       -1.5300111375
-                      -1.5271789966       -1.5271789966        0.2137205841        0.2137205841        0.2415211954
-                       0.2415211955        0.2445774675        0.2445774676        0.2484350915        0.2484350916
-                       0.3167330771        0.3167330772        0.3236434097        0.3236434097        0.3575024856
-                       0.3575024857        0.3840544975        0.3840544975        0.4082590411        0.4082590411
-                       0.4255246955        0.4255246955        0.4666279468        0.4666279470        0.6002475357
-                       0.6002475358        0.6539279671        0.6539279672        0.7640563034        0.7640563034
-                       0.8498021215        0.8498021216        0.8657207267        0.8657207267
+                      -1.6141861801       -1.6141861801       -1.6139782653       -1.6139782653       -1.6112830023
+                      -1.6112830023       -1.5301843065       -1.5301843065       -1.5300112068       -1.5300112067
+                      -1.5271790556       -1.5271790556        0.2137177430        0.2137177430        0.2415185469
+                       0.2415185469        0.2445752758        0.2445752759        0.2484331299        0.2484331300
+                       0.3167311951        0.3167311952        0.3236406439        0.3236406440        0.3575016383
+                       0.3575016383        0.3840537634        0.3840537634        0.4082583536        0.4082583536
+                       0.4255242775        0.4255242775        0.4666259217        0.4666259218        0.6002435702
+                       0.6002435703        0.6539241597        0.6539241598        0.7640533699        0.7640533699
+                       0.8497972942        0.8497972942        0.8657166397        0.8657166398
             </eigenvaluesAt>
             <eigenvaluesAt spin="1" ikpt="2" k_x="0.37500000" k_y="0.12500000" k_z="0.25000000">
-                      -1.6147607121       -1.6147607121       -1.6119122931       -1.6119122931       -1.6090247783
-                      -1.6090247783       -1.5307117606       -1.5307117606       -1.5276019273       -1.5276019273
-                      -1.5248009045       -1.5248009045        0.1840388341        0.1840388341        0.2346184540
-                       0.2346184540        0.2648845918        0.2648845918        0.2740686713        0.2740686714
-                       0.2948922083        0.2948922084        0.3105567874        0.3105567874        0.3386622279
-                       0.3386622280        0.3546695754        0.3546695755        0.3944340865        0.3944340866
-                       0.4107364219        0.4107364220        0.4192750383        0.4192750384        0.5225949558
-                       0.5225949559        0.6323156853        0.6323156854        0.7920289783        0.7920289784
-                       0.9649670779        0.9649670780        0.9921461421        0.9921461422
+                      -1.6147607841       -1.6147607841       -1.6119123545       -1.6119123544       -1.6090248155
+                      -1.6090248155       -1.5307118343       -1.5307118343       -1.5276019884       -1.5276019884
+                      -1.5248009440       -1.5248009440        0.1840341633        0.1840341634        0.2346158242
+                       0.2346158243        0.2648826064        0.2648826065        0.2740665817        0.2740665817
+                       0.2948905985        0.2948905985        0.3105550986        0.3105550986        0.3386607143
+                       0.3386607144        0.3546683749        0.3546683750        0.3944334327        0.3944334327
+                       0.4107353734        0.4107353735        0.4192746470        0.4192746471        0.5225922312
+                       0.5225922313        0.6323124374        0.6323124375        0.7920250771        0.7920250772
+                       0.9649632548        0.9649632548        0.9921410922        0.9921410922
             </eigenvaluesAt>
             <eigenvaluesAt spin="1" ikpt="3" k_x="0.12500000" k_y="0.12500000" k_z="0.25000000">
-                      -1.6126012171       -1.6126012171       -1.6095817383       -1.6095817383       -1.6094268924
-                      -1.6094268924       -1.5282198075       -1.5282198075       -1.5253203525       -1.5253203524
-                      -1.5251910821       -1.5251910821        0.1018737274        0.1018737275        0.2188009256
-                       0.2188009257        0.2426810281        0.2426810281        0.2947836875        0.2947836876
-                       0.2989869547        0.2989869547        0.3269247640        0.3269247641        0.3402003257
-                       0.3402003258        0.3415210266        0.3415210267        0.3828216878        0.3828216879
-                       0.4089713476        0.4089713477        0.4146148704        0.4146148704        0.4697488051
-                       0.4697488052        0.8489190376        0.8489190377        0.8649140412        0.8649140412
-                       0.9082329298        0.9082329299        1.0746613003        1.0746613004
+                      -1.6126012834       -1.6126012834       -1.6095817804       -1.6095817804       -1.6094269335
+                      -1.6094269335       -1.5282198724       -1.5282198724       -1.5253203961       -1.5253203961
+                      -1.5251911252       -1.5251911252        0.1018682269        0.1018682270        0.2187980749
+                       0.2187980750        0.2426795427        0.2426795427        0.2947823996        0.2947823996
+                       0.2989852942        0.2989852943        0.3269235854        0.3269235854        0.3401994344
+                       0.3401994345        0.3415195339        0.3415195340        0.3828206462        0.3828206462
+                       0.4089707579        0.4089707580        0.4146141399        0.4146141399        0.4697468107
+                       0.4697468108        0.8489134444        0.8489134444        0.8649095993        0.8649095994
+                       0.9082290049        0.9082290050        1.0746571746        1.0746571746
             </eigenvaluesAt>
          </eigenvalues>
-         <bandgap value="0.0335464591" units="eV"/>
-         <sumValenceSingleParticleEnergies value="-14.3334225552" units="Htr"/>
-         <FermiEnergy value="0.3834380927" units="Htr"/>
+         <bandgap value="0.0335548271" units="eV"/>
+         <sumValenceSingleParticleEnergies value="-14.3334568629" units="Htr"/>
+         <FermiEnergy value="0.3834372048" units="Htr"/>
          <valenceDensity>
             <mtCharges spin="1">
-               <mtCharge atomType="1" total="7.4591863" s="0.2360737" p="3.2578856" d="3.9447583" f="0.0156279"/>
-               <mtCharge atomType="2" total="7.4591863" s="0.2360737" p="3.2578856" d="3.9447583" f="0.0156279"/>
+               <mtCharge atomType="1" total="7.4591719" s="0.2360751" p="3.2578913" d="3.9447364" f="0.0156282"/>
+               <mtCharge atomType="2" total="7.4591719" s="0.2360751" p="3.2578913" d="3.9447364" f="0.0156282"/>
             </mtCharges>
             <mtCharges spin="2">
-               <mtCharge atomType="1" total="5.5230737" s="0.2118588" p="3.2120143" d="2.0764369" f="0.0173652"/>
-               <mtCharge atomType="2" total="5.5230737" s="0.2118588" p="3.2120143" d="2.0764369" f="0.0173652"/>
+               <mtCharge atomType="1" total="5.5230741" s="0.2118604" p="3.2120192" d="2.0764303" f="0.0173656"/>
+               <mtCharge atomType="2" total="5.5230741" s="0.2118604" p="3.2120192" d="2.0764303" f="0.0173656"/>
             </mtCharges>
-            <spinDependentCharge spin="1" total="14.0000000" interstitial="1.0177400" mtSpheres="12.9822600"/>
-            <spinDependentCharge spin="2" total="14.0000000" interstitial="1.0177400" mtSpheres="12.9822600"/>
+            <spinDependentCharge spin="1" total="14.0000000" interstitial="1.0177540" mtSpheres="12.9822460"/>
+            <spinDependentCharge spin="2" total="14.0000000" interstitial="1.0177540" mtSpheres="12.9822460"/>
             <totalCharge value="28.0000000000"/>
          </valenceDensity>
-         <coreStates atomType="     1" atomicNumber=" 26" spin="1" kinEnergy="    587.9075657947" eigValSum="   -363.8910189971" lostElectrons=" 0.000533">
-            <state n="1" l="0" j="0.5" energy="-256.4925822147" weight="1.0000000000"/>
-            <state n="2" l="0" j="0.5" energy="-29.4800838528" weight="1.0000000000"/>
-            <state n="2" l="1" j="0.5" energy="-25.3254766414" weight="1.0000000000"/>
-            <state n="2" l="1" j="1.5" energy="-24.8672731537" weight="2.0000000000"/>
-            <state n="3" l="0" j="0.5" energy="-2.8583299806" weight="1.0000000000"/>
+         <coreStates atomType="     1" atomicNumber=" 26" spin="1" kinEnergy="    587.9075658655" eigValSum="   -363.8910190114" lostElectrons=" 0.000533">
+            <state n="1" l="0" j="0.5" energy="-256.4925822240" weight="1.0000000000"/>
+            <state n="2" l="0" j="0.5" energy="-29.4800838565" weight="1.0000000000"/>
+            <state n="2" l="1" j="0.5" energy="-25.3254766436" weight="1.0000000000"/>
+            <state n="2" l="1" j="1.5" energy="-24.8672731531" weight="2.0000000000"/>
+            <state n="3" l="0" j="0.5" energy="-2.8583299812" weight="1.0000000000"/>
          </coreStates>
-         <coreStates atomType="     2" atomicNumber=" 26" spin="1" kinEnergy="    587.9075657947" eigValSum="   -363.8910189971" lostElectrons=" 0.000533">
-            <state n="1" l="0" j="0.5" energy="-256.4925822147" weight="1.0000000000"/>
-            <state n="2" l="0" j="0.5" energy="-29.4800838528" weight="1.0000000000"/>
-            <state n="2" l="1" j="0.5" energy="-25.3254766414" weight="1.0000000000"/>
-            <state n="2" l="1" j="1.5" energy="-24.8672731537" weight="2.0000000000"/>
-            <state n="3" l="0" j="0.5" energy="-2.8583299806" weight="1.0000000000"/>
+         <coreStates atomType="     1" atomicNumber=" 26" spin="2" kinEnergy="    588.2197349091" eigValSum="   -363.6810444579" lostElectrons=" 0.000577">
+            <state n="1" l="0" j="0.5" energy="-256.4928468725" weight="1.0000000000"/>
+            <state n="2" l="0" j="0.5" energy="-29.4420410477" weight="1.0000000000"/>
+            <state n="2" l="1" j="0.5" energy="-25.2972733952" weight="1.0000000000"/>
+            <state n="2" l="1" j="1.5" energy="-24.8382357782" weight="2.0000000000"/>
+            <state n="3" l="0" j="0.5" energy="-2.7724115860" weight="1.0000000000"/>
          </coreStates>
-         <coreStates atomType="     1" atomicNumber=" 26" spin="2" kinEnergy="    588.2197348382" eigValSum="   -363.6810444435" lostElectrons=" 0.000577">
-            <state n="1" l="0" j="0.5" energy="-256.4928468632" weight="1.0000000000"/>
-            <state n="2" l="0" j="0.5" energy="-29.4420410441" weight="1.0000000000"/>
-            <state n="2" l="1" j="0.5" energy="-25.2972733931" weight="1.0000000000"/>
-            <state n="2" l="1" j="1.5" energy="-24.8382357788" weight="2.0000000000"/>
-            <state n="3" l="0" j="0.5" energy="-2.7724115855" weight="1.0000000000"/>
+         <coreStates atomType="     2" atomicNumber=" 26" spin="1" kinEnergy="    587.9075658655" eigValSum="   -363.8910190114" lostElectrons=" 0.000533">
+            <state n="1" l="0" j="0.5" energy="-256.4925822240" weight="1.0000000000"/>
+            <state n="2" l="0" j="0.5" energy="-29.4800838565" weight="1.0000000000"/>
+            <state n="2" l="1" j="0.5" energy="-25.3254766436" weight="1.0000000000"/>
+            <state n="2" l="1" j="1.5" energy="-24.8672731531" weight="2.0000000000"/>
+            <state n="3" l="0" j="0.5" energy="-2.8583299812" weight="1.0000000000"/>
          </coreStates>
-         <coreStates atomType="     2" atomicNumber=" 26" spin="2" kinEnergy="    588.2197348382" eigValSum="   -363.6810444435" lostElectrons=" 0.000577">
-            <state n="1" l="0" j="0.5" energy="-256.4928468632" weight="1.0000000000"/>
-            <state n="2" l="0" j="0.5" energy="-29.4420410441" weight="1.0000000000"/>
-            <state n="2" l="1" j="0.5" energy="-25.2972733931" weight="1.0000000000"/>
-            <state n="2" l="1" j="1.5" energy="-24.8382357788" weight="2.0000000000"/>
-            <state n="3" l="0" j="0.5" energy="-2.7724115855" weight="1.0000000000"/>
+         <coreStates atomType="     2" atomicNumber=" 26" spin="2" kinEnergy="    588.2197349091" eigValSum="   -363.6810444579" lostElectrons=" 0.000577">
+            <state n="1" l="0" j="0.5" energy="-256.4928468725" weight="1.0000000000"/>
+            <state n="2" l="0" j="0.5" energy="-29.4420410477" weight="1.0000000000"/>
+            <state n="2" l="1" j="0.5" energy="-25.2972733952" weight="1.0000000000"/>
+            <state n="2" l="1" j="1.5" energy="-24.8382357782" weight="2.0000000000"/>
+            <state n="3" l="0" j="0.5" energy="-2.7724115860" weight="1.0000000000"/>
          </coreStates>
          <allElectronCharges>
-            <spinDependentCharge spin="1" total="26.0000002" interstitial="1.0188500" mtSpheres="24.9811502"/>
-            <spinDependentCharge spin="2" total="26.0000002" interstitial="1.0188500" mtSpheres="24.9811502"/>
+            <spinDependentCharge spin="1" total="26.0000002" interstitial="1.0188640" mtSpheres="24.9811362"/>
+            <spinDependentCharge spin="2" total="26.0000002" interstitial="1.0188640" mtSpheres="24.9811362"/>
             <totalCharge value="52.0000004001"/>
          </allElectronCharges>
          <magneticMomentsInMTSpheres units="muBohr">
-            <globalMagMoment atomType="1" vec="0.00000   0.00000   1.93616"/>
-            <localMagMoment atomType="1" vec="0.00000   0.00000   1.93616"/>
-            <globalMagMoment atomType="2" vec="0.00000   0.00000  -1.93616"/>
-            <localMagMoment atomType="2" vec="0.00000   0.00000   1.93616"/>
+            <globalMagMoment atomType="1" vec="0.00000   0.00000   1.93614"/>
+            <localMagMoment atomType="1" vec="0.00000   0.00000   1.93614"/>
+            <globalMagMoment atomType="2" vec="0.00000   0.00000  -1.93614"/>
+            <localMagMoment atomType="2" vec="0.00000   0.00000   1.93614"/>
          </magneticMomentsInMTSpheres>
          <orbitalMomentsInMTSpheres units="muBohr">
             <globalMagMoment atomType="1" vec="0.00000   0.00000   0.00000"/>
@@ -300,146 +301,173 @@
             <globalMagMoment atomType="2" vec="0.00000   0.00000   0.00000"/>
             <localMagMoment atomType="2" vec="0.00000   0.00000   0.00000"/>
          </orbitalMomentsInMTSpheres>
-         <totalEnergy                                    value="    -2545.5979594983" units="Htr">
-            <sumOfEigenvalues                            value="    -1469.4775494364">
-               <coreElectrons value="-1455.1441268811"/>
-               <valenceElectrons value="-14.3334225552"/>
+         <moessbauerParams unitsHFF="kG" unitsIS="e/bohr^3" unitsEFG="Htr/bohr^2">
+            <coreIsomerShift atomType="1" isTotal="15146.43214">
+               <shell n="1" l="0" isomerShift="13672.01272"/>
+               <shell n="2" l="0" isomerShift="1282.76122"/>
+               <shell n="2" l="1" isomerShift="7.01924"/>
+               <shell n="3" l="0" isomerShift="184.63896"/>
+            </coreIsomerShift>
+            <coreIsomerShift atomType="2" isTotal="15146.43214">
+               <shell n="1" l="0" isomerShift="13672.01272"/>
+               <shell n="2" l="0" isomerShift="1282.76122"/>
+               <shell n="2" l="1" isomerShift="7.01924"/>
+               <shell n="3" l="0" isomerShift="184.63896"/>
+            </coreIsomerShift>
+            <isomerShift atomType="1" nucleusRadius="0.0000903" averageDensity="15153.73572"/>
+            <isomerShift atomType="2" nucleusRadius="0.0000903" averageDensity="15153.73572"/>
+            <electricFieldGradient atomType="1" VXX="0.00000" VYY="0.00000" VZZ="0.00000" asymParam="0.00000">
+               0.00000 0.00000 0.00000
+               0.00000 0.00000 0.00000
+               0.00000 0.00000 0.00000
+            </electricFieldGradient>
+            <electricFieldGradient atomType="2" VXX="0.00000" VYY="0.00000" VZZ="0.00000" asymParam="0.00000">
+               0.00000 0.00000 0.00000
+               0.00000 0.00000 0.00000
+               0.00000 0.00000 0.00000
+            </electricFieldGradient>
+         </moessbauerParams>
+         <totalEnergy                                    value="    -2545.5979635643" units="Htr">
+            <sumOfEigenvalues                            value="    -1469.4775838014">
+               <coreElectrons value="-1455.1441269385"/>
+               <valenceElectrons value="-14.3334568629"/>
             </sumOfEigenvalues>
-            <densityCoulombPotentialIntegral value="-3906.0309810415"/>
-            <densityEffectivePotentialIntegral value="-4051.3410134883"/>
-            <chargeDenXCDenIntegral value="-111.9443736309"/>
+            <densityCoulombPotentialIntegral value="-3906.0309813245"/>
+            <densityEffectivePotentialIntegral value="-4051.3410444631"/>
+            <chargeDenXCDenIntegral value="-111.9443740022"/>
             <FockExchangeEnergyValence value="0.0000000000"/>
             <FockExchangeEnergyCore value="0.0000000000"/>
             <atomTypeDependentContributions atomType="1">
-               <electronNucleiInteractionDifferentMTs value="1521.8457912000"/>
-               <MadelungTerm value="-9.4049884993"/>
+               <electronNucleiInteractionDifferentMTs value="1521.8457912813"/>
+               <MadelungTerm value="-9.4049884995"/>
             </atomTypeDependentContributions>
             <atomTypeDependentContributions atomType="2">
-               <electronNucleiInteractionDifferentMTs value="1521.8457912000"/>
-               <MadelungTerm value="-9.4049884993"/>
+               <electronNucleiInteractionDifferentMTs value="1521.8457912813"/>
+               <MadelungTerm value="-9.4049884995"/>
             </atomTypeDependentContributions>
-            <tkbTimesEntropy value="0.0006478170"/>
-            <freeEnergy value="-2545.5986073153"/>
-            <extrapolationTo0K value="-2545.5982834068"/>
+            <tkbTimesEntropy value="0.0006477954"/>
+            <freeEnergy value="-2545.5986113597"/>
+            <extrapolationTo0K value="-2545.5982874620"/>
          </totalEnergy>
          <densityConvergence units="me/bohr^3">
-            <chargeDensity distance="6.6899563045"/>
-            <Magnetization direction="mz" distance="5.6721895596"/>
+            <chargeDensity distance="6.6906299539"/>
+            <overallChargeDensity distance="6.6906299539"/>
+            <Magnetization direction="mz" distance="5.6724828432"/>
             <Magnetization direction="mx,my" distance="0.0000000011"/>
          </densityConvergence>
       </iteration>
       <iteration numberForCurrentRun="    2" overallNumber="    2">
          <energyParameters units="Htr">
-            <atomicEP atomType="1" spin="1" branch="4s" branchLowest="-2.86" branchHighest="1.75" value="0.2004667054"/>
-            <atomicEP atomType="1" spin="1" branch="4p" branchLowest="-1.60" branchHighest="2.31" value="0.3324050669"/>
-            <atomicEP atomType="1" spin="1" branch="3d" branchLowest="-9.99" branchHighest="0.41" value="0.2826902862"/>
-            <atomicEP atomType="1" spin="1" branch="4f" branchLowest="-9.99" branchHighest="3.39" value="0.6448678653"/>
-            <loAtomicEP atomType="1" spin="1" branch="3p" branchLowest="-25.03" branchHighest="-1.60" value="-1.6189803583"/>
-            <atomicEP atomType="2" spin="1" branch="4s" branchLowest="-2.86" branchHighest="1.75" value="0.2004667054"/>
-            <atomicEP atomType="2" spin="1" branch="4p" branchLowest="-1.60" branchHighest="2.31" value="0.3324050669"/>
-            <atomicEP atomType="2" spin="1" branch="3d" branchLowest="-9.99" branchHighest="0.41" value="0.2826902862"/>
-            <atomicEP atomType="2" spin="1" branch="4f" branchLowest="-9.99" branchHighest="3.39" value="0.6448678653"/>
-            <loAtomicEP atomType="2" spin="1" branch="3p" branchLowest="-25.03" branchHighest="-1.60" value="-1.6189803583"/>
-            <atomicEP atomType="1" spin="2" branch="4s" branchLowest="-2.77" branchHighest="1.81" value="0.2156995496"/>
-            <atomicEP atomType="1" spin="2" branch="4p" branchLowest="-1.52" branchHighest="2.37" value="0.3437857532"/>
-            <atomicEP atomType="1" spin="2" branch="3d" branchLowest="-9.99" branchHighest="0.49" value="0.3456308320"/>
-            <atomicEP atomType="1" spin="2" branch="4f" branchLowest="-9.99" branchHighest="3.45" value="0.6532567523"/>
-            <loAtomicEP atomType="1" spin="2" branch="3p" branchLowest="-25.00" branchHighest="-1.52" value="-1.5353480096"/>
-            <atomicEP atomType="2" spin="2" branch="4s" branchLowest="-2.77" branchHighest="1.81" value="0.2156995496"/>
-            <atomicEP atomType="2" spin="2" branch="4p" branchLowest="-1.52" branchHighest="2.37" value="0.3437857532"/>
-            <atomicEP atomType="2" spin="2" branch="3d" branchLowest="-9.99" branchHighest="0.49" value="0.3456308320"/>
-            <atomicEP atomType="2" spin="2" branch="4f" branchLowest="-9.99" branchHighest="3.45" value="0.6532567523"/>
-            <loAtomicEP atomType="2" spin="2" branch="3p" branchLowest="-25.00" branchHighest="-1.52" value="-1.5353480096"/>
+            <atomicEP atomType="1" spin="1" branch="4s" branchLowest="-2.86" branchHighest="1.75" value="0.2004666697"/>
+            <atomicEP atomType="1" spin="1" branch="4p" branchLowest="-1.60" branchHighest="2.31" value="0.3324050472"/>
+            <atomicEP atomType="1" spin="1" branch="3d" branchLowest="-9.99" branchHighest="0.41" value="0.2826897728"/>
+            <atomicEP atomType="1" spin="1" branch="4f" branchLowest="-9.99" branchHighest="3.39" value="0.6448678632"/>
+            <loAtomicEP atomType="1" spin="1" branch="3p" branchLowest="-25.03" branchHighest="-1.60" value="-1.6189811132"/>
+            <atomicEP atomType="2" spin="1" branch="4s" branchLowest="-2.86" branchHighest="1.75" value="0.2004666697"/>
+            <atomicEP atomType="2" spin="1" branch="4p" branchLowest="-1.60" branchHighest="2.31" value="0.3324050472"/>
+            <atomicEP atomType="2" spin="1" branch="3d" branchLowest="-9.99" branchHighest="0.41" value="0.2826897728"/>
+            <atomicEP atomType="2" spin="1" branch="4f" branchLowest="-9.99" branchHighest="3.39" value="0.6448678632"/>
+            <loAtomicEP atomType="2" spin="1" branch="3p" branchLowest="-25.03" branchHighest="-1.60" value="-1.6189811132"/>
+            <atomicEP atomType="1" spin="2" branch="4s" branchLowest="-2.77" branchHighest="1.81" value="0.2156995035"/>
+            <atomicEP atomType="1" spin="2" branch="4p" branchLowest="-1.52" branchHighest="2.37" value="0.3437857211"/>
+            <atomicEP atomType="1" spin="2" branch="3d" branchLowest="-9.99" branchHighest="0.49" value="0.3456303643"/>
+            <atomicEP atomType="1" spin="2" branch="4f" branchLowest="-9.99" branchHighest="3.45" value="0.6532567371"/>
+            <loAtomicEP atomType="1" spin="2" branch="3p" branchLowest="-25.00" branchHighest="-1.52" value="-1.5353487882"/>
+            <atomicEP atomType="2" spin="2" branch="4s" branchLowest="-2.77" branchHighest="1.81" value="0.2156995035"/>
+            <atomicEP atomType="2" spin="2" branch="4p" branchLowest="-1.52" branchHighest="2.37" value="0.3437857211"/>
+            <atomicEP atomType="2" spin="2" branch="3d" branchLowest="-9.99" branchHighest="0.49" value="0.3456303643"/>
+            <atomicEP atomType="2" spin="2" branch="4f" branchLowest="-9.99" branchHighest="3.45" value="0.6532567371"/>
+            <loAtomicEP atomType="2" spin="2" branch="3p" branchLowest="-25.00" branchHighest="-1.52" value="-1.5353487882"/>
          </energyParameters>
          <eigenvalues>
             <eigenvaluesAt spin="1" ikpt="1" k_x="0.37500000" k_y="0.37500000" k_z="0.25000000">
-                      -1.6206847899       -1.6206847749       -1.6204787663       -1.6204787515       -1.6178764949
-                      -1.6178764723       -1.5370550578       -1.5370550431       -1.5368833361       -1.5368833213
-                      -1.5340813645       -1.5340813408        0.2103704496        0.2103710927        0.2380999476
-                       0.2381005252        0.2404436081        0.2404445746        0.2440943248        0.2440952583
-                       0.3124587253        0.3124592613        0.3197964544        0.3197973599        0.3521789294
-                       0.3521790640        0.3786055267        0.3786058173        0.4025850722        0.4025851351
-                       0.4193910473        0.4193910967        0.4621107879        0.4621112656        0.5969981055
-                       0.5969991587        0.6511179323        0.6511187944        0.7611221077        0.7611231624
-                       0.8474198258        0.8474203333        0.8636339936        0.8636353360
+                      -1.6206856289       -1.6206856139       -1.6204796049       -1.6204795901       -1.6178773014
+                      -1.6178772789       -1.5370558998       -1.5370558850       -1.5368841787       -1.5368841639
+                      -1.5340821761       -1.5340821524        0.2103670150        0.2103676584        0.2380969714
+                       0.2380975486        0.2404409070        0.2404418778        0.2440918518        0.2440927889
+                       0.3124562557        0.3124567967        0.3197931927        0.3197941035        0.3521774626
+                       0.3521775969        0.3786042017        0.3786044934        0.4025838882        0.4025839512
+                       0.4193900291        0.4193900793        0.4621081743        0.4621086557        0.5969935537
+                       0.5969946171        0.6511136724        0.6511145377        0.7611186608        0.7611197144
+                       0.8474145408        0.8474150576        0.8636295866        0.8636309278
             </eigenvaluesAt>
             <eigenvaluesAt spin="1" ikpt="2" k_x="0.37500000" k_y="0.12500000" k_z="0.25000000">
-                      -1.6212532019       -1.6212531862       -1.6184987973       -1.6184987726       -1.6155693359
-                      -1.6155693243       -1.5375766549       -1.5375766399       -1.5345000610       -1.5345000367
-                      -1.5317192157       -1.5317192035        0.1821881805        0.1821895815        0.2309820252
-                       0.2309829087        0.2608480478        0.2608483270        0.2700374182        0.2700380389
-                       0.2902164291        0.2902171026        0.3058480240        0.3058484873        0.3338826158
-                       0.3338830922        0.3495518350        0.3495520240        0.3888958291        0.3888959883
-                       0.4054501336        0.4054504021        0.4132978172        0.4132979259        0.5187062399
-                       0.5187070263        0.6286691892        0.6286701218        0.7892259315        0.7892268248
-                       0.9627810551        0.9627823693        0.9902428925        0.9902442547
+                      -1.6212540466       -1.6212540309       -1.6184996089       -1.6184995843       -1.6155701441
+                      -1.6155701325       -1.5375775000       -1.5375774850       -1.5345008741       -1.5345008499
+                      -1.5317200396       -1.5317200274        0.1821831900        0.1821845979        0.2309788812
+                       0.2309797704        0.2608455016        0.2608457807        0.2700346862        0.2700353094
+                       0.2902142731        0.2902149485        0.3058456994        0.3058461648        0.3338806192
+                       0.3338810959        0.3495501852        0.3495503747        0.3888946147        0.3888947743
+                       0.4054485481        0.4054488170        0.4132968234        0.4132969321        0.5187029065
+                       0.5187036963        0.6286654078        0.6286663444        0.7892216015        0.7892225008
+                       0.9627768107        0.9627781330        0.9902375172        0.9902388818
             </eigenvaluesAt>
             <eigenvaluesAt spin="1" ikpt="3" k_x="0.12500000" k_y="0.12500000" k_z="0.25000000">
-                      -1.6191809104       -1.6191808834       -1.6161206717       -1.6161206597       -1.6159673989
-                      -1.6159673870       -1.5351115547       -1.5351115292       -1.5322333640       -1.5322333519
-                      -1.5321053975       -1.5321053852        0.1008209188        0.1008224668        0.2157327883
-                       0.2157330914        0.2385170523        0.2385173210        0.2898372553        0.2898378157
-                       0.2942988857        0.2942996026        0.3216288526        0.3216292631        0.3348579429
-                       0.3348580684        0.3366409788        0.3366414774        0.3774734993        0.3774738613
-                       0.4031758201        0.4031761001        0.4091478060        0.4091479945        0.4650677584
-                       0.4650685018        0.8465501336        0.8465518967        0.8628563172        0.8628577383
-                       0.9058899421        0.9058909773        1.0732547294        1.0732554933
+                      -1.6191817268       -1.6191816998       -1.6161214849       -1.6161214730       -1.6159682110
+                      -1.6159681991       -1.5351123704       -1.5351123449       -1.5322341907       -1.5322341787
+                      -1.5321062241       -1.5321062119        0.1008151063        0.1008166622        0.2157294608
+                       0.2157297658        0.2385148523        0.2385151258        0.2898354183        0.2898359796
+                       0.2942966710        0.2942973893        0.3216270710        0.3216274814        0.3348565841
+                       0.3348567106        0.3366388889        0.3366393885        0.3774719646        0.3774723270
+                       0.4031746399        0.4031749197        0.4091465123        0.4091467003        0.4650651633
+                       0.4650659095        0.8465441186        0.8465458883        0.8628515278        0.8628529477
+                       0.9058856213        0.9058866603        1.0732502761        1.0732510418
             </eigenvaluesAt>
          </eigenvalues>
-         <bandgap value="0.0307941861" units="eV"/>
-         <sumValenceSingleParticleEnergies value="-14.4806169870" units="Htr"/>
-         <FermiEnergy value="0.3780396761" units="Htr"/>
+         <bandgap value="0.0307998792" units="eV"/>
+         <sumValenceSingleParticleEnergies value="-14.4806688451" units="Htr"/>
+         <FermiEnergy value="0.3780382467" units="Htr"/>
          <valenceDensity>
             <mtCharges spin="1">
-               <mtCharge atomType="1" total="7.4695166" s="0.2347519" p="3.2533004" d="3.9613618" f="0.0153243"/>
-               <mtCharge atomType="2" total="7.4695082" s="0.2347515" p="3.2532980" d="3.9613566" f="0.0153241"/>
+               <mtCharge atomType="1" total="7.4695062" s="0.2347537" p="3.2533063" d="3.9613434" f="0.0153246"/>
+               <mtCharge atomType="2" total="7.4694977" s="0.2347533" p="3.2533039" d="3.9613382" f="0.0153244"/>
             </mtCharges>
             <mtCharges spin="2">
-               <mtCharge atomType="1" total="5.5259092" s="0.2105330" p="3.2080584" d="2.0849464" f="0.0170380"/>
-               <mtCharge atomType="2" total="5.5259332" s="0.2105336" p="3.2080604" d="2.0849675" f="0.0170382"/>
+               <mtCharge atomType="1" total="5.5259067" s="0.2105340" p="3.2080625" d="2.0849382" f="0.0170383"/>
+               <mtCharge atomType="2" total="5.5259307" s="0.2105346" p="3.2080645" d="2.0849594" f="0.0170385"/>
             </mtCharges>
-            <spinDependentCharge spin="1" total="14.0000188" interstitial="1.0045691" mtSpheres="12.9954498"/>
-            <spinDependentCharge spin="2" total="13.9999812" interstitial="1.0045638" mtSpheres="12.9954174"/>
+            <spinDependentCharge spin="1" total="14.0000189" interstitial="1.0045820" mtSpheres="12.9954368"/>
+            <spinDependentCharge spin="2" total="13.9999811" interstitial="1.0045767" mtSpheres="12.9954044"/>
             <totalCharge value="28.0000000000"/>
          </valenceDensity>
-         <coreStates atomType="     1" atomicNumber=" 26" spin="1" kinEnergy="    587.9296576442" eigValSum="   -363.9603652993" lostElectrons=" 0.000529">
-            <state n="1" l="0" j="0.5" energy="-256.5057487828" weight="1.0000000000"/>
-            <state n="2" l="0" j="0.5" energy="-29.4922538149" weight="1.0000000000"/>
-            <state n="2" l="1" j="0.5" energy="-25.3378597715" weight="1.0000000000"/>
-            <state n="2" l="1" j="1.5" energy="-24.8796355196" weight="2.0000000000"/>
-            <state n="3" l="0" j="0.5" energy="-2.8652318911" weight="1.0000000000"/>
+         <coreStates atomType="     1" atomicNumber=" 26" spin="1" kinEnergy="    587.9296598127" eigValSum="   -363.9603727488" lostElectrons=" 0.000529">
+            <state n="1" l="0" j="0.5" energy="-256.5057501508" weight="1.0000000000"/>
+            <state n="2" l="0" j="0.5" energy="-29.4922551277" weight="1.0000000000"/>
+            <state n="2" l="1" j="0.5" energy="-25.3378610981" weight="1.0000000000"/>
+            <state n="2" l="1" j="1.5" energy="-24.8796368419" weight="2.0000000000"/>
+            <state n="3" l="0" j="0.5" energy="-2.8652326885" weight="1.0000000000"/>
          </coreStates>
-         <coreStates atomType="     2" atomicNumber=" 26" spin="1" kinEnergy="    587.9296576442" eigValSum="   -363.9603652993" lostElectrons=" 0.000529">
-            <state n="1" l="0" j="0.5" energy="-256.5057487828" weight="1.0000000000"/>
-            <state n="2" l="0" j="0.5" energy="-29.4922538149" weight="1.0000000000"/>
-            <state n="2" l="1" j="0.5" energy="-25.3378597715" weight="1.0000000000"/>
-            <state n="2" l="1" j="1.5" energy="-24.8796355196" weight="2.0000000000"/>
-            <state n="3" l="0" j="0.5" energy="-2.8652318911" weight="1.0000000000"/>
+         <coreStates atomType="     1" atomicNumber=" 26" spin="2" kinEnergy="    588.2401411457" eigValSum="   -363.7513779311" lostElectrons=" 0.000571">
+            <state n="1" l="0" j="0.5" energy="-256.5060002177" weight="1.0000000000"/>
+            <state n="2" l="0" j="0.5" energy="-29.4544097654" weight="1.0000000000"/>
+            <state n="2" l="1" j="0.5" energy="-25.3097979511" weight="1.0000000000"/>
+            <state n="2" l="1" j="1.5" energy="-24.8507440993" weight="2.0000000000"/>
+            <state n="3" l="0" j="0.5" energy="-2.7796817982" weight="1.0000000000"/>
          </coreStates>
-         <coreStates atomType="     1" atomicNumber=" 26" spin="2" kinEnergy="    588.2401390749" eigValSum="   -363.7513704101" lostElectrons=" 0.000571">
-            <state n="1" l="0" j="0.5" energy="-256.5059988498" weight="1.0000000000"/>
-            <state n="2" l="0" j="0.5" energy="-29.4544084386" weight="1.0000000000"/>
-            <state n="2" l="1" j="0.5" energy="-25.3097966141" weight="1.0000000000"/>
-            <state n="2" l="1" j="1.5" energy="-24.8507427663" weight="2.0000000000"/>
-            <state n="3" l="0" j="0.5" energy="-2.7796809750" weight="1.0000000000"/>
+         <coreStates atomType="     2" atomicNumber=" 26" spin="1" kinEnergy="    587.9296598127" eigValSum="   -363.9603727488" lostElectrons=" 0.000529">
+            <state n="1" l="0" j="0.5" energy="-256.5057501508" weight="1.0000000000"/>
+            <state n="2" l="0" j="0.5" energy="-29.4922551277" weight="1.0000000000"/>
+            <state n="2" l="1" j="0.5" energy="-25.3378610981" weight="1.0000000000"/>
+            <state n="2" l="1" j="1.5" energy="-24.8796368419" weight="2.0000000000"/>
+            <state n="3" l="0" j="0.5" energy="-2.8652326885" weight="1.0000000000"/>
          </coreStates>
-         <coreStates atomType="     2" atomicNumber=" 26" spin="2" kinEnergy="    588.2401390749" eigValSum="   -363.7513704101" lostElectrons=" 0.000571">
-            <state n="1" l="0" j="0.5" energy="-256.5059988498" weight="1.0000000000"/>
-            <state n="2" l="0" j="0.5" energy="-29.4544084386" weight="1.0000000000"/>
-            <state n="2" l="1" j="0.5" energy="-25.3097966141" weight="1.0000000000"/>
-            <state n="2" l="1" j="1.5" energy="-24.8507427663" weight="2.0000000000"/>
-            <state n="3" l="0" j="0.5" energy="-2.7796809750" weight="1.0000000000"/>
+         <coreStates atomType="     2" atomicNumber=" 26" spin="2" kinEnergy="    588.2401411457" eigValSum="   -363.7513779311" lostElectrons=" 0.000571">
+            <state n="1" l="0" j="0.5" energy="-256.5060002177" weight="1.0000000000"/>
+            <state n="2" l="0" j="0.5" energy="-29.4544097654" weight="1.0000000000"/>
+            <state n="2" l="1" j="0.5" energy="-25.3097979511" weight="1.0000000000"/>
+            <state n="2" l="1" j="1.5" energy="-24.8507440993" weight="2.0000000000"/>
+            <state n="3" l="0" j="0.5" energy="-2.7796817982" weight="1.0000000000"/>
          </coreStates>
          <allElectronCharges>
-            <spinDependentCharge spin="1" total="26.0000190" interstitial="1.0056692" mtSpheres="24.9943498"/>
-            <spinDependentCharge spin="2" total="25.9999813" interstitial="1.0056639" mtSpheres="24.9943174"/>
+            <spinDependentCharge spin="1" total="26.0000191" interstitial="1.0056822" mtSpheres="24.9943368"/>
+            <spinDependentCharge spin="2" total="25.9999813" interstitial="1.0056769" mtSpheres="24.9943044"/>
             <totalCharge value="52.0000003807"/>
          </allElectronCharges>
          <magneticMomentsInMTSpheres units="muBohr">
-            <globalMagMoment atomType="1" vec="0.00000   0.00000   1.94365"/>
-            <localMagMoment atomType="1" vec="0.00000   0.00000   1.94365"/>
-            <globalMagMoment atomType="2" vec="0.00000   0.00000  -1.94362"/>
-            <localMagMoment atomType="2" vec="0.00000   0.00000   1.94362"/>
+            <globalMagMoment atomType="1" vec="0.00000   0.00000   1.94364"/>
+            <localMagMoment atomType="1" vec="0.00000   0.00000   1.94364"/>
+            <globalMagMoment atomType="2" vec="0.00000   0.00000  -1.94361"/>
+            <localMagMoment atomType="2" vec="0.00000   0.00000   1.94361"/>
          </magneticMomentsInMTSpheres>
          <orbitalMomentsInMTSpheres units="muBohr">
             <globalMagMoment atomType="1" vec="0.00000   0.00000   0.00000"/>
@@ -447,146 +475,173 @@
             <globalMagMoment atomType="2" vec="0.00000   0.00000   0.00000"/>
             <localMagMoment atomType="2" vec="0.00000   0.00000   0.00000"/>
          </orbitalMomentsInMTSpheres>
-         <totalEnergy                                    value="    -2545.5958101892" units="Htr">
-            <sumOfEigenvalues                            value="    -1469.9040884058">
-               <coreElectrons value="-1455.4234714188"/>
-               <valenceElectrons value="-14.4806169870"/>
+         <moessbauerParams unitsHFF="kG" unitsIS="e/bohr^3" unitsEFG="Htr/bohr^2">
+            <coreIsomerShift atomType="1" isTotal="15146.66189">
+               <shell n="1" l="0" isomerShift="13672.02226"/>
+               <shell n="2" l="0" isomerShift="1282.81168"/>
+               <shell n="2" l="1" isomerShift="7.01954"/>
+               <shell n="3" l="0" isomerShift="184.80841"/>
+            </coreIsomerShift>
+            <coreIsomerShift atomType="2" isTotal="15146.66189">
+               <shell n="1" l="0" isomerShift="13672.02226"/>
+               <shell n="2" l="0" isomerShift="1282.81168"/>
+               <shell n="2" l="1" isomerShift="7.01954"/>
+               <shell n="3" l="0" isomerShift="184.80841"/>
+            </coreIsomerShift>
+            <isomerShift atomType="1" nucleusRadius="0.0000903" averageDensity="15153.91364"/>
+            <isomerShift atomType="2" nucleusRadius="0.0000903" averageDensity="15153.91365"/>
+            <electricFieldGradient atomType="1" VXX="0.00211" VYY="0.00211" VZZ="-0.00422" asymParam="0.00000">
+               0.00211 0.00000 0.00000
+               0.00000 0.00211 0.00000
+               0.00000 0.00000 -0.00422
+            </electricFieldGradient>
+            <electricFieldGradient atomType="2" VXX="0.00211" VYY="0.00211" VZZ="-0.00422" asymParam="0.00000">
+               0.00211 0.00000 0.00000
+               0.00000 0.00211 0.00000
+               0.00000 0.00000 -0.00422
+            </electricFieldGradient>
+         </moessbauerParams>
+         <totalEnergy                                    value="    -2545.5958138704" units="Htr">
+            <sumOfEigenvalues                            value="    -1469.9041702049">
+               <coreElectrons value="-1455.4235013598"/>
+               <valenceElectrons value="-14.4806688451"/>
             </sumOfEigenvalues>
-            <densityCoulombPotentialIntegral value="-3906.1971127846"/>
-            <densityEffectivePotentialIntegral value="-4051.4728632329"/>
-            <chargeDenXCDenIntegral value="-111.9184212682"/>
+            <densityCoulombPotentialIntegral value="-3906.1971379957"/>
+            <densityEffectivePotentialIntegral value="-4051.4729164243"/>
+            <chargeDenXCDenIntegral value="-111.9184187758"/>
             <FockExchangeEnergyValence value="0.0000000000"/>
             <FockExchangeEnergyCore value="0.0000000000"/>
             <atomTypeDependentContributions atomType="1">
-               <electronNucleiInteractionDifferentMTs value="1521.6365104483"/>
-               <MadelungTerm value="-9.4372932296"/>
+               <electronNucleiInteractionDifferentMTs value="1521.6364876523"/>
+               <MadelungTerm value="-9.4372985058"/>
             </atomTypeDependentContributions>
             <atomTypeDependentContributions atomType="2">
-               <electronNucleiInteractionDifferentMTs value="1521.6365104483"/>
-               <MadelungTerm value="-9.4372932296"/>
+               <electronNucleiInteractionDifferentMTs value="1521.6364876523"/>
+               <MadelungTerm value="-9.4372985058"/>
             </atomTypeDependentContributions>
-            <tkbTimesEntropy value="0.0006546516"/>
-            <freeEnergy value="-2545.5964648408"/>
-            <extrapolationTo0K value="-2545.5961375150"/>
+            <tkbTimesEntropy value="0.0006546378"/>
+            <freeEnergy value="-2545.5964685082"/>
+            <extrapolationTo0K value="-2545.5961411893"/>
          </totalEnergy>
          <densityConvergence units="me/bohr^3">
-            <chargeDensity distance="5.4204494456"/>
-            <Magnetization direction="mz" distance="5.2135874055"/>
+            <chargeDensity distance="5.4209903112"/>
+            <overallChargeDensity distance="5.4209903112"/>
+            <Magnetization direction="mz" distance="5.2137942426"/>
             <Magnetization direction="mx,my" distance="0.0000000010"/>
          </densityConvergence>
       </iteration>
       <iteration numberForCurrentRun="    3" overallNumber="    3">
          <energyParameters units="Htr">
-            <atomicEP atomType="1" spin="1" branch="4s" branchLowest="-2.89" branchHighest="1.74" value="0.1967623178"/>
-            <atomicEP atomType="1" spin="1" branch="4p" branchLowest="-1.63" branchHighest="2.29" value="0.3292517461"/>
-            <atomicEP atomType="1" spin="1" branch="3d" branchLowest="-9.99" branchHighest="0.38" value="0.2611455108"/>
-            <atomicEP atomType="1" spin="1" branch="4f" branchLowest="-9.99" branchHighest="3.38" value="0.6423665929"/>
-            <loAtomicEP atomType="1" spin="1" branch="3p" branchLowest="-25.09" branchHighest="-1.63" value="-1.6491928598"/>
-            <atomicEP atomType="2" spin="1" branch="4s" branchLowest="-2.89" branchHighest="1.74" value="0.1967629510"/>
-            <atomicEP atomType="2" spin="1" branch="4p" branchLowest="-1.63" branchHighest="2.29" value="0.3292523161"/>
-            <atomicEP atomType="2" spin="1" branch="3d" branchLowest="-9.99" branchHighest="0.38" value="0.2611475582"/>
-            <atomicEP atomType="2" spin="1" branch="4f" branchLowest="-9.99" branchHighest="3.38" value="0.6423671056"/>
-            <loAtomicEP atomType="2" spin="1" branch="3p" branchLowest="-25.09" branchHighest="-1.63" value="-1.6491902300"/>
-            <atomicEP atomType="1" spin="2" branch="4s" branchLowest="-2.81" branchHighest="1.80" value="0.2118985361"/>
-            <atomicEP atomType="1" spin="2" branch="4p" branchLowest="-1.55" branchHighest="2.35" value="0.3405179698"/>
-            <atomicEP atomType="1" spin="2" branch="3d" branchLowest="-9.99" branchHighest="0.46" value="0.3250091959"/>
-            <atomicEP atomType="1" spin="2" branch="4f" branchLowest="-9.99" branchHighest="3.44" value="0.6506432578"/>
-            <loAtomicEP atomType="1" spin="2" branch="3p" branchLowest="-25.06" branchHighest="-1.55" value="-1.5673817023"/>
-            <atomicEP atomType="2" spin="2" branch="4s" branchLowest="-2.81" branchHighest="1.80" value="0.2118988235"/>
-            <atomicEP atomType="2" spin="2" branch="4p" branchLowest="-1.55" branchHighest="2.35" value="0.3405181875"/>
-            <atomicEP atomType="2" spin="2" branch="3d" branchLowest="-9.99" branchHighest="0.46" value="0.3250107930"/>
-            <atomicEP atomType="2" spin="2" branch="4f" branchLowest="-9.99" branchHighest="3.44" value="0.6506434127"/>
-            <loAtomicEP atomType="2" spin="2" branch="3p" branchLowest="-25.06" branchHighest="-1.55" value="-1.5673793623"/>
+            <atomicEP atomType="1" spin="1" branch="4s" branchLowest="-2.89" branchHighest="1.74" value="0.1967620695"/>
+            <atomicEP atomType="1" spin="1" branch="4p" branchLowest="-1.63" branchHighest="2.29" value="0.3292515812"/>
+            <atomicEP atomType="1" spin="1" branch="3d" branchLowest="-9.99" branchHighest="0.38" value="0.2611426585"/>
+            <atomicEP atomType="1" spin="1" branch="4f" branchLowest="-9.99" branchHighest="3.38" value="0.6423665195"/>
+            <loAtomicEP atomType="1" spin="1" branch="3p" branchLowest="-25.09" branchHighest="-1.63" value="-1.6491968781"/>
+            <atomicEP atomType="2" spin="1" branch="4s" branchLowest="-2.89" branchHighest="1.74" value="0.1967627034"/>
+            <atomicEP atomType="2" spin="1" branch="4p" branchLowest="-1.63" branchHighest="2.29" value="0.3292521520"/>
+            <atomicEP atomType="2" spin="1" branch="3d" branchLowest="-9.99" branchHighest="0.38" value="0.2611447078"/>
+            <atomicEP atomType="2" spin="1" branch="4f" branchLowest="-9.99" branchHighest="3.38" value="0.6423670329"/>
+            <loAtomicEP atomType="2" spin="1" branch="3p" branchLowest="-25.09" branchHighest="-1.63" value="-1.6491942460"/>
+            <atomicEP atomType="1" spin="2" branch="4s" branchLowest="-2.81" branchHighest="1.80" value="0.2118983535"/>
+            <atomicEP atomType="1" spin="2" branch="4p" branchLowest="-1.55" branchHighest="2.35" value="0.3405178688"/>
+            <atomicEP atomType="1" spin="2" branch="3d" branchLowest="-9.99" branchHighest="0.46" value="0.3250065946"/>
+            <atomicEP atomType="1" spin="2" branch="4f" branchLowest="-9.99" branchHighest="3.44" value="0.6506432500"/>
+            <loAtomicEP atomType="1" spin="2" branch="3p" branchLowest="-25.06" branchHighest="-1.55" value="-1.5673858024"/>
+            <atomicEP atomType="2" spin="2" branch="4s" branchLowest="-2.81" branchHighest="1.80" value="0.2118986408"/>
+            <atomicEP atomType="2" spin="2" branch="4p" branchLowest="-1.55" branchHighest="2.35" value="0.3405180863"/>
+            <atomicEP atomType="2" spin="2" branch="3d" branchLowest="-9.99" branchHighest="0.46" value="0.3250081931"/>
+            <atomicEP atomType="2" spin="2" branch="4f" branchLowest="-9.99" branchHighest="3.44" value="0.6506434047"/>
+            <loAtomicEP atomType="2" spin="2" branch="3p" branchLowest="-25.06" branchHighest="-1.55" value="-1.5673834603"/>
          </energyParameters>
          <eigenvalues>
             <eigenvaluesAt spin="1" ikpt="1" k_x="0.37500000" k_y="0.37500000" k_z="0.25000000">
-                      -1.6506719089       -1.6506693226       -1.6504739560       -1.6504713696       -1.6483747407
-                      -1.6483717782       -1.5689737331       -1.5689715538       -1.5688082365       -1.5688060558
-                      -1.5661930144       -1.5661906525        0.1936873196        0.1936915643        0.2204714161
-                       0.2204770185        0.2217583710        0.2217620062        0.2234730440        0.2234789678
-                       0.2920753876        0.2920790839        0.3012438479        0.3012483152        0.3273677180
-                       0.3273693243        0.3531444371        0.3531460122        0.3759114859        0.3759127666
-                       0.3904684812        0.3904697617        0.4415670278        0.4415696988        0.5821707549
-                       0.5821767846        0.6378898307        0.6378945728        0.7474578567        0.7474638038
-                       0.8361355771        0.8361384977        0.8535304670        0.8535374481
+                      -1.6506760798       -1.6506734912       -1.6504781266       -1.6504755379       -1.6483788185
+                      -1.6483758535       -1.5689778593       -1.5689756784       -1.5688123653       -1.5688101828
+                      -1.5661970440       -1.5661946796        0.1936810531        0.1936853063        0.2204665523
+                       0.2204721845        0.2217539411        0.2217575887        0.2234683055        0.2234742617
+                       0.2920702871        0.2920740169        0.3012384690        0.3012429767        0.3273636581
+                       0.3273652656        0.3531405913        0.3531421767        0.3759081939        0.3759094747
+                       0.3904649106        0.3904661872        0.4415619415        0.4415646455        0.5821638043
+                       0.5821699135        0.6378836669        0.6378884422        0.7474522648        0.7474582197
+                       0.8361283902        0.8361313758        0.8535246975        0.8535316915
             </eigenvaluesAt>
             <eigenvaluesAt spin="1" ikpt="2" k_x="0.37500000" k_y="0.12500000" k_z="0.25000000">
-                      -1.6512134460       -1.6512108607       -1.6489666773       -1.6489637137       -1.6457576927
-                      -1.6457551070       -1.5694692956       -1.5694671223       -1.5665925895       -1.5665902398
-                      -1.5638469579       -1.5638447484        0.1725567454        0.1725644061        0.2135131129
-                       0.2135186107        0.2411107971        0.2411134983        0.2507300939        0.2507345791
-                       0.2680001195        0.2680048676        0.2839392129        0.2839427755        0.3113868370
-                       0.3113886884        0.3254636328        0.3254636875        0.3630528624        0.3630535810
-                       0.3807128125        0.3807130854        0.3854301035        0.3854309632        0.5010545470
-                       0.5010589153        0.6118145244        0.6118197819        0.7761155565        0.7761206010
-                       0.9524218448        0.9524290542        0.9810513623        0.9810588341
+                      -1.6512176236       -1.6512150360       -1.6489707586       -1.6489677924       -1.6457618235
+                      -1.6457592357       -1.5694734185       -1.5694712436       -1.5665966179       -1.5665942658
+                      -1.5638511167       -1.5638489053        0.1725503881        0.1725581064        0.2135076011
+                       0.2135131423        0.2411056638        0.2411083680        0.2507244851        0.2507289902
+                       0.2679955317        0.2680002978        0.2839341004        0.2839376854        0.3113829164
+                       0.3113847758        0.3254600775        0.3254601373        0.3630492998        0.3630500217
+                       0.3807089381        0.3807092162        0.3854265805        0.3854274386        0.5010486981
+                       0.5010531002        0.6118085189        0.6118138157        0.7761094860        0.7761145814
+                       0.9524159039        0.9524231788        0.9810446630        0.9810521671
             </eigenvaluesAt>
             <eigenvaluesAt spin="1" ikpt="3" k_x="0.12500000" k_y="0.12500000" k_z="0.25000000">
-                      -1.6496191148       -1.6496161453       -1.6462845697       -1.6462819856       -1.6461381296
-                      -1.6461355446       -1.5671757495       -1.5671734122       -1.5643377524       -1.5643355462
-                      -1.5642156210       -1.5642134137        0.0953159191        0.0953243992        0.2004463072
-                       0.2004484806        0.2189514939        0.2189543481        0.2665189674        0.2665230677
-                       0.2719820002        0.2719873666        0.2962730554        0.2962763288        0.3095810317
-                       0.3095811702        0.3141027179        0.3141059283        0.3523685674        0.3523694372
-                       0.3759992111        0.3759993166        0.3836920658        0.3836930099        0.4437731788
-                       0.4437772272        0.8353184324        0.8353281321        0.8528733293        0.8528809022
-                       0.8949473628        0.8949532977        1.0632727921        1.0632811944
+                      -1.6496232003       -1.6496202282       -1.6462887063       -1.6462861200       -1.6461422642
+                      -1.6461396772       -1.5671797747       -1.5671774352       -1.5643419086       -1.5643397005
+                      -1.5642197794       -1.5642175703        0.0953087948        0.0953173426        0.2004407373
+                       0.2004429249        0.2189461365        0.2189490222        0.2665147031        0.2665188157
+                       0.2719772856        0.2719826675        0.2962684863        0.2962717636        0.3095777126
+                       0.3095778441        0.3140983387        0.3141015645        0.3523649544        0.3523658309
+                       0.3759955091        0.3759956158        0.3836883811        0.3836893271        0.4437680812
+                       0.4437721609        0.8353106621        0.8353204270        0.8528670673        0.8528746536
+                       0.8949414860        0.8949474560        1.0632650995        1.0632736983
             </eigenvaluesAt>
          </eigenvalues>
-         <bandgap value="0.0210888196" units="eV"/>
-         <sumValenceSingleParticleEnergies value="-15.1717688632" units="Htr"/>
-         <FermiEnergy value="0.3527571135" units="Htr"/>
+         <bandgap value="0.0210823058" units="eV"/>
+         <sumValenceSingleParticleEnergies value="-15.1718967799" units="Htr"/>
+         <FermiEnergy value="0.3527533883" units="Htr"/>
          <valenceDensity>
             <mtCharges spin="1">
-               <mtCharge atomType="1" total="7.5127221" s="0.2283332" p="3.2323745" d="4.0335008" f="0.0140080"/>
-               <mtCharge atomType="2" total="7.5126580" s="0.2283296" p="3.2323617" d="4.0334543" f="0.0140071"/>
+               <mtCharge atomType="1" total="7.5127305" s="0.2283368" p="3.2323814" d="4.0334985" f="0.0140082"/>
+               <mtCharge atomType="2" total="7.5126661" s="0.2283331" p="3.2323685" d="4.0334519" f="0.0140073"/>
             </mtCharges>
             <mtCharges spin="2">
-               <mtCharge atomType="1" total="5.5422454" s="0.2041359" p="3.1901253" d="2.1273117" f="0.0156210"/>
-               <mtCharge atomType="2" total="5.5423038" s="0.2041392" p="3.1901347" d="2.1273564" f="0.0156217"/>
+               <mtCharge atomType="1" total="5.5422286" s="0.2041343" p="3.1901256" d="2.1272960" f="0.0156212"/>
+               <mtCharge atomType="2" total="5.5422874" s="0.2041376" p="3.1901351" d="2.1273411" f="0.0156219"/>
             </mtCharges>
-            <spinDependentCharge spin="1" total="14.0000736" interstitial="0.9450477" mtSpheres="13.0550259"/>
-            <spinDependentCharge spin="2" total="13.9999264" interstitial="0.9450230" mtSpheres="13.0549034"/>
+            <spinDependentCharge spin="1" total="14.0000741" interstitial="0.9450562" mtSpheres="13.0550179"/>
+            <spinDependentCharge spin="2" total="13.9999259" interstitial="0.9450312" mtSpheres="13.0548947"/>
             <totalCharge value="28.0000000000"/>
          </valenceDensity>
-         <coreStates atomType="     1" atomicNumber=" 26" spin="1" kinEnergy="    588.0289407714" eigValSum="   -364.2770554683" lostElectrons=" 0.000509">
-            <state n="1" l="0" j="0.5" energy="-256.5656850208" weight="1.0000000000"/>
-            <state n="2" l="0" j="0.5" energy="-29.5478249260" weight="1.0000000000"/>
-            <state n="2" l="1" j="0.5" energy="-25.3943773141" weight="1.0000000000"/>
-            <state n="2" l="1" j="1.5" energy="-24.9360603678" weight="2.0000000000"/>
-            <state n="3" l="0" j="0.5" energy="-2.8970474716" weight="1.0000000000"/>
+         <coreStates atomType="     1" atomicNumber=" 26" spin="1" kinEnergy="    588.0289510424" eigValSum="   -364.2770938358" lostElectrons=" 0.000509">
+            <state n="1" l="0" j="0.5" energy="-256.5656919406" weight="1.0000000000"/>
+            <state n="2" l="0" j="0.5" energy="-29.5478316868" weight="1.0000000000"/>
+            <state n="2" l="1" j="0.5" energy="-25.3943841381" weight="1.0000000000"/>
+            <state n="2" l="1" j="1.5" energy="-24.9360671826" weight="2.0000000000"/>
+            <state n="3" l="0" j="0.5" energy="-2.8970517051" weight="1.0000000000"/>
          </coreStates>
-         <coreStates atomType="     2" atomicNumber=" 26" spin="1" kinEnergy="    588.0289368027" eigValSum="   -364.2770341030" lostElectrons=" 0.000509">
-            <state n="1" l="0" j="0.5" energy="-256.5656812507" weight="1.0000000000"/>
-            <state n="2" l="0" j="0.5" energy="-29.5478212211" weight="1.0000000000"/>
-            <state n="2" l="1" j="0.5" energy="-25.3943735909" weight="1.0000000000"/>
-            <state n="2" l="1" j="1.5" energy="-24.9360566466" weight="2.0000000000"/>
-            <state n="3" l="0" j="0.5" energy="-2.8970447471" weight="1.0000000000"/>
+         <coreStates atomType="     1" atomicNumber=" 26" spin="2" kinEnergy="    588.3307200202" eigValSum="   -364.0730663760" lostElectrons=" 0.000548">
+            <state n="1" l="0" j="0.5" energy="-256.5658633256" weight="1.0000000000"/>
+            <state n="2" l="0" j="0.5" energy="-29.5109803078" weight="1.0000000000"/>
+            <state n="2" l="1" j="0.5" energy="-25.3670229751" weight="1.0000000000"/>
+            <state n="2" l="1" j="1.5" energy="-24.9078993908" weight="2.0000000000"/>
+            <state n="3" l="0" j="0.5" energy="-2.8134009859" weight="1.0000000000"/>
          </coreStates>
-         <coreStates atomType="     1" atomicNumber=" 26" spin="2" kinEnergy="    588.3307100936" eigValSum="   -364.0730277436" lostElectrons=" 0.000548">
-            <state n="1" l="0" j="0.5" energy="-256.5658564072" weight="1.0000000000"/>
-            <state n="2" l="0" j="0.5" energy="-29.5109734937" weight="1.0000000000"/>
-            <state n="2" l="1" j="0.5" energy="-25.3670161118" weight="1.0000000000"/>
-            <state n="2" l="1" j="1.5" energy="-24.9078925355" weight="2.0000000000"/>
-            <state n="3" l="0" j="0.5" energy="-2.8133966599" weight="1.0000000000"/>
+         <coreStates atomType="     2" atomicNumber=" 26" spin="1" kinEnergy="    588.0289470704" eigValSum="   -364.2770724526" lostElectrons=" 0.000509">
+            <state n="1" l="0" j="0.5" energy="-256.5656881674" weight="1.0000000000"/>
+            <state n="2" l="0" j="0.5" energy="-29.5478279788" weight="1.0000000000"/>
+            <state n="2" l="1" j="0.5" energy="-25.3943804117" weight="1.0000000000"/>
+            <state n="2" l="1" j="1.5" energy="-24.9360634582" weight="2.0000000000"/>
+            <state n="3" l="0" j="0.5" energy="-2.8970489783" weight="1.0000000000"/>
          </coreStates>
-         <coreStates atomType="     2" atomicNumber=" 26" spin="2" kinEnergy="    588.3307051508" eigValSum="   -364.0730070650" lostElectrons=" 0.000548">
-            <state n="1" l="0" j="0.5" energy="-256.5658526431" weight="1.0000000000"/>
-            <state n="2" l="0" j="0.5" energy="-29.5109699053" weight="1.0000000000"/>
-            <state n="2" l="1" j="0.5" energy="-25.3670124784" weight="1.0000000000"/>
-            <state n="2" l="1" j="1.5" energy="-24.9078889064" weight="2.0000000000"/>
-            <state n="3" l="0" j="0.5" energy="-2.8133942254" weight="1.0000000000"/>
+         <coreStates atomType="     2" atomicNumber=" 26" spin="2" kinEnergy="    588.3307150737" eigValSum="   -364.0730456802" lostElectrons=" 0.000548">
+            <state n="1" l="0" j="0.5" energy="-256.5658595584" weight="1.0000000000"/>
+            <state n="2" l="0" j="0.5" energy="-29.5109767164" weight="1.0000000000"/>
+            <state n="2" l="1" j="0.5" energy="-25.3670193387" weight="1.0000000000"/>
+            <state n="2" l="1" j="1.5" energy="-24.9078957587" weight="2.0000000000"/>
+            <state n="3" l="0" j="0.5" energy="-2.8133985493" weight="1.0000000000"/>
          </coreStates>
          <allElectronCharges>
-            <spinDependentCharge spin="1" total="26.0000737" interstitial="0.9461045" mtSpheres="25.0539692"/>
-            <spinDependentCharge spin="2" total="25.9999265" interstitial="0.9460799" mtSpheres="25.0538466"/>
+            <spinDependentCharge spin="1" total="26.0000742" interstitial="0.9461130" mtSpheres="25.0539612"/>
+            <spinDependentCharge spin="2" total="25.9999260" interstitial="0.9460881" mtSpheres="25.0538380"/>
             <totalCharge value="52.0000002753"/>
          </allElectronCharges>
          <magneticMomentsInMTSpheres units="muBohr">
-            <globalMagMoment atomType="1" vec="0.00000   0.00000   1.97052"/>
-            <localMagMoment atomType="1" vec="0.00000   0.00000   1.97052"/>
-            <globalMagMoment atomType="2" vec="0.00000   0.00000  -1.97039"/>
-            <localMagMoment atomType="2" vec="0.00000   0.00000   1.97039"/>
+            <globalMagMoment atomType="1" vec="0.00000   0.00000   1.97054"/>
+            <localMagMoment atomType="1" vec="0.00000   0.00000   1.97054"/>
+            <globalMagMoment atomType="2" vec="0.00000   0.00000  -1.97042"/>
+            <localMagMoment atomType="2" vec="0.00000   0.00000   1.97042"/>
          </magneticMomentsInMTSpheres>
          <orbitalMomentsInMTSpheres units="muBohr">
             <globalMagMoment atomType="1" vec="0.00000   0.00000   0.00000"/>
@@ -594,146 +649,173 @@
             <globalMagMoment atomType="2" vec="0.00000   0.00000   0.00000"/>
             <localMagMoment atomType="2" vec="0.00000   0.00000   0.00000"/>
          </orbitalMomentsInMTSpheres>
-         <totalEnergy                                    value="    -2545.5946122530" units="Htr">
-            <sumOfEigenvalues                            value="    -1471.8718932431">
-               <coreElectrons value="-1456.7001243799"/>
-               <valenceElectrons value="-15.1717688632"/>
+         <moessbauerParams unitsHFF="kG" unitsIS="e/bohr^3" unitsEFG="Htr/bohr^2">
+            <coreIsomerShift atomType="1" isTotal="15147.69383">
+               <shell n="1" l="0" isomerShift="13672.06696"/>
+               <shell n="2" l="0" isomerShift="1283.03612"/>
+               <shell n="2" l="1" isomerShift="7.02085"/>
+               <shell n="3" l="0" isomerShift="185.56989"/>
+            </coreIsomerShift>
+            <coreIsomerShift atomType="2" isTotal="15147.69378">
+               <shell n="1" l="0" isomerShift="13672.06696"/>
+               <shell n="2" l="0" isomerShift="1283.03611"/>
+               <shell n="2" l="1" isomerShift="7.02085"/>
+               <shell n="3" l="0" isomerShift="185.56985"/>
+            </coreIsomerShift>
+            <isomerShift atomType="1" nucleusRadius="0.0000903" averageDensity="15154.69825"/>
+            <isomerShift atomType="2" nucleusRadius="0.0000903" averageDensity="15154.69819"/>
+            <electricFieldGradient atomType="1" VXX="0.01173" VYY="0.01173" VZZ="-0.02346" asymParam="0.00000">
+               0.01173 0.00000 0.00000
+               0.00000 0.01173 0.00000
+               0.00000 0.00000 -0.02346
+            </electricFieldGradient>
+            <electricFieldGradient atomType="2" VXX="0.01174" VYY="0.01174" VZZ="-0.02348" asymParam="0.00000">
+               0.01174 0.00000 0.00000
+               0.00000 0.01174 0.00000
+               0.00000 0.00000 -0.02348
+            </electricFieldGradient>
+         </moessbauerParams>
+         <totalEnergy                                    value="    -2545.5946153571" units="Htr">
+            <sumOfEigenvalues                            value="    -1471.8721751245">
+               <coreElectrons value="-1456.7002783446"/>
+               <valenceElectrons value="-15.1718967799"/>
             </sumOfEigenvalues>
-            <densityCoulombPotentialIntegral value="-3906.9749335809"/>
-            <densityEffectivePotentialIntegral value="-4052.0963803702"/>
-            <chargeDenXCDenIntegral value="-111.8017018114"/>
+            <densityCoulombPotentialIntegral value="-3906.9750730063"/>
+            <densityEffectivePotentialIntegral value="-4052.0965373078"/>
+            <chargeDenXCDenIntegral value="-111.8016878371"/>
             <FockExchangeEnergyValence value="0.0000000000"/>
             <FockExchangeEnergyCore value="0.0000000000"/>
             <atomTypeDependentContributions atomType="1">
-               <electronNucleiInteractionDifferentMTs value="1520.6877218741"/>
-               <MadelungTerm value="-9.5772190220"/>
+               <electronNucleiInteractionDifferentMTs value="1520.6876039683"/>
+               <MadelungTerm value="-9.5772481184"/>
             </atomTypeDependentContributions>
             <atomTypeDependentContributions atomType="2">
-               <electronNucleiInteractionDifferentMTs value="1520.6877905878"/>
-               <MadelungTerm value="-9.5771992943"/>
+               <electronNucleiInteractionDifferentMTs value="1520.6876727417"/>
+               <MadelungTerm value="-9.5772283718"/>
             </atomTypeDependentContributions>
-            <tkbTimesEntropy value="0.0006746670"/>
-            <freeEnergy value="-2545.5952869201"/>
-            <extrapolationTo0K value="-2545.5949495866"/>
+            <tkbTimesEntropy value="0.0006746778"/>
+            <freeEnergy value="-2545.5952900349"/>
+            <extrapolationTo0K value="-2545.5949526960"/>
          </totalEnergy>
          <densityConvergence units="me/bohr^3">
-            <chargeDensity distance="1.6569087750"/>
-            <Magnetization direction="mz" distance="3.1683133068"/>
+            <chargeDensity distance="1.6569778197"/>
+            <overallChargeDensity distance="1.6569778197"/>
+            <Magnetization direction="mz" distance="3.1682114642"/>
             <Magnetization direction="mx,my" distance="0.0000000006"/>
          </densityConvergence>
       </iteration>
       <iteration numberForCurrentRun="    4" overallNumber="    4">
          <energyParameters units="Htr">
-            <atomicEP atomType="1" spin="1" branch="4s" branchLowest="-2.90" branchHighest="1.73" value="0.1857574364"/>
-            <atomicEP atomType="1" spin="1" branch="4p" branchLowest="-1.64" branchHighest="2.29" value="0.3179057188"/>
-            <atomicEP atomType="1" spin="1" branch="3d" branchLowest="-9.99" branchHighest="0.37" value="0.2544469219"/>
-            <atomicEP atomType="1" spin="1" branch="4f" branchLowest="-9.99" branchHighest="3.38" value="0.6307799155"/>
-            <loAtomicEP atomType="1" spin="1" branch="3p" branchLowest="-25.09" branchHighest="-1.64" value="-1.6543897329"/>
-            <atomicEP atomType="2" spin="1" branch="4s" branchLowest="-2.90" branchHighest="1.73" value="0.1857583110"/>
-            <atomicEP atomType="2" spin="1" branch="4p" branchLowest="-1.64" branchHighest="2.29" value="0.3179067797"/>
-            <atomicEP atomType="2" spin="1" branch="3d" branchLowest="-9.99" branchHighest="0.37" value="0.2544451463"/>
-            <atomicEP atomType="2" spin="1" branch="4f" branchLowest="-9.99" branchHighest="3.38" value="0.6307811357"/>
-            <loAtomicEP atomType="2" spin="1" branch="3p" branchLowest="-25.09" branchHighest="-1.64" value="-1.6543925807"/>
-            <atomicEP atomType="1" spin="2" branch="4s" branchLowest="-2.82" branchHighest="1.79" value="0.2008283173"/>
-            <atomicEP atomType="1" spin="2" branch="4p" branchLowest="-1.56" branchHighest="2.34" value="0.3292617479"/>
-            <atomicEP atomType="1" spin="2" branch="3d" branchLowest="-9.99" branchHighest="0.45" value="0.3155111711"/>
-            <atomicEP atomType="1" spin="2" branch="4f" branchLowest="-9.99" branchHighest="3.43" value="0.6392405703"/>
-            <loAtomicEP atomType="1" spin="2" branch="3p" branchLowest="-25.06" branchHighest="-1.56" value="-1.5758794325"/>
-            <atomicEP atomType="2" spin="2" branch="4s" branchLowest="-2.82" branchHighest="1.79" value="0.2008253448"/>
-            <atomicEP atomType="2" spin="2" branch="4p" branchLowest="-1.56" branchHighest="2.34" value="0.3292587485"/>
-            <atomicEP atomType="2" spin="2" branch="3d" branchLowest="-9.99" branchHighest="0.45" value="0.3155068007"/>
-            <atomicEP atomType="2" spin="2" branch="4f" branchLowest="-9.99" branchHighest="3.43" value="0.6392375884"/>
-            <loAtomicEP atomType="2" spin="2" branch="3p" branchLowest="-25.06" branchHighest="-1.56" value="-1.5758848699"/>
+            <atomicEP atomType="1" spin="1" branch="4s" branchLowest="-2.90" branchHighest="1.73" value="0.1857557764"/>
+            <atomicEP atomType="1" spin="1" branch="4p" branchLowest="-1.64" branchHighest="2.29" value="0.3179040606"/>
+            <atomicEP atomType="1" spin="1" branch="3d" branchLowest="-9.99" branchHighest="0.37" value="0.2544438022"/>
+            <atomicEP atomType="1" spin="1" branch="4f" branchLowest="-9.99" branchHighest="3.38" value="0.6307782784"/>
+            <loAtomicEP atomType="1" spin="1" branch="3p" branchLowest="-25.09" branchHighest="-1.64" value="-1.6543935785"/>
+            <atomicEP atomType="2" spin="1" branch="4s" branchLowest="-2.90" branchHighest="1.73" value="0.1857566822"/>
+            <atomicEP atomType="2" spin="1" branch="4p" branchLowest="-1.64" branchHighest="2.29" value="0.3179051503"/>
+            <atomicEP atomType="2" spin="1" branch="3d" branchLowest="-9.99" branchHighest="0.37" value="0.2544421163"/>
+            <atomicEP atomType="2" spin="1" branch="4f" branchLowest="-9.99" branchHighest="3.38" value="0.6307795253"/>
+            <loAtomicEP atomType="2" spin="1" branch="3p" branchLowest="-25.09" branchHighest="-1.64" value="-1.6543963115"/>
+            <atomicEP atomType="1" spin="2" branch="4s" branchLowest="-2.82" branchHighest="1.79" value="0.2008283044"/>
+            <atomicEP atomType="1" spin="2" branch="4p" branchLowest="-1.56" branchHighest="2.34" value="0.3292618320"/>
+            <atomicEP atomType="1" spin="2" branch="3d" branchLowest="-9.99" branchHighest="0.45" value="0.3155090230"/>
+            <atomicEP atomType="1" spin="2" branch="4f" branchLowest="-9.99" branchHighest="3.43" value="0.6392407432"/>
+            <loAtomicEP atomType="1" spin="2" branch="3p" branchLowest="-25.06" branchHighest="-1.56" value="-1.5758828133"/>
+            <atomicEP atomType="2" spin="2" branch="4s" branchLowest="-2.82" branchHighest="1.79" value="0.2008253395"/>
+            <atomicEP atomType="2" spin="2" branch="4p" branchLowest="-1.56" branchHighest="2.34" value="0.3292588364"/>
+            <atomicEP atomType="2" spin="2" branch="3d" branchLowest="-9.99" branchHighest="0.45" value="0.3155047205"/>
+            <atomicEP atomType="2" spin="2" branch="4f" branchLowest="-9.99" branchHighest="3.43" value="0.6392377620"/>
+            <loAtomicEP atomType="2" spin="2" branch="3p" branchLowest="-25.06" branchHighest="-1.56" value="-1.5758881493"/>
          </energyParameters>
          <eigenvalues>
             <eigenvaluesAt spin="1" ikpt="1" k_x="0.37500000" k_y="0.37500000" k_z="0.25000000">
-                      -1.6555730206       -1.6555692783       -1.6553687743       -1.6553650006       -1.6542071535
-                      -1.6542067437       -1.5773338605       -1.5773273211       -1.5771675143       -1.5771609711
-                      -1.5749943197       -1.5749905736        0.1847425669        0.1847469097        0.2127115960
-                       0.2127217984        0.2135455400        0.2135542559        0.2160419964        0.2160525553
-                       0.2866503072        0.2866555538        0.2924886127        0.2925001701        0.3207710841
-                       0.3207736663        0.3468004898        0.3468039559        0.3674410093        0.3674443448
-                       0.3792007367        0.3792069351        0.4332399311        0.4332479396        0.5729616245
-                       0.5729761812        0.6286236850        0.6286350552        0.7384489770        0.7384622944
-                       0.8267015593        0.8267088178        0.8437750992        0.8437913327
+                      -1.6555768507       -1.6555732168       -1.6553725970       -1.6553689316       -1.6542114105
+                      -1.6542111261       -1.5773369782       -1.5773305348       -1.5771706360       -1.5771641890
+                      -1.5749977014       -1.5749940671        0.1847331342        0.1847375267        0.2127067481
+                       0.2127169913        0.2135406816        0.2135494679        0.2160365180        0.2160471721
+                       0.2866438468        0.2866492086        0.2924820629        0.2924936833        0.3207669940
+                       0.3207696143        0.3467971293        0.3468006168        0.3674390787        0.3674423460
+                       0.3791982492        0.3792043951        0.4332341091        0.4332421740        0.5729523237
+                       0.5729670525        0.6286154950        0.6286269234        0.7384415494        0.7384548450
+                       0.8266911140        0.8266985421        0.8437677921        0.8437840105
             </eigenvaluesAt>
             <eigenvaluesAt spin="1" ikpt="2" k_x="0.37500000" k_y="0.12500000" k_z="0.25000000">
-                      -1.6561205971       -1.6561168604       -1.6548083486       -1.6548079805       -1.6506284679
-                      -1.6506246327       -1.5778294930       -1.5778229601       -1.5753888308       -1.5753850899
-                      -1.5721820871       -1.5721755322        0.1633047108        0.1633212233        0.2063590567
-                       0.2063688753        0.2329579825        0.2329603608        0.2436189733        0.2436236852
-                       0.2610091618        0.2610159614        0.2755749660        0.2755799035        0.3032775576
-                       0.3032845618        0.3160684092        0.3160745042        0.3561824340        0.3561855598
-                       0.3730786816        0.3730853851        0.3768746458        0.3768793170        0.4920483917
-                       0.4920599080        0.6028995270        0.6029125213        0.7668235647        0.7668356138
-                       0.9427226152        0.9427388451        0.9715266846        0.9715435141
+                      -1.6561244429       -1.6561208143       -1.6548126142       -1.6548123712       -1.6506321734
+                      -1.6506284468       -1.5778326039       -1.5778261667       -1.5753922110       -1.5753885813
+                      -1.5721852615       -1.5721788039        0.1632961480        0.1633127774        0.2063517140
+                       0.2063616568        0.2329510435        0.2329534782        0.2436114276        0.2436162313
+                       0.2610038922        0.2610107722        0.2755686451        0.2755736638        0.3032742433
+                       0.3032812312        0.3160657415        0.3160718009        0.3561797134        0.3561828411
+                       0.3730756035        0.3730822525        0.3768721836        0.3768768026        0.4920411316
+                       0.4920526951        0.6028921095        0.6029051691        0.7668158834        0.7668280391
+                       0.9427149062        0.9427312652        0.9715175010        0.9715343668
             </eigenvaluesAt>
             <eigenvaluesAt spin="1" ikpt="3" k_x="0.12500000" k_y="0.12500000" k_z="0.25000000">
-                      -1.6554699310       -1.6554696072       -1.6511618800       -1.6511580572       -1.6510120657
-                      -1.6510082380       -1.5759722001       -1.5759684454       -1.5726736862       -1.5726671447
-                      -1.5725510514       -1.5725445035        0.0852534009        0.0852722045        0.1917977512
-                       0.1918007845        0.2142651775        0.2142668026        0.2591224542        0.2591289264
-                       0.2653723869        0.2653792002        0.2876086008        0.2876092737        0.2994639609
-                       0.2994689834        0.3055282285        0.3055353644        0.3437502773        0.3437570097
-                       0.3674001480        0.3674063958        0.3781563163        0.3781634333        0.4351563872
-                       0.4351682707        0.8259104982        0.8259322626        0.8431607002        0.8431775820
-                       0.8855182125        0.8855318358        1.0537585179        1.0537781218
+                      -1.6554742101       -1.6554740116       -1.6511656008       -1.6511618865       -1.6510157799
+                      -1.6510120607       -1.5759755757       -1.5759719317       -1.5726768559       -1.5726704115
+                      -1.5725542249       -1.5725477742        0.0852433055        0.0852622361        0.1917896989
+                       0.1917928007        0.2142575929        0.2142593522        0.2591179086        0.2591244403
+                       0.2653667860        0.2653736941        0.2876035605        0.2876042944        0.2994614691
+                       0.2994664818        0.3055236791        0.3055308479        0.3437476647        0.3437543512
+                       0.3673971692        0.3674033556        0.3781539362        0.3781609658        0.4351508463
+                       0.4351627554        0.8259005162        0.8259223933        0.8431527171        0.8431695792
+                       0.8855103854        0.8855240650        1.0537480256        1.0537681111
             </eigenvaluesAt>
          </eigenvalues>
-         <bandgap value="0.0828173123" units="eV"/>
-         <sumValenceSingleParticleEnergies value="-15.3816188895" units="Htr"/>
-         <FermiEnergy value="0.3452779345" units="Htr"/>
+         <bandgap value="0.0827982092" units="eV"/>
+         <sumValenceSingleParticleEnergies value="-15.3817560939" units="Htr"/>
+         <FermiEnergy value="0.3452749418" units="Htr"/>
          <valenceDensity>
             <mtCharges spin="1">
-               <mtCharge atomType="1" total="7.4685218" s="0.2289436" p="3.2364550" d="3.9844432" f="0.0141226"/>
-               <mtCharge atomType="2" total="7.4685099" s="0.2289392" p="3.2364298" d="3.9844639" f="0.0141203"/>
+               <mtCharge atomType="1" total="7.4685500" s="0.2289519" p="3.2364700" d="3.9844474" f="0.0141232"/>
+               <mtCharge atomType="2" total="7.4685368" s="0.2289475" p="3.2364447" d="3.9844670" f="0.0141209"/>
             </mtCharges>
             <mtCharges spin="2">
-               <mtCharge atomType="1" total="5.5752071" s="0.2051380" p="3.1937713" d="2.1552493" f="0.0159236"/>
-               <mtCharge atomType="2" total="5.5755107" s="0.2051463" p="3.1937936" d="2.1555198" f="0.0159255"/>
+               <mtCharge atomType="1" total="5.5751645" s="0.2051335" p="3.1937699" d="2.1552122" f="0.0159238"/>
+               <mtCharge atomType="2" total="5.5754655" s="0.2051418" p="3.1937923" d="2.1554800" f="0.0159258"/>
             </mtCharges>
-            <spinDependentCharge spin="1" total="14.0001872" interstitial="0.9561548" mtSpheres="13.0440325"/>
-            <spinDependentCharge spin="2" total="13.9998128" interstitial="0.9560957" mtSpheres="13.0437171"/>
+            <spinDependentCharge spin="1" total="14.0001868" interstitial="0.9561713" mtSpheres="13.0440155"/>
+            <spinDependentCharge spin="2" total="13.9998132" interstitial="0.9561118" mtSpheres="13.0437014"/>
             <totalCharge value="28.0000000000"/>
          </valenceDensity>
-         <coreStates atomType="     1" atomicNumber=" 26" spin="1" kinEnergy="    588.0134408923" eigValSum="   -364.2899528904" lostElectrons=" 0.000512">
-            <state n="1" l="0" j="0.5" energy="-256.5656025959" weight="1.0000000000"/>
-            <state n="2" l="0" j="0.5" energy="-29.5500456969" weight="1.0000000000"/>
-            <state n="2" l="1" j="0.5" energy="-25.3962699112" weight="1.0000000000"/>
-            <state n="2" l="1" j="1.5" energy="-24.9379776480" weight="2.0000000000"/>
-            <state n="3" l="0" j="0.5" energy="-2.9020793905" weight="1.0000000000"/>
+         <coreStates atomType="     1" atomicNumber=" 26" spin="1" kinEnergy="    588.0134388636" eigValSum="   -364.2899746628" lostElectrons=" 0.000512">
+            <state n="1" l="0" j="0.5" energy="-256.5656052771" weight="1.0000000000"/>
+            <state n="2" l="0" j="0.5" energy="-29.5500495834" weight="1.0000000000"/>
+            <state n="2" l="1" j="0.5" energy="-25.3962736430" weight="1.0000000000"/>
+            <state n="2" l="1" j="1.5" energy="-24.9379813907" weight="2.0000000000"/>
+            <state n="3" l="0" j="0.5" energy="-2.9020833780" weight="1.0000000000"/>
          </coreStates>
-         <coreStates atomType="     2" atomicNumber=" 26" spin="1" kinEnergy="    588.0134580223" eigValSum="   -364.2899916595" lostElectrons=" 0.000512">
-            <state n="1" l="0" j="0.5" energy="-256.5656106390" weight="1.0000000000"/>
-            <state n="2" l="0" j="0.5" energy="-29.5500524369" weight="1.0000000000"/>
-            <state n="2" l="1" j="0.5" energy="-25.3962769179" weight="1.0000000000"/>
-            <state n="2" l="1" j="1.5" energy="-24.9379846301" weight="2.0000000000"/>
-            <state n="3" l="0" j="0.5" energy="-2.9020824054" weight="1.0000000000"/>
+         <coreStates atomType="     1" atomicNumber=" 26" spin="2" kinEnergy="    588.3003633355" eigValSum="   -364.0934015785" lostElectrons=" 0.000549">
+            <state n="1" l="0" j="0.5" energy="-256.5656046588" weight="1.0000000000"/>
+            <state n="2" l="0" j="0.5" energy="-29.5145953079" weight="1.0000000000"/>
+            <state n="2" l="1" j="0.5" energy="-25.3698611313" weight="1.0000000000"/>
+            <state n="2" l="1" j="1.5" energy="-24.9107964138" weight="2.0000000000"/>
+            <state n="3" l="0" j="0.5" energy="-2.8217476529" weight="1.0000000000"/>
          </coreStates>
-         <coreStates atomType="     1" atomicNumber=" 26" spin="2" kinEnergy="    588.3003637268" eigValSum="   -364.0933809624" lostElectrons=" 0.000549">
-            <state n="1" l="0" j="0.5" energy="-256.5656020021" weight="1.0000000000"/>
-            <state n="2" l="0" j="0.5" energy="-29.5145916204" weight="1.0000000000"/>
-            <state n="2" l="1" j="0.5" energy="-25.3698575576" weight="1.0000000000"/>
-            <state n="2" l="1" j="1.5" energy="-24.9107928330" weight="2.0000000000"/>
-            <state n="3" l="0" j="0.5" energy="-2.8217441164" weight="1.0000000000"/>
+         <coreStates atomType="     2" atomicNumber=" 26" spin="1" kinEnergy="    588.0134558271" eigValSum="   -364.2900125105" lostElectrons=" 0.000512">
+            <state n="1" l="0" j="0.5" energy="-256.5656131582" weight="1.0000000000"/>
+            <state n="2" l="0" j="0.5" energy="-29.5500561638" weight="1.0000000000"/>
+            <state n="2" l="1" j="0.5" energy="-25.3962804894" weight="1.0000000000"/>
+            <state n="2" l="1" j="1.5" energy="-24.9379882125" weight="2.0000000000"/>
+            <state n="3" l="0" j="0.5" energy="-2.9020862741" weight="1.0000000000"/>
          </coreStates>
-         <coreStates atomType="     2" atomicNumber=" 26" spin="2" kinEnergy="    588.3003721857" eigValSum="   -364.0934262702" lostElectrons=" 0.000549">
-            <state n="1" l="0" j="0.5" energy="-256.5656101256" weight="1.0000000000"/>
-            <state n="2" l="0" j="0.5" energy="-29.5145994929" weight="1.0000000000"/>
-            <state n="2" l="1" j="0.5" energy="-25.3698654494" weight="1.0000000000"/>
-            <state n="2" l="1" j="1.5" energy="-24.9108007226" weight="2.0000000000"/>
-            <state n="3" l="0" j="0.5" energy="-2.8217497571" weight="1.0000000000"/>
+         <coreStates atomType="     2" atomicNumber=" 26" spin="2" kinEnergy="    588.3003715868" eigValSum="   -364.0934459973" lostElectrons=" 0.000549">
+            <state n="1" l="0" j="0.5" energy="-256.5656126209" weight="1.0000000000"/>
+            <state n="2" l="0" j="0.5" energy="-29.5146030261" weight="1.0000000000"/>
+            <state n="2" l="1" j="0.5" energy="-25.3698688670" weight="1.0000000000"/>
+            <state n="2" l="1" j="1.5" energy="-24.9108041475" weight="2.0000000000"/>
+            <state n="3" l="0" j="0.5" energy="-2.8217531882" weight="1.0000000000"/>
          </coreStates>
          <allElectronCharges>
-            <spinDependentCharge spin="1" total="26.0001872" interstitial="0.9572157" mtSpheres="25.0429715"/>
-            <spinDependentCharge spin="2" total="25.9998128" interstitial="0.9571567" mtSpheres="25.0426561"/>
+            <spinDependentCharge spin="1" total="26.0001868" interstitial="0.9572322" mtSpheres="25.0429546"/>
+            <spinDependentCharge spin="2" total="25.9998132" interstitial="0.9571728" mtSpheres="25.0426404"/>
             <totalCharge value="52.0000000463"/>
          </allElectronCharges>
          <magneticMomentsInMTSpheres units="muBohr">
-            <globalMagMoment atomType="1" vec="0.00000   0.00000   1.89335"/>
-            <localMagMoment atomType="1" vec="0.00000   0.00000   1.89335"/>
-            <globalMagMoment atomType="2" vec="0.00000   0.00000  -1.89304"/>
-            <localMagMoment atomType="2" vec="0.00000   0.00000   1.89304"/>
+            <globalMagMoment atomType="1" vec="0.00000   0.00000   1.89342"/>
+            <localMagMoment atomType="1" vec="0.00000   0.00000   1.89342"/>
+            <globalMagMoment atomType="2" vec="0.00000   0.00000  -1.89311"/>
+            <localMagMoment atomType="2" vec="0.00000   0.00000   1.89311"/>
          </magneticMomentsInMTSpheres>
          <orbitalMomentsInMTSpheres units="muBohr">
             <globalMagMoment atomType="1" vec="0.00000   0.00000   0.00000"/>
@@ -741,34 +823,61 @@
             <globalMagMoment atomType="2" vec="0.00000   0.00000   0.00000"/>
             <localMagMoment atomType="2" vec="0.00000   0.00000   0.00000"/>
          </orbitalMomentsInMTSpheres>
-         <totalEnergy                                    value="    -2545.5970744678" units="Htr">
-            <sumOfEigenvalues                            value="    -1472.1483706720">
-               <coreElectrons value="-1456.7667517825"/>
-               <valenceElectrons value="-15.3816188895"/>
+         <moessbauerParams unitsHFF="kG" unitsIS="e/bohr^3" unitsEFG="Htr/bohr^2">
+            <coreIsomerShift atomType="1" isTotal="15147.53069">
+               <shell n="1" l="0" isomerShift="13672.08644"/>
+               <shell n="2" l="0" isomerShift="1282.96186"/>
+               <shell n="2" l="1" isomerShift="7.02016"/>
+               <shell n="3" l="0" isomerShift="185.46224"/>
+            </coreIsomerShift>
+            <coreIsomerShift atomType="2" isTotal="15147.53082">
+               <shell n="1" l="0" isomerShift="13672.08645"/>
+               <shell n="2" l="0" isomerShift="1282.96189"/>
+               <shell n="2" l="1" isomerShift="7.02016"/>
+               <shell n="3" l="0" isomerShift="185.46233"/>
+            </coreIsomerShift>
+            <isomerShift atomType="1" nucleusRadius="0.0000903" averageDensity="15154.56070"/>
+            <isomerShift atomType="2" nucleusRadius="0.0000903" averageDensity="15154.56090"/>
+            <electricFieldGradient atomType="1" VXX="0.01719" VYY="0.01719" VZZ="-0.03438" asymParam="0.00000">
+               0.01719 0.00000 0.00000
+               0.00000 0.01719 0.00000
+               0.00000 0.00000 -0.03438
+            </electricFieldGradient>
+            <electricFieldGradient atomType="2" VXX="0.01726" VYY="0.01726" VZZ="-0.03452" asymParam="0.00000">
+               0.01726 0.00000 0.00000
+               0.00000 0.01726 0.00000
+               0.00000 0.00000 -0.03452
+            </electricFieldGradient>
+         </moessbauerParams>
+         <totalEnergy                                    value="    -2545.5970766516" units="Htr">
+            <sumOfEigenvalues                            value="    -1472.1485908431">
+               <coreElectrons value="-1456.7668347492"/>
+               <valenceElectrons value="-15.3817560939"/>
             </sumOfEigenvalues>
-            <densityCoulombPotentialIntegral value="-3907.3385953998"/>
-            <densityEffectivePotentialIntegral value="-4052.4764118626"/>
-            <chargeDenXCDenIntegral value="-111.8149494158"/>
+            <densityCoulombPotentialIntegral value="-3907.3388207830"/>
+            <densityEffectivePotentialIntegral value="-4052.4766827430"/>
+            <chargeDenXCDenIntegral value="-111.8149449870"/>
             <FockExchangeEnergyValence value="0.0000000000"/>
             <FockExchangeEnergyCore value="0.0000000000"/>
             <atomTypeDependentContributions atomType="1">
-               <electronNucleiInteractionDifferentMTs value="1520.7402695949"/>
-               <MadelungTerm value="-9.4802179513"/>
+               <electronNucleiInteractionDifferentMTs value="1520.7402063634"/>
+               <MadelungTerm value="-9.4802524463"/>
             </atomTypeDependentContributions>
             <atomTypeDependentContributions atomType="2">
-               <electronNucleiInteractionDifferentMTs value="1520.7401603691"/>
-               <MadelungTerm value="-9.4802206275"/>
+               <electronNucleiInteractionDifferentMTs value="1520.7401001265"/>
+               <MadelungTerm value="-9.4802542367"/>
             </atomTypeDependentContributions>
-            <tkbTimesEntropy value="0.0004696158"/>
-            <freeEnergy value="-2545.5975440836"/>
-            <extrapolationTo0K value="-2545.5973092757"/>
+            <tkbTimesEntropy value="0.0004696957"/>
+            <freeEnergy value="-2545.5975463473"/>
+            <extrapolationTo0K value="-2545.5973114994"/>
          </totalEnergy>
          <densityConvergence units="me/bohr^3">
-            <chargeDensity distance="0.8095022642"/>
-            <Magnetization direction="mz" distance="2.1364115805"/>
+            <chargeDensity distance="0.8094265239"/>
+            <overallChargeDensity distance="0.8094265239"/>
+            <Magnetization direction="mz" distance="2.1361610219"/>
             <Magnetization direction="mx,my" distance="0.0000000001"/>
          </densityConvergence>
       </iteration>
    </scfLoop>
-   <endDateAndTime date="2025/03/05" time="14:44:31" zone="+0100"/>
+   <endDateAndTime date="2026/12/07" time="17:48:25" zone="+0100"/>
 </fleurOutput>

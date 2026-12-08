@@ -40,11 +40,11 @@ because that is where it landed.
 ## First: which of the three are you adding?
 
 - **A real operator** — a contraction over the states, `O_mn(k) = <psi_m|O|psi_n>`
-  (`spin`, `orbital`, `spin_orbit`). Route A, the seven touchpoints below.
-- **Only an exposure** — the coarse matrix already exists (`soc` reuses `spin_orbit`).
+  (`spin`, `orbital`, `spinOrbit`). Route A, the seven touchpoints below.
+- **Only an exposure** — the coarse matrix already exists (`soc` reuses `spinOrbit`).
   Route B: one table row and one branch.
 - **Not an operator at all** — built from the neighbour overlaps or the eigenvalues
-  (`hamiltonian`, `velocity`, `eigenstates`, `position`, `position_pw90`, `bmn`, `fmn`,
+  (`hamiltonian`, `velocity`, `eigenstates`, `position`, `positionPw90`, `bmn`, `fmn`,
   `cmn`). Route C: a row with `operator=''` and a driver of your own.
 
 **The rule:** if it is not a contraction over the states, it does not go in the
@@ -57,7 +57,7 @@ the one to read before writing a line of it.
 |---|---|---|
 | 1 | `types_matelements_<name>.F90` | the provider. **Start from `types_matelements_template.F90`** |
 | 2 | `matrixelements/CMakeLists.txt` | one line, **with** the path prefix |
-| 3 | `fleurinput/types_melem_optable.f90` | a row in `MELEM_OPERATORS` |
+| 3 | `src/libraries/fleurinput/types_melem_optable.f90` | a row in `MELEM_OPERATORS` |
 | 4 | `melem_coarse.F90` | three places: the slice, the `ALLOCATE` behind `request%needs_op`, the fill inside the k loop |
 | 5 | `../wannierlib/postproc/wgauge_run.F90` and/or `wgauge_operators_r.F90` | a `CASE` branch |
 | 6 | `types_melem_optable.f90` | a row in `WANNIERLIB_INTERP` and/or `WANNIERLIB_OPR` |

@@ -38,9 +38,18 @@ MODULE m_winpXML
    use m_juDFT
    use m_constants
    use m_xmlOutput
+   use m_types_wannierlib, ONLY: projection_m_count
    IMPLICIT NONE
    PRIVATE
    PUBLIC :: w_inpxml
+
+   !The channels -wann understands, longest first so the scan is greedy: the
+   !hybrids of Wannier90 open with the letters of the pure channels, so sp3 has
+   !to be tried before s, or Si:sp3 would read as s, p and a stray 3.
+   INTEGER, PARAMETER :: nWannChan = 9
+   CHARACTER(len=5), PARAMETER :: wannChanName(nWannChan) = [CHARACTER(len=5) :: &
+      'sp3d2', 'sp3d', 'sp3', 'sp2', 'sp1', 's', 'p', 'd', 'f']
+   INTEGER, PARAMETER :: wannChanL(nWannChan) = [-5, -4, -3, -2, -1, 0, 1, 2, 3]
 CONTAINS
    SUBROUTINE w_inpXML( &
       atoms, vacuum, input, stars, sliceplot, forcetheo, banddos, dfpt, &
@@ -75,6 +84,10 @@ CONTAINS
       CLASS(t_enparaxml), INTENT(IN)   :: enpara
       CLASS(t_forcetheo), INTENT(IN):: forcetheo !nothing is done here so far....
       CHARACTER(LEN=40)          :: kptsSelection(3) ! 1: default selection, 2: alternative for band structures, alternative for GW
+      !> The type="path" list this run wrote, empty when it wrote none. inpgen does not
+      !> write one for every lattice -- a monoclinic or triclinic cell gets a mesh only --
+      !> so the -wann template cannot name a path it has not made.
+      CHARACTER(LEN=40)          :: wannPathName
       LOGICAL, INTENT(IN)        :: l_explicitIn, l_includeIn(4)
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL :: filename
       CHARACTER(LEN=*), INTENT(IN), OPTIONAL :: add_filename
@@ -136,12 +149,232 @@ CONTAINS
       CHARACTER(len=7) :: str
       REAL :: tempTaual(3, atoms%nat), scpos(3)
       REAL :: amatTemp(3, 3), bmatTemp(3, 3)
+      LOGICAL :: l_wannOpt
+      INTEGER :: wannNumBands, wannMinBand, wannMaxBand, wannSemicore
+      INTEGER :: ityp_w, ilo_w, ios_w
+      CHARACTER(len=1000) :: wannArg
+      !Keyed by atom TYPE and not by atomic number, because a key may be the
+      !label of one atom, which names a single type out of several of the
+      !same element.
+      LOGICAL :: l_wannProj
+      LOGICAL :: wannSeen(atoms%ntype), wannChan(-5:3, atoms%ntype)
+      INTEGER :: wannNumWann, wannNbReq, wannSpinM, wannNat, wannSub
+      INTEGER :: iEl_w, iCh_w, iPos_w, iSep_w, iCut_w, l_w, nz_w
+      INTEGER :: iTok_w, lTok_w, iCand_w, na_w, ieq_w, jtyp_w, nSel_w, nSpill_w
+      INTEGER :: selT_w(atoms%ntype)
+      CHARACTER(len=1000) :: wannKey
+      CHARACTER(len=1000) :: wannSpec, wannItem, wannMod
+      CHARACTER(len=80) :: wannChStr
 
       l_include = l_includeIn .or. .not. present(filename)
       l_explicit = l_explicitIn .OR. .not. present(filename)
       l_nocoOpt = noco%l_noco .OR. juDFT_was_argument("-noco")
       l_gfOpt = gfinp%n>0 .OR. juDFT_was_argument("-greensf")
       l_dfptOpt = dfpt%l_dfpt .OR. juDFT_was_argument("-dfpt")
+
+      !-wann asks for a <wannierlib> band window around the bands to
+      !wannierize. The window opens above the semicore states, which are the
+      !local orbitals written as type SCLO further down: a positive qn_ello,
+      !and neither a relLO nor an APW LO. Each contributes 2l+1 states per
+      !equivalent atom, and twice that where the eigenvectors are spinors.
+      l_wannOpt = juDFT_was_argument("-wann")
+      wannNumBands = 0
+      wannMinBand = 0
+      wannMaxBand = 0
+      wannSemicore = 0
+      l_wannProj = .FALSE.
+      wannSpinM = 1
+      IF (l_wannOpt) THEN
+         wannArg = juDFT_string_for_argument("-wann")
+         l_wannProj = INDEX(wannArg, ':') > 0
+         wannChan = .FALSE.
+         wannSeen = .FALSE.
+         wannNumWann = 0
+         wannNbReq = 0
+         wannSpinM = MERGE(2, 1, noco%l_soc .OR. noco%l_noco)
+
+         IF (l_wannProj) THEN
+            !A value carrying a colon is a projection list, not a count:
+            !ELEMENT:channels items separated by commas, channels a subset of
+            !s, p, d and f, and an optional #nbands=N at the end. The key is the
+            !element symbol, so one item reaches every species of that element.
+            !The channels are therefore held per atomic number, which also lets
+            !num_wann be summed over atom types -- the species list does not
+            !exist yet here, and is built further down.
+            wannSpec = ADJUSTL(wannArg)
+            iCut_w = INDEX(wannSpec, '#')
+            IF (iCut_w > 0) THEN
+               wannMod = ADJUSTL(wannSpec(iCut_w + 1:))
+               wannSpec = wannSpec(:iCut_w - 1)
+               IF (wannMod(1:7) /= 'nbands=') CALL juDFT_error( &
+                    "-wann: the only modifier is #nbands=N", calledby="w_inpXML", &
+                    hint="Write it as -wann Fe:spd#nbands=48")
+               READ (wannMod(8:), *, iostat=ios_w) wannNbReq
+               IF (ios_w /= 0 .OR. wannNbReq < 1) CALL juDFT_error( &
+                    "-wann: #nbands needs a positive number", calledby="w_inpXML")
+            END IF
+
+            DO WHILE (LEN_TRIM(wannSpec) > 0)
+               iPos_w = INDEX(wannSpec, ',')
+               IF (iPos_w > 0) THEN
+                  wannItem = wannSpec(:iPos_w - 1)
+                  wannSpec = wannSpec(iPos_w + 1:)
+               ELSE
+                  wannItem = wannSpec
+                  wannSpec = ''
+               END IF
+               wannItem = ADJUSTL(wannItem)
+               IF (LEN_TRIM(wannItem) == 0) CYCLE
+
+               iSep_w = INDEX(wannItem, ':')
+               IF (iSep_w < 2) CALL juDFT_error( &
+                    "-wann: every item needs ELEMENT:channels", calledby="w_inpXML", &
+                    hint="Write it as -wann Cu:spd,Mn:spd,Ge:sp")
+
+               !The key is either an element symbol, which takes every type of
+               !that element, or the label of one atom, which takes that atom's
+               !type alone. Labels are written to the inp.xml as relPos/@label,
+               !so the atom a key named can be read back off the file it wrote.
+               wannKey = ADJUSTL(wannItem(:iSep_w - 1))
+               nSel_w = 0
+               nz_w = -1
+               DO iEl_w = 0, 103
+                  IF (TRIM(ADJUSTL(namat_const(iEl_w))) == TRIM(wannKey)) THEN
+                     nz_w = iEl_w
+                     EXIT
+                  END IF
+               END DO
+               IF (nz_w >= 0) THEN
+                  DO ityp_w = 1, atoms%ntype
+                     IF (atoms%nz(ityp_w) /= nz_w) CYCLE
+                     nSel_w = nSel_w + 1
+                     selT_w(nSel_w) = ityp_w
+                  END DO
+                  !A key that matches nothing would write a species without
+                  !projections, and the run would only fail later, in
+                  !wannierlib_amn.
+                  IF (nSel_w == 0) CALL juDFT_error( &
+                       "-wann: element "//TRIM(wannKey)// &
+                       " is not in this structure", calledby="w_inpXML")
+               ELSE
+                  !Walked type by type instead of read off the atom-to-type
+                  !map: inpgen never fills that component, and taking it here
+                  !is a read of uninitialised memory that ends in a signal 11.
+                  na_w = 0
+                  DO ityp_w = 1, atoms%ntype
+                     DO ieq_w = 1, atoms%neq(ityp_w)
+                        na_w = na_w + 1
+                        IF (nSel_w > 0) CYCLE
+                        IF (TRIM(ADJUSTL(atoms%label(na_w))) /= TRIM(wannKey)) CYCLE
+                        nSel_w = 1
+                        selT_w(1) = ityp_w
+                     END DO
+                  END DO
+                  IF (nSel_w == 0) CALL juDFT_error( &
+                       "-wann: "//TRIM(wannKey)//" is neither an element symbol &
+                       &nor an atom label", calledby="w_inpXML", &
+                       hint="A label is the last field of an atom line in the &
+                       &inpgen input, and defaults to the atom's number.")
+                  !The projection is written on the SPECIES, so naming one atom
+                  !only means something when its species holds no other atom.
+                  !Refusing is the point: projecting onto all of them in silence
+                  !is the mistake this key exists to avoid.
+                  nSpill_w = atoms%neq(selT_w(1)) - 1
+                  DO jtyp_w = 1, atoms%ntype
+                     IF (jtyp_w == selT_w(1)) CYCLE
+                     IF (TRIM(atoms%speciesname(jtyp_w)) == &
+                         TRIM(atoms%speciesname(selT_w(1)))) &
+                        nSpill_w = nSpill_w + atoms%neq(jtyp_w)
+                  END DO
+                  IF (nSpill_w > 0) CALL juDFT_error( &
+                       "-wann: the atom labelled "//TRIM(wannKey)// &
+                       " shares its species with others", calledby="w_inpXML", &
+                       hint="A projection is written on the species, so it would &
+                       &land on all of them. Give this atom a species of its own &
+                       &first, by changing a parameter of it: &atom id=14.2 jri=725 /")
+               END IF
+               DO iEl_w = 1, nSel_w
+                  IF (wannSeen(selT_w(iEl_w))) CALL juDFT_error( &
+                       "-wann: "//TRIM(wannKey)//" names an atom that already &
+                       &has channels", calledby="w_inpXML", &
+                       hint="Put all of its channels in one item, as Fe:spd.")
+                  wannSeen(selT_w(iEl_w)) = .TRUE.
+               END DO
+
+               iCh_w = iSep_w + 1
+               DO WHILE (iCh_w <= LEN_TRIM(wannItem))
+                  !A separator is only needed where a hybrid would otherwise
+                  !swallow the channel behind it: As:sp3+d is sp3 and d, while
+                  !As:sp3d is the five-member sp3d hybrid.
+                  IF (wannItem(iCh_w:iCh_w) == ' ' .OR. &
+                      wannItem(iCh_w:iCh_w) == '+') THEN
+                     iCh_w = iCh_w + 1
+                     CYCLE
+                  END IF
+                  iTok_w = 0
+                  DO iCand_w = 1, nWannChan
+                     lTok_w = LEN_TRIM(wannChanName(iCand_w))
+                     IF (iCh_w + lTok_w - 1 > LEN_TRIM(wannItem)) CYCLE
+                     IF (wannItem(iCh_w:iCh_w + lTok_w - 1) == &
+                         TRIM(wannChanName(iCand_w))) THEN
+                        iTok_w = iCand_w
+                        EXIT
+                     END IF
+                  END DO
+                  IF (iTok_w == 0) CALL juDFT_error( &
+                       "-wann: "//TRIM(wannItem(iCh_w:))//" is not a channel", &
+                       calledby="w_inpXML", &
+                       hint="Channels are s, p, d, f and the Wannier90 hybrids &
+                       &sp1, sp2, sp3, sp3d, sp3d2.")
+                  DO iEl_w = 1, nSel_w
+                     wannChan(wannChanL(iTok_w), selT_w(iEl_w)) = .TRUE.
+                  END DO
+                  iCh_w = iCh_w + LEN_TRIM(wannChanName(iTok_w))
+               END DO
+               IF (.NOT. ANY(wannChan(:, selT_w(1)))) CALL juDFT_error( &
+                    "-wann: "//TRIM(wannKey)// &
+                    " was given no channels", calledby="w_inpXML")
+            END DO
+
+            !num_wann exactly as init_wannierlib counts it, through the very
+            !function it uses, so a hybrid cannot be counted as 2l+1 here and as
+            !something else there. The sum runs over TYPES, which is what makes
+            !it blind to how the species were split.
+            DO ityp_w = 1, atoms%ntype
+               DO l_w = -5, 3
+                  IF (wannChan(l_w, ityp_w)) wannNumWann = &
+                     wannNumWann + projection_m_count(l_w)*atoms%neq(ityp_w)
+               END DO
+            END DO
+            wannNumWann = wannSpinM*wannNumWann
+
+            !numbands defaults to twice num_wann, so the disentanglement has
+            !states to choose the subspace from. A window as narrow as num_wann
+            !is a one-shot projection with no freedom left. #nbands overrides it.
+            wannNumBands = MERGE(wannNbReq, 2*wannNumWann, wannNbReq > 0)
+            IF (wannNumBands < wannNumWann) CALL juDFT_error( &
+                 "-wann: #nbands is smaller than num_wann", calledby="w_inpXML", &
+                 hint="Wannier90 needs at least as many bands as Wannier functions.")
+         ELSE
+            READ (wannArg, *, iostat=ios_w) wannNumBands
+            IF (ios_w /= 0 .OR. wannNumBands < 1) CALL juDFT_error( &
+                 "-wann needs a positive number of bands, or an ELEMENT:channels list", &
+                 calledby="w_inpXML", hint="Write it as -wann 36 or as "// &
+                 "-wann Cu:spd,Mn:spd,Ge:sp. A flag passed as the value is swallowed silently.")
+         END IF
+         wannSemicore = 0
+         DO ityp_w = 1, atoms%ntype
+            DO ilo_w = 1, atoms%nlo(ityp_w)
+               IF (enpara%qn_ello(ilo_w, ityp_w, 1) < 0) CYCLE
+               IF (atoms%l_relLO(ilo_w, ityp_w)) CYCLE
+               IF (atoms%l_dulo(ilo_w, ityp_w)) CYCLE
+               wannSemicore = wannSemicore + atoms%neq(ityp_w)*(2*atoms%llo(ilo_w, ityp_w) + 1)
+            END DO
+         END DO
+         IF (noco%l_soc .OR. noco%l_noco) wannSemicore = 2*wannSemicore
+         wannMinBand = wannSemicore + 1
+         wannMaxBand = wannSemicore + wannNumBands
+      END IF
 
       band = .false.
       nw = 1
@@ -165,6 +398,12 @@ CONTAINS
 !      <cutoffs Kmax="3.60000" Gmax="11.000000" GmaxXC="9.200000" numbands="0"/>
 110   FORMAT('      <cutoffs Kmax="', a, '" Gmax="', a, '" GmaxXC="', a, '" numbands="', i0, '"/>')
       
+      !> numbands is what the SCF KEEPS, and the SCF does not need the empty bands the
+      !> wannierization reads: writing maxBand here makes every iteration carry them. On
+      !> bcc Fe that is 22 bands where the SCF picks 13 -- 1.7x the bands, and 1.11x the
+      !> time in H generation and diagonalization, over 30 iterations with everything else
+      !> held equal. It is raised at the wannierization step instead, where it is needed,
+      !> and wannierlib says so by name if it was forgotten.
       WRITE (fileNum, 110) fr(input%rkmax), fr(input%gmax), fr(xcpot%gmaxxc), input%gw_neigd
 
 !      <scfLoop itmax="9" maxIterBroyd="99" imix="Anderson" alpha="0.05" precondParam="0.0" spinf="2.00"/>
@@ -176,6 +415,8 @@ CONTAINS
          mixingScheme = 'Broyden1'
       CASE (5)
          mixingScheme = 'Broyden2'
+      CASE (6)
+         mixingScheme = 'AndersonSF'
       CASE (7)
          mixingScheme = 'Anderson'
       CASE (9)
@@ -535,9 +776,48 @@ WRITE (fileNum, 242) fr(1.0)
             WRITE (fileNum, 324) TRIM(ADJUSTL(loType)), l, n, atoms%ulo_der(ilo, iAtomType)
          END DO
 
+         IF (l_wannProj) THEN
+            nz_w = atoms%nz(iAtomType)
+            !Atoms of this species: the same sum over types that init_wannierlib
+            !makes, because more than one type can carry the same species name.
+            wannNat = 0
+            DO ityp_w = 1, atoms%ntype
+               IF (TRIM(atoms%speciesname(ityp_w)) == TRIM(speciesNames(iSpecies))) &
+                  wannNat = wannNat + atoms%neq(ityp_w)
+            END DO
+            wannChStr = ''
+            wannSub = 0
+            !iAtomType represents this species, and the key resolution refuses
+            !to give one type of a shared species channels the others lack, so
+            !the representative speaks for all of them.
+            DO l_w = -5, 3
+               IF (.NOT. wannChan(l_w, iAtomType)) CYCLE
+               WRITE (fileNum, 901) l_w
+               wannChStr = TRIM(wannChStr)//' '//TRIM(wannChanLabel(l_w))
+               wannSub = wannSub + projection_m_count(l_w)*wannNat*wannSpinM
+            END DO
+            !Printed before anything runs: the only way to see that the
+            !element-to-species translation hit the species it was meant to.
+            IF (wannSub > 0) THEN
+               WRITE (*, 902) iSpecies, TRIM(speciesName), &
+                  TRIM(ADJUSTL(namat_const(nz_w))), wannNat, &
+                  TRIM(ADJUSTL(wannChStr)), wannSub
+            ELSE
+               WRITE (*, 903) iSpecies, TRIM(speciesName), &
+                  TRIM(ADJUSTL(namat_const(nz_w)))
+            END IF
+901         FORMAT('         <wannierproj l="', i0, '" m="0"/>')
+902         FORMAT('   species ', i0, '  "', a, '"  ', a, '  atoms ', i0, &
+                   '   ', a, ' -> ', i0)
+903         FORMAT('   species ', i0, '  "', a, '"  ', a, &
+                   '   no projections')
+         END IF
+
          WRITE (fileNum, '(a)') '      </species>'
       END DO
       WRITE (fileNum, '(a)') '   </atomSpecies>'
+      IF (l_wannProj) WRITE (*, '(a,i0,a,i0)') &
+         '   num_wann = ', wannNumWann, ',  numbands = ', wannNumBands
 
       if (.not. l_include(3)) then
          close (99)
@@ -709,6 +989,64 @@ WRITE (fileNum, 242) fr(1.0)
 430   FORMAT('      <magneticCircularDichroism mcd="',l1,'" energyLo="', a, '" energyUp="', a, '"/>')
       WRITE (fileNum, 430) banddos%l_mcd,fr(banddos%e_mcd_lo), fr(banddos%e_mcd_up)
 
+      IF (l_wannOpt) THEN
+446      FORMAT('         <bands numBands="', i0, '" minBand="', i0, '" maxBand="', i0, '"/>')
+         WRITE (fileNum, '(a)') '      <!-- Set wannierize="T" once the SCF has converged. disFrozMax is an'
+         WRITE (fileNum, '(a)') '           absolute energy in Htr: E_F + 0.1837 is a frozen window at E_F + 5 eV. -->'
+         IF (.NOT. l_wannProj) THEN
+            WRITE (fileNum, '(a)') '      <!-- num_wann comes from the <wannierproj> of each species, which this'
+            WRITE (fileNum, '(a)') '           form of -wann does not write: use -wann Fe:spd and inpgen does it. -->'
+         END IF
+         !> Which k list the <interpolation> below may name. The template is written in the
+         !> same run that generates kpts.xml, so it can say the name instead of guessing it,
+         !> and can fall back to a commented block when this lattice got no path at all.
+         wannPathName = ''
+         DO iKpts = 1, SIZE(kptsArray)
+            IF (kptsArray(iKpts)%kptsKind == KPTS_KIND_PATH) THEN
+               wannPathName = TRIM(ADJUSTL(kptsArray(iKpts)%kptsName))
+               EXIT
+            END IF
+         END DO
+         WRITE (fileNum, '(a)') '      <wannierlib wannierize="F">'
+         WRITE (fileNum, 446) wannNumBands, wannMinBand, wannMaxBand
+         WRITE (fileNum, '(a)') '         <disentanglement disFrozMax="0.0" disNumIter="10000" disConvTol="0.000000001" disConvWindow="10" disMixRatio="0.5"/>'
+         WRITE (fileNum, '(a)') '         <wannierization numIter="10000" convTol="0.000000001" convWindow="10" precond="F"/>'
+         !> Every operator is written with its switches off, so switching one on is a
+         !> value edited in place: no line is added, deleted or commented out, which is
+         !> what a generator driving FLEUR can do. Nothing below is wrapped in an XML
+         !> comment, so each stage can carry its own explanation: a comment does not
+         !> nest, and a double hyphen inside one would end it early.
+         WRITE (fileNum, '(a)') '         <operators>'
+         WRITE (fileNum, '(a)') '            <hamiltonian                 rs="F" ki="F"/>'
+         WRITE (fileNum, '(a)') '            <position                    rs="F"/>'
+         WRITE (fileNum, '(a)') '            <positionPw90                rs="F"/>'
+         WRITE (fileNum, '(a)') '            <velocity                           ki="F"/>'
+         WRITE (fileNum, '(a)') '            <spin              ks="F"    rs="F" ki="F"/>'
+         WRITE (fileNum, '(a)') '            <orbital           ks="F"    rs="F" ki="F"/>'
+         WRITE (fileNum, '(a)') '            <spinOrbit         ks="F"    rs="F" ki="F"/>'
+         WRITE (fileNum, '(a)') '            <exchangeTorque    ks="F"    rs="F" ki="F"/>'
+         !> exchangeField is left out on purpose: it exists only over spinors, and a
+         !> collinear run refuses the name. Add the row by hand on a spinor case.
+         WRITE (fileNum, '(a)') '            <bmn               ks="F"    rs="F"/>'
+         WRITE (fileNum, '(a)') '            <cmn               ks="F"    rs="F"/>'
+         WRITE (fileNum, '(a)') '            <fmn               ks="F"    rs="F"/>'
+         WRITE (fileNum, '(a)') '         </operators>'
+         !> Where the ki="T" operators land: listName names a list of kpts.xml, suffix
+         !> names the output files, refinementPoints subdivides each segment of a path.
+         !> A cell with no type="path" list has nothing to resolve on, so the element is
+         !> left out; every ki is "F" in this template, so leaving it out costs nothing.
+447      FORMAT('            <domain listName="', a, '" suffix="dense" refinementPoints="10"/>')
+         IF (LEN_TRIM(wannPathName) > 0) THEN
+            WRITE (fileNum, '(a)') '         <interpolation>'
+            WRITE (fileNum, 447) TRIM(ADJUSTL(wannPathName))
+            WRITE (fileNum, '(a)') '         </interpolation>'
+         END IF
+         WRITE (fileNum, '(a)') '         <export wannier90="F" wannierberri="F" irrep="F" bmesh="F"'
+         WRITE (fileNum, '(a)') '                 orbitrans="F" juwip="F" plotWF="F">'
+         WRITE (fileNum, '(a)') '            <plotWF grid="40 40 40" cells="1 1 1"/>'
+         WRITE (fileNum, '(a)') '         </export>'
+         WRITE (fileNum, '(a)') '      </wannierlib>'
+      END IF
       WRITE (fileNum, '(a)') '   </output>'
       IF (present(filename)) THEN
          WRITE (fileNum, '(a)') '  <!-- We include the file relax.xml here to enable relaxations (see documentation) -->'
@@ -741,6 +1079,18 @@ WRITE (fileNum, 242) fr(1.0)
    
          fr=trim(adjustl(temp))
       end function
+   
+      !The name -wann prints for a channel. 'spdf' indexed by l+1 only reaches
+      !l>=0, and a hybrid is exactly what a reader needs to see echoed back.
+      FUNCTION wannChanLabel(l) RESULT(nameOut)
+         INTEGER, INTENT(IN) :: l
+         CHARACTER(len=5) :: nameOut
+         INTEGER :: i
+         nameOut = '?'
+         DO i = 1, nWannChan
+            IF (wannChanL(i) == l) nameOut = wannChanName(i)
+         END DO
+      END FUNCTION
    
    END SUBROUTINE w_inpXML
 END MODULE m_winpXML

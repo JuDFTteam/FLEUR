@@ -303,6 +303,9 @@ CONTAINS
 
          call timestop("init k-loop")
          IF (noccbd .LE. 0) CYCLE ! Note: This jump has to be after the MPI_BARRIER is called
+         ! Upload the eigenvectors once per k-point; the copyin clauses of the
+         ! coefficient kernels then find them present.
+         !$acc enter data copyin(zMat, zMat%data_r, zMat%data_c)
          IF (gfinp%n > 0 .AND. PRESENT(greensfImagPart)) THEN
             IF (greensfImagPart%l_calc) THEN
                CALL eigVecCoeffs%init(input, atoms, jsp, noccbd, gfinp%l_mperp)
@@ -315,6 +318,16 @@ CONTAINS
                END IF
             END IF
          END IF
+         ! The force coefficient arrays are reset per atom type in calc_abc
+         IF (input%l_f) THEN
+            CALL timestart("force init2")
+            CALL force%init2(noccbd, input, atoms)
+            IF (l_socForceNoco .AND. jspin == 1) THEN
+               CALL forceSoc(1)%init2(noccbd, input, atoms)
+               CALL forceSoc(2)%init2(noccbd, input, atoms)
+            END IF
+            CALL timestop("force init2")
+         END IF
          call timestart("Atoms loop")
          ! valence density in the atomic spheres
          !!$OMP PARALLEL DO DEFAULT(NONE) PRIVATE(itype, ispin, ispinpr, ispin123, abc_itype, abc) &
@@ -324,11 +337,19 @@ CONTAINS
          DO itype = 1, atoms%ntype
             abc_itype=min(itype,size(abc,2)) !abc might be only needed for a single itype
             DO ispin = jsp_start, jsp_end
-               IF (input%l_f) CALL force%init2(noccbd, input, atoms)
+               CALL timestart("abc init")
                call abc(ispin, abc_itype)%init(input, atoms, noccbd, itype)
-               call abc(ispin, abc_itype)%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, zMat)
+               CALL timestop("abc init")
+               IF (input%l_f) THEN
+                  ! also the force coefficients, from the same matching coefficients
+                  call abc(ispin, abc_itype)%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, &
+                                                      zMat, eig, force)
+               ELSE
+                  call abc(ispin, abc_itype)%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, zMat)
+               END IF
                DO ispinpr = jsp_start, ispin
                   ispin123 = merge(ispin, 3, ispin == ispinpr) !sometimes the "3rd" spin is the off-diagonal part
+                  CALL timestart("MT dos/mcd/orbcomp/slab/orbmom")
                   !Calculate the density matrix for LDA+U and related methods
                   IF (atoms%n_u + atoms%n_opc .GT. 0) THEN
                      CALL n_mat(atoms, radfun(itype), sym, noccbd, we, abc(ispin, abc_itype), &
@@ -359,6 +380,7 @@ CONTAINS
                   IF (noco%l_soc .AND. ispin == ispinpr .AND. l_moessbauerHFF &
                       .AND. PRESENT(moessbauerParams)) &
                      CALL orb%calc_hff_orbital(atoms, radfun(itype), itype, ispin, moessbauerParams%hypFineContribs(:, itype, ispin, 3))
+                  CALL timestop("MT dos/mcd/orbcomp/slab/orbmom")
 
                   !Now calculate the density matrix as needed to construct the charge
                   call denmatrix(ispin, ispinpr, itype)%rhonmt(atoms, sphhar, we, noccbd, itype, &
@@ -366,9 +388,6 @@ CONTAINS
                end do !loop over ispinpr
                IF (input%l_f) THEN
                   !Calculate force contributions
-                  call abc(ispin, abc_itype)%calc_force_abc(input, atoms, sym, cell, lapw, &
-                                                        noccbd, radfun(itype), noco, nococonv, ispin, itype, zmat, eig, force)
-
                   CALL addContribsA21A12(force, input, atoms, sym, cell, enpara, &
                         radfun(itype), tlmplm, vtot, abc(ispin,abc_itype), noccbd, ispin, eig, MERGE(0.5*we, we, l_socForceDn), &
                         results, jsp_start, jspin, nbasfcn, zMat, lapw, &
@@ -376,9 +395,8 @@ CONTAINS
                   IF (l_socForceDn) THEN
                      ! Spin-down spinor component in the same first-variation basis
                      CALL abcDn%init(input, atoms, noccbd, itype)
-                     CALL abcDn%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, zMatDn)
-                     CALL abcDn%calc_force_abc(input, atoms, sym, cell, lapw, &
-                                               noccbd, radfun(itype), noco, nococonv, ispin, itype, zMatDn, eig, force)
+                     CALL abcDn%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, &
+                                         zMatDn, eig, force)
                      CALL addContribsA21A12(force, input, atoms, sym, cell, enpara, &
                            radfun(itype), tlmplm, vtot, abcDn, noccbd, ispin, eig, 0.5*we, results, jsp_start, jspin, nbasfcn, zMatDn, lapw, &
                                             sphhar, lapw%gvec(1, :, :), lapw%gvec(2, :, :), lapw%gvec(3, :, :), bkpt, itype)
@@ -388,11 +406,9 @@ CONTAINS
             END DO ! end loop over ispin
             IF (l_socForceNoco .AND. jspin == 1) THEN
                DO ispin = 1, 2
-                  CALL forceSoc(ispin)%init2(noccbd, input, atoms)
                   CALL abcSoc(ispin)%init(input, atoms, noccbd, itype)
-                  CALL abcSoc(ispin)%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, zMat)
-                  CALL abcSoc(ispin)%calc_force_abc(input, atoms, sym, cell, lapw, &
-                                                    noccbd, radfun(itype), noco, nococonv, ispin, itype, zMat, eig, forceSoc(ispin))
+                  CALL abcSoc(ispin)%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, &
+                                              zMat, eig, forceSoc(ispin))
                END DO
                CALL force_a21_soc(atoms, sym, cell, nococonv, tlmplm%rsoc, itype, noccbd, we, abcSoc(1), abcSoc(2), &
                                   forceSoc(1), forceSoc(2), force%f_a21_soc, results)
@@ -445,6 +461,7 @@ CONTAINS
                END IF
             END IF
          END IF
+         !$acc exit data delete(zMat%data_r, zMat%data_c, zMat)
       END DO ! end of k-point loop
 
 #ifdef CPP_MPI

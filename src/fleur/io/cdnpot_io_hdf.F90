@@ -2923,7 +2923,8 @@ MODULE m_cdnpot_io_hdf
       CALL io_read_attreal0(groupID,'fermiEnergy',fermiEnergy)
       CALL io_read_attlog0(groupID,'l_qfix',l_qfix)
 
-      CALL io_read_attreal0(archiveID,'distance',lastDistance)
+      ! Without a stored distance lastDistance keeps -1.0 (unknown)
+      IF (io_attexists(archiveID,"distance")) CALL io_read_attreal0(archiveID,"distance",lastDistance)
 
       jmtdOut = MIN(jmtd,atoms%jmtd)
       ntypeOut = MIN(ntype,atoms%ntype)
@@ -3418,7 +3419,11 @@ MODULE m_cdnpot_io_hdf
       IF (PRESENT(iter)) CALL io_read_attint0(archiveID,'iter',iter)
       IF (PRESENT(date)) CALL io_read_attint0(archiveID,'date',date)
       IF (PRESENT(time)) CALL io_read_attint0(archiveID,'time',time)
-      IF (PRESENT(distance)) CALL io_read_attreal0(archiveID,'distance',distance)
+      IF (PRESENT(distance)) THEN
+         ! -1.0: no distance stored (unknown)
+         distance = -1.0
+         IF (io_attexists(archiveID,"distance")) CALL io_read_attreal0(archiveID,"distance",distance)
+      END IF
 
       IF(PRESENT(mmpmatDistance)) THEN
          IF(io_attexists(archiveID,'mmpmatDistance')) THEN
