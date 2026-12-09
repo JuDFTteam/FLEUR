@@ -5,7 +5,11 @@ Shows the feature on a small system that a learner runs in the FLEUR tutorial co
 few cores). Aim for at most a few minutes per FLEUR cell. Leave it out when no small system
 shows the feature, or when it only repeats an existing tutorial (extend that one instead).
 
-## Placement in `fleur_tutorial_container` (branch `master`)
+## Placement in `tutorial/` of www.flapw.de (branch `develop`)
+
+The notebooks are in the www.flapw.de worktree of the documentation (section 4 of `SKILL.md`),
+not in fleur_tutorial_container, which only builds the image from them. Paths below are relative
+to the top of that worktree.
 
 - Chapter: `1.BasicFLEUR` (codes F1…), `2.Magnetism` (MA1…), `3.AdvancedTopics` (A1…).
   Take the next free code: `ls tutorial/<chapter>/`.
@@ -45,7 +49,7 @@ Python cells run in the notebook directory, so they open files as `<System>/band
 - **Cells**: plain shell commands (bash kernel, no `!` or `%%bash`), one action per code cell. A
   markdown cell before each code cell says what it does and why. The cell after it says what to
   look at in the output.
-- **Admonitions** (MyST, converted for the website by `convert_admonition.pl`):
+- **Admonitions** (MyST, converted for the website by `convert_admonition.py`):
   ```` ```{attention} ```` for input changes, ```` ```{warning} ```` for runtime or reduced
   parameters, ```` ```{hint} ```` and ```` ```{note} ````. Do not nest fenced blocks inside an
   admonition unless the outer fence is longer (four backticks).
@@ -72,7 +76,7 @@ Python cells run in the notebook directory, so they open files as `<System>/band
 ## Verify
 
 ```bash
-python3 $SK/check_notebook.py <nb> --www <www-worktree>        # structure, links, registration
+python3 $SK/check_notebook.py <nb>                             # structure, links, registration (--www: the worktree it is in)
 python3 $SK/check_notebook.py <nb> --execute --build-dir <fleur>/build.debug \
         --python <scratch>/nbenv/bin/python --workdir <scratch>
 ```

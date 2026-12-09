@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check a fleur_tutorial_container notebook, and optionally run it against a local FLEUR build.
+"""Check a FLEUR tutorial notebook (tutorial/ of www.flapw.de), and optionally run it against a local FLEUR build.
 
   check_notebook.py NOTEBOOK [--www WWW_ROOT]                       static checks
   check_notebook.py NOTEBOOK --execute --build-dir ../fleur/build   also execute a copy
@@ -8,7 +8,8 @@
 Static checks: valid nbformat 4 JSON, bash/sos kernel, '# Title' first, sections
 Objectives/Introduction/Learn more, cleared outputs, no TODO left, balanced ``` in markdown,
 local links/images and 'cd' targets exist, registered in the chapter Outline.ipynb, and
-(with --www) links to www.flapw.de/rel/documentation/<Section>/<page>/ have a page.
+(with --www, default: the www.flapw.de checkout the notebook is in) links to
+www.flapw.de/rel/documentation/<Section>/<page>/ have a page.
 
 --execute copies the notebook's folder to a scratch directory and runs
 'jupyter nbconvert --execute' there, or 'sos convert --execute' (sos-papermill) for a SoS
@@ -266,10 +267,20 @@ def execute(path, nb, args, report):
     return True
 
 
+def find_www(notebook):
+    """The www.flapw.de checkout that contains the notebook (in its tutorial/), or None."""
+    d = os.path.dirname(os.path.abspath(notebook))
+    while d != os.path.dirname(d):
+        if os.path.isfile(os.path.join(d, "mkdocs.yml")) and os.path.isdir(os.path.join(d, "docs", "documentation")):
+            return d
+        d = os.path.dirname(d)
+    return None
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("notebook")
-    p.add_argument("--www", help="www.flapw.de checkout/worktree to resolve Learn-more links")
+    p.add_argument("--www", help="www.flapw.de checkout/worktree to resolve Learn-more links (default: the one the notebook is in)")
     p.add_argument("--clear", action="store_true", help="clear all outputs in place, then check")
     p.add_argument("--execute", action="store_true")
     p.add_argument("--build-dir", help="FLEUR build directory (default: $FLEUR_BUILD_DIR)")
@@ -286,6 +297,8 @@ def main():
     if args.clear:
         clear(args.notebook, nb)
     report = []
+    if not args.www:
+        args.www = find_www(args.notebook)
     static_checks(args.notebook, nb, args.www and os.path.abspath(args.www), report)
     ran = execute(args.notebook, nb, args, report) if args.execute else True
     for level, msg in report:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a tutorial notebook skeleton in the fleur_tutorial_container layout.
+"""Create a tutorial notebook skeleton in the layout of the FLEUR tutorial (tutorial/ of www.flapw.de).
 
   new_notebook.py tutorial/3.AdvancedTopics/A9/DensityMatrix.ipynb --title "Band-resolved density matrices" \
       --system Cu --input inp_Cu.txt --objective "..." --objective "..." \
