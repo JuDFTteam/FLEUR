@@ -126,6 +126,12 @@ authors:
   - given-names: Alexander
     family-names: Neukirchen
     orcid: 'https://orcid.org/0000-0002-0971-8735'
+  - given-names: Guidobeth Luis
+    family-names: Nicolás Sáez
+    affiliation: >-
+      Peter Grünberg Institut,
+      Forschungszentrum Jülich, 52425 Jülich, Germany
+    orcid: 'https://orcid.org/0000-0003-1401-2531'
   - given-names: Matthias
     family-names: Redies
     orcid: 'https://orcid.org/0000-0002-6780-6821'
