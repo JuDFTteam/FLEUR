@@ -17,6 +17,7 @@ MODULE m_cdnval
    use m_vacden
    use m_pwden
    use m_forcea8
+   use m_forcea21soc
    use m_force_sf
    use m_checkdopall
    use m_greensfBZint
@@ -143,13 +144,13 @@ CONTAINS
       ! Local Scalars
       INTEGER :: ikpt, ikpt_i, jsp_start, jsp_end, ispin, jsp, max_length_k_list, nk
       INTEGER :: iErr, nbands, noccbd, iType, ispinpr, ispin123
-      INTEGER :: skip_t, skip_tt, nbasfcn,abc_itype
+      INTEGER :: skip_t, skip_tt, nbasfcn,abc_itype, l
       LOGICAL :: l_real, l_corespec, l_empty, l_doKED
-      LOGICAL :: l_moessbauerHFF, l_dmdos
+      LOGICAL :: l_moessbauerHFF, l_dmdos, l_socForceDn, l_socForceNoco
 
       ! Local Arrays
       REAL, ALLOCATABLE  :: we(:), eig(:)
-      REAL                  :: bkpt(3)
+      REAL                  :: bkpt(3), spinAxis(3)
       INTEGER, ALLOCATABLE  :: ev_list(:)
 
       TYPE(t_lapw)              :: lapw
@@ -157,13 +158,15 @@ CONTAINS
       TYPE(t_denmatrix), allocatable      :: denmatrix(:, :, :)
       TYPE(t_force)             :: force
       TYPE(t_usdus)             :: usdus
-      TYPE(t_mat)               :: zMat
+      TYPE(t_mat)               :: zMat, zMatDn
       TYPE(t_tlmplm)            :: tlmplm
       TYPE(t_greensfBZintCoeffs):: greensfBZintCoeffs
       TYPE(t_scalarGF), ALLOCATABLE :: scalarGF(:)
       TYPE(t_eigVecCoeffs)      :: eigVecCoeffs
       TYPE(t_radfun)             :: radfun(atoms%ntype)
       TYPE(t_abc), allocatable    :: abc(:, :)
+      TYPE(t_abc)                 :: abcDn, abcSoc(2)
+      TYPE(t_force)               :: forceSoc(2)
 
       CALL timestart("cdnval")
 
@@ -174,6 +177,11 @@ CONTAINS
       l_real = sym%invs .AND. (.NOT. noco%l_soc) .AND. (.NOT. noco%l_noco) .AND. atoms%n_hia == 0
       l_doKED = .FALSE.
       IF (PRESENT(l_kinEnergyDen)) l_doKED = l_kinEnergyDen
+      ! jspins=1 with SOC: the densities use the doubled up-spinor component, but the
+      ! force terms need both components (stored in spin record 2 by secvar_soc)
+      l_socForceDn = input%l_f .AND. noco%l_soc .AND. (.NOT. noco%l_noco) .AND. (input%jspins == 1)
+      ! SOC in the first variation: the SOC part of A21 couples both local spin components
+      l_socForceNoco = input%l_f .AND. noco%l_soc .AND. noco%l_noco .AND. (.NOT. noco%l_ss)
 
       ! Klueppelberg (force level 3)
       IF (input%l_f .AND. (input%f_level .GE. 3)) THEN
@@ -250,6 +258,9 @@ CONTAINS
                                               atoms%msh, vTot%mt(:, 0, :, :), f, g)
          END ASSOCIATE
       END DO
+      ! k-independent muffin-tin Hamiltonian (all atom types and spins) for the A21/A12 force terms
+      IF (input%l_f) CALL local_ham(sphhar, atoms, sym, noco, nococonv, enpara, fmpi, vtot, &
+                                    vtot, den, input, hub1inp, hub1data, tlmplm, alpha_hybrid=0.0, l_forces=.TRUE.)
 
       skip_tt = dot_product(enpara%skiplo(:atoms%ntype, jspin), atoms%neq(:atoms%ntype))
       IF (noco%l_soc .OR. noco%l_noco) skip_tt = 2*skip_tt
@@ -282,12 +293,19 @@ CONTAINS
          nbasfcn = MERGE(lapw%nv(1) + lapw%nv(2) + 2*atoms%nlotot, lapw%nv(1) + atoms%nlotot, noco%l_noco)
          CALL zMat%init(l_real, nbasfcn, noccbd)
          CALL read_eig(eig_id, ikpt, jsp, list=ev_list, neig=nbands, zmat=zMat)
+         IF (l_socForceDn) THEN
+            CALL zMatDn%init(l_real, nbasfcn, noccbd)
+            CALL read_eig(eig_id, ikpt, 2, list=ev_list, neig=nbands, zmat=zMatDn)
+         END IF
 #ifdef CPP_MPI
          CALL MPI_BARRIER(fmpi%mpi_comm, iErr) ! Synchronizes the RMA operations
 #endif
 
          call timestop("init k-loop")
          IF (noccbd .LE. 0) CYCLE ! Note: This jump has to be after the MPI_BARRIER is called
+         ! Upload the eigenvectors once per k-point; the copyin clauses of the
+         ! coefficient kernels then find them present.
+         !$acc enter data copyin(zMat, zMat%data_r, zMat%data_c)
          IF (gfinp%n > 0 .AND. PRESENT(greensfImagPart)) THEN
             IF (greensfImagPart%l_calc) THEN
                CALL eigVecCoeffs%init(input, atoms, jsp, noccbd, gfinp%l_mperp)
@@ -300,6 +318,16 @@ CONTAINS
                END IF
             END IF
          END IF
+         ! The force coefficient arrays are reset per atom type in calc_abc
+         IF (input%l_f) THEN
+            CALL timestart("force init2")
+            CALL force%init2(noccbd, input, atoms)
+            IF (l_socForceNoco .AND. jspin == 1) THEN
+               CALL forceSoc(1)%init2(noccbd, input, atoms)
+               CALL forceSoc(2)%init2(noccbd, input, atoms)
+            END IF
+            CALL timestop("force init2")
+         END IF
          call timestart("Atoms loop")
          ! valence density in the atomic spheres
          !!$OMP PARALLEL DO DEFAULT(NONE) PRIVATE(itype, ispin, ispinpr, ispin123, abc_itype, abc) &
@@ -309,11 +337,19 @@ CONTAINS
          DO itype = 1, atoms%ntype
             abc_itype=min(itype,size(abc,2)) !abc might be only needed for a single itype
             DO ispin = jsp_start, jsp_end
-               IF (input%l_f) CALL force%init2(noccbd, input, atoms)
+               CALL timestart("abc init")
                call abc(ispin, abc_itype)%init(input, atoms, noccbd, itype)
-               call abc(ispin, abc_itype)%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, zMat)
+               CALL timestop("abc init")
+               IF (input%l_f) THEN
+                  ! also the force coefficients, from the same matching coefficients
+                  call abc(ispin, abc_itype)%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, &
+                                                      zMat, eig, force)
+               ELSE
+                  call abc(ispin, abc_itype)%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, zMat)
+               END IF
                DO ispinpr = jsp_start, ispin
                   ispin123 = merge(ispin, 3, ispin == ispinpr) !sometimes the "3rd" spin is the off-diagonal part
+                  CALL timestart("MT dos/mcd/orbcomp/slab/orbmom")
                   !Calculate the density matrix for LDA+U and related methods
                   IF (atoms%n_u + atoms%n_opc .GT. 0) THEN
                      CALL n_mat(atoms, radfun(itype), sym, noccbd, we, abc(ispin, abc_itype), &
@@ -343,7 +379,8 @@ CONTAINS
                                                                               ispin, moments%clmom(:, itype, ispin))
                   IF (noco%l_soc .AND. ispin == ispinpr .AND. l_moessbauerHFF &
                       .AND. PRESENT(moessbauerParams)) &
-                     CALL orb%calc_hff_orbital(atoms, radfun(itype), itype, ispin, moessbauerParams%hypFineContribs(:, itype, ispin, 3))
+                     CALL orb%calc_hff_orbital(atoms, radfun(itype), itype, ispin, moessbauerParams%hypFineOrbVec(:, :, itype, ispin))
+                  CALL timestop("MT dos/mcd/orbcomp/slab/orbmom")
 
                   !Now calculate the density matrix as needed to construct the charge
                   call denmatrix(ispin, ispinpr, itype)%rhonmt(atoms, sphhar, we, noccbd, itype, &
@@ -351,17 +388,31 @@ CONTAINS
                end do !loop over ispinpr
                IF (input%l_f) THEN
                   !Calculate force contributions
-                  call abc(ispin, abc_itype)%calc_force_abc(input, atoms, sym, cell, lapw, &
-                                                        noccbd, radfun(itype), noco, nococonv, ispin, itype, zmat, eig, force)
-
-                  call local_ham(sphhar, atoms, sym, noco, nococonv, enpara, fmpi, vtot, &
-                                 vtot, den, input, hub1inp, hub1data, tlmplm, alpha_hybrid=0.0, l_forces=.TRUE.)
                   CALL addContribsA21A12(force, input, atoms, sym, cell, enpara, &
-                        radfun(itype), tlmplm, vtot, abc(ispin,abc_itype), noccbd, ispin, eig, we, results, jsp_start, jspin, nbasfcn, zMat, lapw, &
+                        radfun(itype), tlmplm, vtot, abc(ispin,abc_itype), noccbd, ispin, eig, MERGE(0.5*we, we, l_socForceDn), &
+                        results, jsp_start, jspin, nbasfcn, zMat, lapw, &
                                          sphhar, lapw%gvec(1, :, :), lapw%gvec(2, :, :), lapw%gvec(3, :, :), bkpt, itype)
+                  IF (l_socForceDn) THEN
+                     ! Spin-down spinor component in the same first-variation basis
+                     CALL abcDn%init(input, atoms, noccbd, itype)
+                     CALL abcDn%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, &
+                                         zMatDn, eig, force)
+                     CALL addContribsA21A12(force, input, atoms, sym, cell, enpara, &
+                           radfun(itype), tlmplm, vtot, abcDn, noccbd, ispin, eig, 0.5*we, results, jsp_start, jspin, nbasfcn, zMatDn, lapw, &
+                                            sphhar, lapw%gvec(1, :, :), lapw%gvec(2, :, :), lapw%gvec(3, :, :), bkpt, itype)
+                  END IF
                END IF
 
             END DO ! end loop over ispin
+            IF (l_socForceNoco .AND. jspin == 1) THEN
+               DO ispin = 1, 2
+                  CALL abcSoc(ispin)%init(input, atoms, noccbd, itype)
+                  CALL abcSoc(ispin)%calc_abc(input, atoms, sym, cell, lapw, noccbd, radfun(itype), noco, nococonv, ispin, itype, &
+                                              zMat, eig, forceSoc(ispin))
+               END DO
+               CALL force_a21_soc(atoms, sym, cell, nococonv, tlmplm%rsoc, itype, noccbd, we, abcSoc(1), abcSoc(2), &
+                                  forceSoc(1), forceSoc(2), force%f_a21_soc, results)
+            END IF
          END DO !loop over itypes
          !!$OMP END PARALLEL DO
          call timestop("Atoms loop")
@@ -410,6 +461,7 @@ CONTAINS
                END IF
             END IF
          END IF
+         !$acc exit data delete(zMat%data_r, zMat%data_c, zMat)
       END DO ! end of k-point loop
 
 #ifdef CPP_MPI
@@ -440,8 +492,8 @@ CONTAINS
                             SIZE(moments%clmom(:,:,jsp_start:jsp_end)), &
                             MPI_DOUBLE_PRECISION, MPI_SUM, fmpi%mpi_comm, iErr)
          IF (l_moessbauerHFF .AND. PRESENT(moessbauerParams)) THEN
-            CALL MPI_ALLREDUCE(MPI_IN_PLACE, moessbauerParams%hypFineContribs(-1,1,jsp_start,3), &
-                               SIZE(moessbauerParams%hypFineContribs(:,:,jsp_start:jsp_end,3)), &
+            CALL MPI_ALLREDUCE(MPI_IN_PLACE, moessbauerParams%hypFineOrbVec(1,-1,1,jsp_start), &
+                               SIZE(moessbauerParams%hypFineOrbVec(:,:,:,jsp_start:jsp_end)), &
                                MPI_DOUBLE_PRECISION, MPI_SUM, fmpi%mpi_comm, iErr)
          END IF
       END IF
@@ -453,6 +505,19 @@ CONTAINS
                CALL priv_sym_clmom(sym, cell, moments%clmom(:, itype, ispin))
             END DO
          END DO
+         ! Orbital hyperfine field: symmetrize <L/r^3> like clmom, project on the spin axis
+         IF (l_moessbauerHFF .AND. PRESENT(moessbauerParams)) THEN
+            DO itype = 1, atoms%ntype
+               spinAxis = priv_spin_axis(noco, nococonv, itype)
+               DO ispin = jsp_start, jsp_end
+                  DO l = -1, 3
+                     CALL priv_sym_clmom(sym, cell, moessbauerParams%hypFineOrbVec(:, l, itype, ispin))
+                     moessbauerParams%hypFineContribs(l, itype, ispin, 3) = &
+                        DOT_PRODUCT(spinAxis, moessbauerParams%hypFineOrbVec(:, l, itype, ispin))
+                  END DO
+               END DO
+            END DO
+         END IF
       END IF
 
       IF (gfinp%n > 0 .AND. PRESENT(greensfImagPart)) THEN
@@ -477,7 +542,8 @@ CONTAINS
                   moessbauerParams%hypFineContribs(:, itype, ispin, 1) = moessbauerParams%hypFineContribs(:, itype, ispin, 1) &
                      + denmatrix(ispin, ispin, itype)%hff_contact(radfun(itype), atoms, itype, ispin)
                   moessbauerParams%hypFineContribs(:, itype, ispin, 2) = moessbauerParams%hypFineContribs(:, itype, ispin, 2) &
-                     + denmatrix(ispin, ispin, itype)%hff_dipolar(radfun(itype), atoms, sphhar, sym, itype, ispin)
+                     + denmatrix(ispin, ispin, itype)%hff_dipolar(radfun(itype), atoms, sphhar, sym, itype, ispin, &
+                                                                  priv_spin_axis(noco, nococonv, itype))
                END DO
             END DO
          END IF
@@ -519,6 +585,27 @@ CONTAINS
       CALL timestop("cdnval")
 
    END SUBROUTINE cdnval
+
+   FUNCTION priv_spin_axis(noco, nococonv, itype) RESULT(spinAxis)
+      ! Spin quantization axis of atom type itype in the global frame (as in orbMoments)
+      TYPE(t_noco),     INTENT(IN) :: noco
+      TYPE(t_nococonv), INTENT(IN) :: nococonv
+      INTEGER,          INTENT(IN) :: itype
+      REAL                         :: spinAxis(3)
+
+      REAL :: theta, phi
+
+      theta = 0.0
+      phi = 0.0
+      IF (noco%l_noco) THEN
+         theta = nococonv%beta(itype)
+         phi = nococonv%alph(itype)
+      ELSE IF (noco%l_soc) THEN
+         theta = nococonv%theta
+         phi = nococonv%phi
+      END IF
+      spinAxis = (/SIN(theta)*COS(phi), SIN(theta)*SIN(phi), COS(theta)/)
+   END FUNCTION priv_spin_axis
 
    SUBROUTINE priv_sym_clmom(sym, cell, L)
       ! Symmetrize the orbital moment pseudovector L over all crystal symmetry

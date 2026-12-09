@@ -9,7 +9,7 @@ MODULE m_grdrsis
   USE m_types_cell
   IMPLICIT NONE
   PRIVATE
-  INTEGER,PARAMETER :: ndvgrd=6 ! this should be consistent across GGA derivative routines
+  INTEGER,PARAMETER :: ndvgrd=5 ! centred stencil: a one-sided one breaks the crystal symmetry
   PUBLIC grdrsis
   !.....-----------------------------------------------------------------
   !     evaluates gradient of an interstitial function in real space 

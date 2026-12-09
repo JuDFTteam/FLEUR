@@ -123,6 +123,9 @@ CONTAINS
 
                !---> update hamiltonian and overlap matrices
                IF (iSpinPr==iSpin) THEN
+                  CALL timestart("hsvac: S update")
+                  !$OMP PARALLEL DO DEFAULT(shared) SCHEDULE(dynamic,4) &
+                  !$OMP& PRIVATE(ikG,ikG0,ikG2,ikGPr,sij,apw_lo)
                   DO ikG = fmpi%n_rank + 1, lapw%nv(iSpin), fmpi%n_size
                      ikG0 = (ikG-1)/fmpi%n_size + 1 !local column index
                      ikG2 = map2(ikG,iSpin)
@@ -157,14 +160,19 @@ CONTAINS
                      !Diagonal term of Overlap matrix, Hamiltonian later
                      sij = CONJG(a(ikG,iSpin))*a(ikG,iSpin) + CONJG(b(ikG,iSpin))*b(ikG,iSpin)*ddnv(ikG2,iSpin)
                      IF (hmat(1,1)%l_real) THEN
-                        smat(igSpin,igSpin)%data_r(ikGPr,ikG0) = smat(igSpin,igSpin)%data_r(ikGPr,ikG0) + REAL(sij)
+                        smat(igSpin,igSpin)%data_r(ikG,ikG0) = smat(igSpin,igSpin)%data_r(ikG,ikG0) + REAL(sij)
                      ELSE
-                        smat(igSpin,igSpin)%data_c(ikGPr,ikG0) = smat(igSpin,igSpin)%data_c(ikGPr,ikG0) + CONJG(sij)
+                        smat(igSpin,igSpin)%data_c(ikG,ikG0) = smat(igSpin,igSpin)%data_c(ikG,ikG0) + CONJG(sij)
                      END IF
                   END DO
+                  !$OMP END PARALLEL DO
+                  CALL timestop("hsvac: S update")
                END IF
 
                !--->    hamiltonian update
+               CALL timestart("hsvac: H update")
+               !$OMP PARALLEL DO DEFAULT(shared) SCHEDULE(dynamic,4) &
+               !$OMP& PRIVATE(ikG,ikG0,ikG2,ikGPr,ikGPr2,hij)
                DO ikG = fmpi%n_rank+1,lapw%nv(iSpin),fmpi%n_size
                   ikG0 = (ikG-1)/fmpi%n_size + 1 !local column index
                   ikG2 = map2(ikG,iSpin)
@@ -183,6 +191,8 @@ CONTAINS
                      END IF
                   END DO
                END DO
+               !$OMP END PARALLEL DO
+               CALL timestop("hsvac: H update")
                !--->    end of loop over different parts of the potential matrix
             END DO
             !---> end of loop over vacua

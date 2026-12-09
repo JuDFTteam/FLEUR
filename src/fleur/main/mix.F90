@@ -16,6 +16,7 @@ MODULE m_mix
    use m_juDFT
    use m_constants
    use m_cdn_io
+   use m_dfpt_cdn_io, only: writeDfptDensity
    use m_stmix
    use m_broyden
    use m_qfix
@@ -25,6 +26,7 @@ MODULE m_mix
    use m_kerker
    use m_pulay
    use m_a_pulay
+   use m_anderson_sf
    use m_types_mixvector
    use m_distance
    use m_mixing_history
@@ -53,7 +55,7 @@ contains
   SUBROUTINE mix_charge( field,   fmpi,&
        stars, atoms, sphhar, vacuum, input, sym, cell, noco, nococonv,&
          archiveType, xcpot, iteration, inDen, outDen, results, coreDen, l_runhia, sliceplot,&
-         dfpt_tag, inTau, outTau)
+         dfpt_tag, inTau, outTau, dfpt_qvec)
 
     implicit none
 
@@ -81,7 +83,8 @@ contains
 
     
     type(t_potden), OPTIONAL , intent(inout) :: coreDen
-    CHARACTER(len=20), OPTIONAL, INTENT(IN) :: dfpt_tag
+    CHARACTER(len=*), OPTIONAL, INTENT(IN) :: dfpt_tag
+    REAL,             OPTIONAL, INTENT(IN) :: dfpt_qvec(3)
     ! MetaGGA kinetic energy densities: mixed with the coefficients of the density (passive)
     type(t_potden), OPTIONAL, INTENT(INOUT) :: inTau, outTau
 
@@ -91,6 +94,9 @@ contains
     TYPE(t_mixvector)                :: fsm_mag
     LOGICAL                          :: l_densitymatrix, l_firstItU, l_firstItV, l_densitymatrixV, ldavLinMix, l_dfpt
     INTEGER                          :: it,maxiter
+    REAL                             :: sf_new_mode_eig,sf_step_rel,sf_push_rel,sf_res_along_dir_rel
+    INTEGER                          :: sf_escape_state
+    LOGICAL                          :: sf_restart
     INTEGER                          :: indStart_noDenmatmixing, indEnd_noDenmatmixing
     LOGICAL                          :: l_exist
 
@@ -132,7 +138,7 @@ contains
     IF (.NOT.l_dfpt) THEN
       CALL mixing_history_open(fmpi,input%maxiter)
     ELSE
-      CALL mixing_history_open(fmpi,input%maxiter,dfpt_tag)
+      CALL mixing_history_open(fmpi,input%maxiter,dfpt_history_basename(dfpt_tag))
     END IF
 
     CALL timestop("read history")
@@ -169,7 +175,9 @@ contains
                     stars, atoms, sphhar, vacuum, input, sym, cell, noco, nococonv,&
                       inDen, outDen, fsm(it) )
        !Store modified density in history
+       CALL timestart("kerker: history_store")
        CALL mixing_history_store(fsm(it))
+       CALL timestop("kerker: history_store")
        CALL timestop("Preconditioner")
     END IF
 
@@ -189,6 +197,14 @@ contains
        IF (fmpi%irank==0) WRITE(oUnit, fmt='(a,f10.5,a,i0)' ) &
             'GENERALIZED ANDERSON MIXING: alpha=',input%alpha," History-length=",it-1
        Call broyden(input%alpha,fsm,sm,l_dfpt)
+    CASE(6)
+       CALL anderson_sf(input%alpha,fsm,sm,l_dfpt,sf_new_mode_eig,sf_step_rel,sf_restart,sf_escape_state, &
+                        sf_push_rel,sf_res_along_dir_rel)
+       IF (fmpi%irank==0) WRITE(oUnit, fmt='(a,f10.5,a,i0,a,es10.3,a,es10.3,a,i0,a,es10.3,a,f8.4,a,l1)' ) &
+            'SADDLE-FREE ANDERSON MIXING: alpha=',input%alpha," History-length=",it-1, &
+            " new unstable mode=",sf_new_mode_eig," step/(alpha*|F|)=",sf_step_rel," escape state=",sf_escape_state, &
+            " push/(alpha*|F|)=",sf_push_rel," F_u/F_u,max=",sf_res_along_dir_rel," history restarted=",sf_restart
+       IF (sf_restart) CALL mixing_history_limit(1)
     CASE(9)
        IF (fmpi%irank==0) WRITE(oUnit, fmt='(a,f10.5,a,i0,a,i0)' ) &
             'PULAY MIXING: alpha=',input%alpha," History-length=",it-1,"/",input%maxiter
@@ -295,13 +311,7 @@ contains
                1,results%last_distance,results%ef,results%last_mmpmatDistance,results%last_occDistance,.TRUE.,inDen,b_constr=nococonv%b_con)
           CALL writeCoreDensity(input,atoms,outDen%mtCore,inDen%tec,inDen%qint)
        ELSE
-          INQUIRE(file=trim(dfpt_tag)//"_old.hdf",exist=l_exist)
-          IF (l_exist) CALL system("rm "//trim(dfpt_tag)//"_old.hdf")
-          INQUIRE(file=trim(dfpt_tag)//".hdf", exist=l_exist)
-          IF (l_exist) CALL system("mv "//trim(dfpt_tag)//".hdf "//trim(dfpt_tag)//"_old.hdf")
-          CALL writeDensity(stars,noco,vacuum,atoms,cell,sphhar,input,sym ,archiveType,CDN_INPUT_DEN_const,&
-               1,results%last_distance,results%ef,results%last_mmpmatDistance,results%last_occDistance,.TRUE.,inDen,inFilename=dfpt_tag)
-          IF (l_exist) CALL system("rm "//trim(dfpt_tag)//"_old.hdf")
+          CALL writeDfptDensity(stars,noco,vacuum,atoms,cell,sphhar,input,sym,archiveType,dfpt_tag,dfpt_qvec,results%last_distance,results%ef,inDen)
        END IF
     END IF
 

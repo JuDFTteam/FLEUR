@@ -14,8 +14,10 @@ module m_dfpt_postprocess_pot
 
     USE m_constants
     USE m_cdn_io
+    USE m_dfpt_cdn_io, ONLY: dfptDensityArchiveName, readDfptDensity
     USE m_make_stars
     USE m_dfpt_dynmat_eig
+    USE m_dfpt_dynmat_io
     USE m_eigen
     USE m_dfpt_vgen
     USE m_dfpt_elph_mat
@@ -40,13 +42,13 @@ module m_dfpt_postprocess_pot
     
     implicit none
     PRIVATE
-    PUBLIC :: dfpt_postprocess_elph, read_dynmats
+    PUBLIC :: dfpt_postprocess_elph
 
 
 contains 
 
     subroutine dfpt_postprocess_elph(fmpi,fi,stars,sphhar,xcpot,forcetheo,enpara,nococonv,hybdat, &
-                                  rho, vTot, vxc,results,eig_id,resultsq,q_eig_id,l_real)
+                                  rho, vTot, vxc,results,eig_id,resultsq,q_eig_id,l_real,sym_full)
 
 
         type(t_mpi), intent(in)       :: fmpi
@@ -66,6 +68,7 @@ contains
 
         integer, intent(in) :: eig_id, q_eig_id
         logical, intent(in) :: l_real
+        type(t_sym), intent(in), optional :: sym_full ! symmetry of a desymmetrized input, unfolds fi%dfpt%qvec
 
         type(t_hub1data) :: hub1data
         type(t_stars) :: starsq
@@ -82,21 +85,20 @@ contains
         complex, allocatable :: lambda(:,:,:,:)
         integer, allocatable :: mapped_kpt(:,:)
         real,    allocatable :: eig_win(:,:)
-        complex, allocatable :: gmatCartBZ(:,:,:,:,:,:) ! (nu',nu,kpoints,jsp,iPerturb,iQfull)
+        complex, allocatable :: gmatCartBZ(:,:,:,:,:,:) ! (nu',nu,local kpoints,jsp,iPerturb,iQfull)
+        integer, allocatable :: k_list_inv(:)           ! inverse of fmpi%k_list: local slot of a global k, returns 0 if k is not on this rank
 
 
         type(t_potden) :: grRho3(3), grVtot3(3), grVext3(3), grVc3(3),grgrVext3x3(3,3)
 
         integer :: ikpt, iQ ,iDir, iDtype, iPerturb ,iArray, iMode, killcont(6), bandWindowSize
         integer :: bandWindow(2)
-        logical :: l_dummy , l_exist
         complex :: pref 
         complex, allocatable :: dynMats(:,:,:) 
         complex, allocatable :: gmatCart(:,:,:,:,:,:) ! (nu',nu,kpoints,jsp,iPerturb,iQ)
         integer, allocatable :: q_list(:)
 
-        character(len=20) :: dfpt_tag
-        character(len=100)  :: filename
+        character(len=64) :: dfpt_tag
 
 #ifdef CPP_MPI 
         integer :: ierr
@@ -147,7 +149,7 @@ contains
                 call timestart("dynMat IO")
                 ! Read in eigenvectors and eigenvalues for given q-point
                 ! Be careful only irank 0 has eigenVals and eigenVecs allocated 
-                call read_dynmats(fi%atoms%nat,iQ,dynMats(:,:,iQ))
+                call read_dynmat_q("dynmat.hdf", iQ, dynMats(:,:,iQ))
                 call timestop("dynMat IO")
             end if 
 
@@ -156,12 +158,12 @@ contains
                 do iDir = 1 , 3
                     call timestart("Dirloop")
                     
-                    write(dfpt_tag,'(a1,i0,a2,i0,a2,i0)') 'q', q_list(iQ), '_b', iDtype, '_j', iDir
+                    dfpt_tag = dfptDensityArchiveName(sternheimerJob%kind_name(), q_list(iQ), iDtype, iDir)
                     
                     iPerturb = iDir+3*(iDtype-1)
 
 
-                    call make_stars(starsq, fi%sym, fi%atoms, fi%vacuum, sphhar, fi%input, fi%cell, fi%noco, fmpi, fi%dfpt%qvec%bk(:,iQ), iDtype, iDir,sternheimerJob%l_efield)
+                    call make_stars(starsq, fi%sym, fi%atoms, fi%vacuum, sphhar, fi%input, fi%cell, fi%noco, fmpi, fi%dfpt%qvec%bk(:,iQ), iDtype, iDir,sternheimerJob)
                     starsq%ufft = stars%ufft
 
                     call den1%init(starsq, fi%atoms, sphhar, fi%vacuum, fi%noco, fi%input%jspins, POTDEN_TYPE_POTTOT, l_dfpt=.TRUE.)
@@ -175,12 +177,8 @@ contains
                         call timestart("den1 IO")
                         ! We write out the density response in the sternheimer iteration 
                         ! read in the densities
-                        filename = trim(dfpt_tag)
-                        inquire(file=trim(filename)//".hdf",EXIST=l_exist)
-                        if (l_exist) call readDensity(starsq, fi%noco, fi%vacuum, fi%atoms, fi%cell, sphhar, &
-                                                    fi%input, fi%sym, CDN_ARCHIVE_TYPE_CDN1_const, CDN_INPUT_DEN_const, 0, &
-                                                    dummy_results%ef, dummy_results%last_distance, l_dummy, den1,  &
-                                                    inFilename=trim(filename))
+                        call readDfptDensity(starsq, fi%noco, fi%vacuum, fi%atoms, fi%cell, sphhar, fi%input, fi%sym, CDN_ARCHIVE_TYPE_CDN1_const, &
+                                             dfpt_tag, fi%dfpt%qvec%bk(:,iQ), dummy_results%ef, dummy_results%last_distance, den1)
                         call timestop("den1 IO")
                         
                         ! add the gradient to the density that we store
@@ -224,12 +222,16 @@ contains
 #endif
 
         ! Symmetry unfolding of the el-ph elements onto the full q Brillouin zone.
-        ! Without fullsym_inp.xml the input mesh and its group are used, where the
+        ! Without sym_full and fullsym_inp.xml the input mesh and its group are used, where the
         ! unfolding degenerates to a copy plus the time-reversal partners.
         inquire(file="fullsym_inp.xml",EXIST=l_fullsym)
 
         call timestart("elph symmetry unfolding")
-        if (l_fullsym) then
+        if (present(sym_full)) then
+            sym_qpts = sym_full
+            qpts = fi%dfpt%qvec
+            call dfpt_check_sym_full(fi, sym_qpts)
+        else if (l_fullsym) then
             if (fmpi%irank==0) write(*,*) "fullsym_inp.xml found: unfolding el-ph elements onto the full q BZ"
             call dfpt_read_fullsym(fmpi,fi,sym_qpts,qpts)
         else
@@ -237,70 +239,34 @@ contains
             qpts = fi%dfpt%qvec
         end if
 
-        allocate(gmatCartBZ(bandWindowSize,bandWindowSize,fi%kpts%nkpt,fi%input%jspins,3*fi%atoms%nat,qpts%nkptf))
+        ! gmatCartBZ is distributed over the k-points of fmpi%k_list
+        if (fmpi%n_size > 1) call juDFT_error("el-ph unfolding requires one MPI task per k-point (n_size=1)", &
+                                              hint="Use at most as many MPI tasks as k-points", calledby="dfpt_postprocess_elph")
+        allocate(k_list_inv(fi%kpts%nkpt), source=0)
+        k_list_inv(fmpi%k_list) = [(ikpt, ikpt = 1, size(fmpi%k_list))]
+
+        allocate(gmatCartBZ(bandWindowSize,bandWindowSize,size(fmpi%k_list),fi%input%jspins,3*fi%atoms%nat,qpts%nkptf))
         gmatCartBZ = cmplx(0.0,0.0)
 
         ! Construct the phases between rotation and what the solver at k' produced
         do ispin = 1 , fi%input%jspins
             call dfpt_build_lambda(fi,sym_qpts,fmpi,enpara,vTot,nococonv,stars,eig_id,ispin,bandWindow,lambda,mapped_kpt,eig_win)
             if (fmpi%irank==0) call dfpt_check_lambda(fi,lambda,eig_win,1e-6)
-            call dfpt_unfold_gmat(fi,sym_qpts,qpts,ispin,lambda,mapped_kpt,gmatCart,gmatCartBZ)
+            call dfpt_unfold_gmat(fi,sym_qpts,qpts,ispin,lambda,mapped_kpt,fmpi%k_list,k_list_inv,gmatCart,gmatCartBZ)
             deallocate(lambda,mapped_kpt,eig_win)
         end do
         call timestop("elph symmetry unfolding")
 
+        
         ! Perform Wannier interpolation
         if (fi%wannierlib%l_wannierize) then
             call timestart("Wannier Interpolation elph")
             if (fmpi%irank==0) write(*,*) "Starting the interpolation of the matrix element"
-            call el_ph_wannier(fmpi,fi,results,dynMats,gmatCartBZ,qpts,sym_qpts)
+            call el_ph_wannier(fmpi,fi,results,dynMats,gmatCartBZ,qpts,sym_qpts,fmpi%k_list)
             call timestop("Wannier Interpolation elph")
         end if
 
     end subroutine dfpt_postprocess_elph
-
-
-    subroutine read_dynmats(natoms,iQ,dynMat)
-
-        integer, intent(in) :: natoms
-        integer, intent(in)  :: iQ
-        complex, intent(out) :: dynMat(:,:) 
-
-        integer :: iread 
-        character(len=100) :: trash 
-        real,allocatable    :: numbers(:,:)
-
-        allocate(numbers(3*natoms,6*natoms))
-        numbers = 0.0
-        if (iQ<=9) then
-            open( 3001, file="dynMatq=000"//int2str(iQ), status="old")
-        else if (iQ<=99) then  
-            open( 3001, file="dynMatq=00"//int2str(iQ), status="old")
-        else if (iQ<=999) then
-            open( 3001, file="dynMatq=0"//int2str(iQ), status="old")
-        else 
-            open( 3001, file="dynMatq="//int2str(iQ), status="old")
-        end if 
-
-        
-        do iread = 1, 3 + 3*natoms !Loop over dynmat rows
-            if (iread<4) then
-                read( 3001,*) trash
-            else
-                read( 3001,*) numbers(iread-3,:)
-                dynMat(iread-3,:) = cmplx(numbers(iread-3,::2),numbers(iread-3,2::2))
-            end if
-        end do ! iread
-        close(3001)
-
-
-
-    end subroutine read_dynmats
-
-
-
-
-
 
 
 end module m_dfpt_postprocess_pot

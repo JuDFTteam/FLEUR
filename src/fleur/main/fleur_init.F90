@@ -160,6 +160,7 @@ CONTAINS
 
       ALLOCATE (t_xcpot_inbuild::xcpot)
       !Only PE==0 reads the fi%input and does basic postprocessing
+      CALL timestart("init: read+bcast input")
       IF (fmpi%irank .EQ. 0) THEN
          CALL fleurinput_read_xml(outxmlFileID, filename_add_loc, cell=fi%cell, sym=fi%sym, atoms=fi%atoms, input=fi%input, noco=fi%noco, vacuum=fi%vacuum, field=fi%field, &
                                   sliceplot=fi%sliceplot, banddos=fi%banddos, xas=fi%xas, mpinp=fi%mpinp, hybinp=fi%hybinp, coreSpecInput=fi%coreSpecInput, &
@@ -174,11 +175,13 @@ CONTAINS
       CALL fleurinput_mpi_bc(fi%cell, fi%sym, fi%atoms, fi%input, fi%noco, fi%vacuum, fi%field, &
                              fi%sliceplot, fi%banddos, fi%xas, fi%mpinp, fi%hybinp,   fi%coreSpecInput, &
                              Xcpot, Forcetheo_data, fi%kpts, Enparaxml, fi%gfinp, fi%hub1inp, fmpi%Mpi_comm, fi%dfpt, wannierlib=fi%wannierlib)
+      CALL timestop("init: read+bcast input")
       !Remaining init is done using all PE
+      CALL timestart("init: structure/sphhar/lapw_dim")
       !Checks that emit a warning and continue must run here, not in fleurinput_postprocess above: see check_input_switches_all_pe.
       CALL check_input_switches_all_pe(fi%input, fi%hybinp, fi%mpinp)
+      CALL check_bfield(fi%field, fi%noco, fi%atoms, fi%sym, fi%cell)
       call make_xcpot(fmpi, xcpot, fi%atoms, fi%input)
-      if (fi%noco%l_noco.and..not.xcpot%vxc_is_LDA()) call judft_warn("Noco should be used only with LDA",hint="GGA calculations and l_noco=T can be very error prone due.")
       CALL nococonv%init(fi%noco)
       CALL nococonv%init_ss(fi%noco, fi%atoms)
       !CALL ylmnorm_init(MAX(fi%atoms%lmaxd, 2*fi%hybinp%lexp))
@@ -194,6 +197,8 @@ CONTAINS
       CALL fi%input%init(fi%noco, fi%hybinp%l_hybrid,fi%sym%invs,fi%atoms%n_denmat,fi%atoms%n_hia,lapw_dim_nbasfcn)
      
       CALL fi%hybinp%init(fi%atoms, fi%cell, fi%input,   fi%sym, xcpot)
+      CALL timestop("init: structure/sphhar/lapw_dim")
+      CALL timestart("init: kpts/tetra/misc")
       l_timeReversalCheck = .FALSE.
       IF(.NOT.fi%banddos%band.AND..NOT.fi%banddos%dos) THEN
          IF(fi%noco%l_soc.OR.fi%noco%l_ss) l_timeReversalCheck = .TRUE.
@@ -209,6 +214,7 @@ CONTAINS
       !At some point this should be enabled for fi%noco as well
       IF (.NOT. fi%noco%l_noco) &
          CALL transform_by_moving_atoms(fmpi, stars,fi%atoms, fi%vacuum, fi%cell, fi%field, fi%sym, sphhar, fi%input,   fi%noco, nococonv)
+      CALL timestop("init: kpts/tetra/misc")
 
       !
       !--> determine more dimensions
@@ -223,7 +229,9 @@ CONTAINS
       END IF
 
       !Finalize the fmpi setup
+      CALL timestart("init: setupMPI")
       IF (.NOT. l_skip_setupmpi_loc) CALL setupMPI(fi%kpts%nkpt, fi%input%neig, nbasfcn, fmpi, fi%input%l_real, fi%noco%l_noco)
+      CALL timestop("init: setupMPI")
 
       !Collect some usage info
       CALL add_usage_data("A-Types", fi%atoms%ntype)

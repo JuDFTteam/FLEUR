@@ -27,6 +27,7 @@ module m_dfpt_born_effcharge
     USE m_types_sternheimerjob
     USE m_types_xcpot
     USE m_juDFT
+    USE m_dfpt_data_io, only: write_dfpt_bec
     
 
 
@@ -107,7 +108,7 @@ contains
                 CALL starsq_vextpho%reset_stars()
                 print*,"shape(q_vec)",shape(fi%dfpt%qvec_efield)
                 qvec_int= 0.0!fi%dfpt%qvec_efield(1,:)
-                CALL make_stars(starsq_vextpho, fi%sym, fi%atoms, fi%vacuum, sphhar, fi%input, fi%cell, fi%noco, fmpi, qvec_int, iDtype, iDir)
+                CALL make_stars(starsq_vextpho, fi%sym, fi%atoms, fi%vacuum, sphhar, fi%input, fi%cell, fi%noco, fmpi, qvec_int, iDtype, iDir, sternheimerJob)
                 starsq_vextpho%ufft = stars%ufft
 
                 CALL den1_dummy%init(starsq, fi%atoms, sphhar, fi%vacuum, fi%noco, fi%input%jspins, POTDEN_TYPE_DEN, l_dfpt=.TRUE.)
@@ -354,26 +355,22 @@ contains
         
         atom_string = 'atom No:'
 
-        open( 111, file="born_eff_charge", status='replace', action='write', form='formatted')
-        write(*,*) '-------------------------' 
-        write(*,*) "Born Effective Charge" 
+        write(*,*) '-------------------------'
+        write(*,*) "Born Effective Charge"
         do iDType = 1, fi%atoms%ntype
             !write(*, '(A,I4,1X,A)', ADVANCE='NO') atom_string, iDType,fi%atoms%speciesName(iDType)
             write(*,'(A,I4,1X,A)') atom_string, iDType,fi%atoms%speciesName(iDType)
-            write(111,'(A,I4,1X,A)') atom_string, iDType,fi%atoms%speciesName(iDType)
             do iDir = 1,3
                 do j = 1,2
-                    write(111,'(es16.8)', ADVANCE='NO') real(born_eff_charge(iDType,iDir,j)) 
-                    write(111, '(A)', ADVANCE='NO') ' ' 
                     write(*,'(es16.8)', ADVANCE='NO') real(born_eff_charge(iDType,iDir,j))
-                    write(*, '(A)', ADVANCE='NO') ' ' 
+                    write(*, '(A)', ADVANCE='NO') ' '
                 end do
-            write(111,'(es16.8)')real(born_eff_charge(iDType,iDir,3))
             write(*,'(es16.8)')real(born_eff_charge(iDType,iDir,3))
             end do
         end do
-        close(111)
-        write(*,*) '-------------------------' 
+        write(*,*) '-------------------------'
+
+        call write_dfpt_bec(fi%atoms, real(born_eff_charge))
 
         !save in out.xml
         CALL openXMLElementNoAttributes('DFPTEfield')

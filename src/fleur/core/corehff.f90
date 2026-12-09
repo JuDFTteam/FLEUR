@@ -6,7 +6,7 @@
 MODULE m_corehff
 
    USE m_constants
-   USE m_rsimp
+   USE m_intgr, ONLY: intgr3
    IMPLICIT NONE
    PRIVATE
    PUBLIC :: corehff
@@ -41,7 +41,7 @@ MODULE m_corehff
 
       INTEGER n
 
-      REAL e0, a0, cautog
+      REAL e0, a0, cautog, bint
       REAL ame(2,2),rint(mrad)
       
       a0 = bohr_to_angstrom_const * 1.0e-8
@@ -67,7 +67,9 @@ MODULE m_corehff
                       (gck(1,s,n)*fck(2,s,n)+fck(1,s,n)*gck(2,s,n)) * ame(1,2)
          END DO
       END IF
-      bhf = -cautog*rsimp(mrad,rint,rc,jtop,dx)*0.001
+      ! intgr3 includes [0,r(1)], where G*F ~ r**(2*gamma-2) for j=1/2
+      CALL intgr3(rint(1:jtop),rc(1:jtop),dx,jtop,bint)
+      bhf = -cautog*bint*0.001
 !      write(oUnit,'(''hf='',e14.7)') BHF
 
    END SUBROUTINE corehff

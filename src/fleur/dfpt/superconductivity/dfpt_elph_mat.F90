@@ -20,6 +20,7 @@ MODULE m_dfpt_elph_mat
 
     USE m_constants
     USE m_npy 
+    USE m_dfpt_eigen, ONLY: real_to_cmplx
     USE m_dfpt_eigen_hssetup
     USE m_util
     USE m_types_mpimat
@@ -97,6 +98,7 @@ CONTAINS
         REAL :: bkpt(3) , bkqpt(3)
         REAL, ALLOCATABLE :: eigk(:),eigq(:)
         COMPLEX, ALLOCATABLE :: gmatH(:,:),gmatS(:,:),tempVec(:),tempMat1(:)
+        COMPLEX, ALLOCATABLE :: zk(:,:), zq(:,:) ! complex copies of real eigenvectors at k and k+q
 
         INTEGER, ALLOCATABLE      :: ev_list(:), q_ev_list(:)
 
@@ -109,9 +111,6 @@ CONTAINS
         ! Get the (lm) matrix elements for V1 and H0
         CALL dfpt_tlmplm(fi%atoms,fi%sym,sphhar,fi%input,fi%noco,enpara,fi%hub1inp,hub1data,vTot,fmpi,tdV1,v1,.FALSE.)
         CALL local_ham(sphhar,fi%atoms,fi%sym,fi%noco,nococonv,enpara,fmpi,vTot,vx,inden,fi%input,fi%hub1inp,hub1data,td,alpha_hybrid=0.0,l_dfptmod=.TRUE.)
-
-#if !defined(_OPENACC) && !defined(__NVCOMPILER)
-!nvhpc fails here with ICE
 
         DO jsp = 1, merge(1,fi%input%jspins,fi%noco%l_noco)
             DO nk_i = 1, size(fmpi%k_list)
@@ -166,6 +165,11 @@ CONTAINS
                 CALL read_eig(eig_id, nkqpt, jsp, list=q_ev_list, neig=neigq, eig=eigq, zmat=zMatq)
                 CALL timestop("Read eigenstuff at k/k+q")
 
+                ! Real eigenvectors are used via complex copies in zgemv; MATMUL on
+                ! data_r sections of CLASS(t_mat) gives an nvfortran ICE
+                IF (l_real) CALL real_to_cmplx(zMatk%data_r, zk)
+                IF (zMatq%l_real) CALL real_to_cmplx(zMatq%data_r, zq)
+
 
                 ! Construct the perturbed Hamiltonian and Overlap matrix perturbations:
                 CALL timestart("Setup of matrix perturbations")
@@ -197,13 +201,13 @@ CONTAINS
                 CALL timestart("Matrix multiplication")
                 DO nu = 1, nuWindow(2) 
                     IF (l_real) THEN ! l_real for zMatk
-                        tempVec(:nbasfcnq) = MATMUL(hmat%data_c,zMatk%data_r(:nbasfcn,nu))
+                        CALL CPP_zgemv('N',nbasfcnq,nbasfcn,CMPLX(1.0,0.0),hmat%data_c,nbasfcnq,zk(:nbasfcn,nu),1,CMPLX(0.0,0.0),tempVec,1)
                     ELSE
                         CALL CPP_zgemv('N',nbasfcnq,nbasfcn,CMPLX(1.0,0.0),hmat%data_c,nbasfcnq,zMatk%data_c(:nbasfcn,nu),1,CMPLX(0.0,0.0),tempVec,1)
                     END IF
                     
                     IF (zMatq%l_real) THEN ! l_real for zMatq
-                        tempMat1(:nuWindow(2)) = MATMUL(TRANSPOSE(zMatq%data_r),tempvec)
+                        CALL CPP_zgemv('T',nbasfcnq,nuWindow(2),CMPLX(1.0,0.0),zq,nbasfcnq,tempvec,1,CMPLX(0.0,0.0),tempMat1,1)
                     ELSE
                         CALL CPP_zgemv('C',nbasfcnq,nuWindow(2),CMPLX(1.0,0.0),zmatq%data_c,nbasfcnq,tempvec,1,CMPLX(0.0,0.0),tempMat1,1)
                     END IF
@@ -214,13 +218,13 @@ CONTAINS
                     gmatH(:nuWindow(2),nu) = tempMat1(:nuWindow(2))
 
                     IF (l_real) THEN ! l_real for zMatk
-                        tempVec(:nbasfcnq) = MATMUL(smat%data_c,zMatk%data_r(:nbasfcn,nu))
+                        CALL CPP_zgemv('N',nbasfcnq,nbasfcn,CMPLX(1.0,0.0),smat%data_c,nbasfcnq,zk(:nbasfcn,nu),1,CMPLX(0.0,0.0),tempVec,1)
                     ELSE
                         CALL CPP_zgemv('N',nbasfcnq,nbasfcn,CMPLX(1.0,0.0),smat%data_c,nbasfcnq,zMatk%data_c(:nbasfcn,nu),1,CMPLX(0.0,0.0),tempVec,1)
                     END IF
 
                     IF (zMatq%l_real) THEN ! l_real for zMatq
-                        tempMat1(:nuwindow(2)) = MATMUL(TRANSPOSE(zMatq%data_r),tempvec)
+                        CALL CPP_zgemv('T',nbasfcnq,nuWindow(2),CMPLX(1.0,0.0),zq,nbasfcnq,tempvec,1,CMPLX(0.0,0.0),tempMat1,1)
                     ELSE
                         CALL CPP_zgemv('C',nbasfcnq,nuWindow(2),CMPLX(1.0,0.0),zmatq%data_c,nbasfcnq,tempvec,1,CMPLX(0.0,0.0),tempMat1,1)
                     END IF
@@ -254,6 +258,8 @@ CONTAINS
                 IF (ALLOCATED(gmatS)) DEALLOCATE(gmatS)
                 IF (ALLOCATED(tempVec)) DEALLOCATE(tempVec)
                 IF (ALLOCATED(tempMat1)) DEALLOCATE(tempMat1)
+                IF (ALLOCATED(zk)) DEALLOCATE(zk)
+                IF (ALLOCATED(zq)) DEALLOCATE(zq)
                 IF (ALLOCATED(zMatk)) THEN
                     CALL zMatk%free()
                     DEALLOCATE(zMatk)
@@ -269,9 +275,6 @@ CONTAINS
 
             END DO !nk_i
         END DO !jsp
-#else
-        CALL juDFT_error("DFPT is not available in builds with the NVIDIA compiler", calledby="dfpt_elph_mat.F90")
-#endif
 
 #ifdef CPP_MPI
        CALL MPI_ALLREDUCE(MPI_IN_PLACE,gmatBuffer,size(gmatBuffer),MPI_DOUBLE_COMPLEX,MPI_SUM,fmpi%mpi_comm,ierr)
@@ -280,7 +283,7 @@ CONTAINS
 
     END SUBROUTINE construct_elph_element
 
-    subroutine el_ph_wannier(fmpi,fi,results,dynMats,gmatCart,qpts_q,sym_q)
+    subroutine el_ph_wannier(fmpi,fi,results,dynMats,gmatCart,qpts_q,sym_q,k_list)
         ! Builds the real-space (Wannier-gauge, q-independent) el-ph matrix element
         ! and either exports it as EPW restart files or interpolates the isotropic
         ! el-ph coupling and phonon linewidths onto the fine k/q mesh.
@@ -293,9 +296,10 @@ CONTAINS
         type(t_fleurinput) , intent(in) :: fi
         type(t_results),     intent(in) :: results
         complex,intent(in)              :: dynMats(:,:,:) !(3*nat,3*nat,nqcoarse)
-        complex,intent(in)              :: gmatCart(:,:,:,:,:,:) !(nu,nu',kpoints,spin,iPerturb,iQfull)
+        complex,intent(in)              :: gmatCart(:,:,:,:,:,:) !(nu,nu',local kpoints,spin,iPerturb,iQfull)
         type(t_kpts), intent(in)        :: qpts_q
         type(t_sym),  intent(in)        :: sym_q
+        integer, intent(in)             :: k_list(:) ! global k index of each local k slot of gmatCart
 
         complex, allocatable :: U_full(:,:,:,:) !(num_bands,num_wann,ikpt,jspin)
         type(t_wann_ft), allocatable :: gmatRealspace(:,:) !(3*nat, jspins) q-independent forward transforms
@@ -306,6 +310,9 @@ CONTAINS
         ! Full Wannier gauge matrix: disentanglement (U_dis) composed with Wannierization (U_mat).
         num_bands = fi%wannierlib%max_band - fi%wannierlib%min_band + 1
         num_wann  = fi%wannierlib%num_wann
+        if (.not. allocated(results%U_mat)) call juDFT_error("Wannier gauge U_mat not available", calledby="el_ph_wannier")
+        if (num_bands > num_wann .and. .not. allocated(results%U_dis)) call juDFT_error("Wannier gauge U_dis not available", calledby="el_ph_wannier")
+        if (size(results%U_mat, 3) /= fi%kpts%nkptf) call juDFT_error("Wannier gauge U_mat does not match the k-mesh", calledby="el_ph_wannier")
         call timestart("Load Wannier U matrices")
         allocate(U_full(num_bands,num_wann,fi%kpts%nkptf,fi%input%jspins))
         if (num_bands > num_wann) then
@@ -319,12 +326,13 @@ CONTAINS
         end if
         call timestop("Load Wannier U matrices")
 
-        ! Construct the realspace representation 
+        ! Construct the realspace representation
         call timestart("Forward FT elph-element")
         allocate(gmatRealspace(3*fi%atoms%nat, fi%input%jspins))
         do iMode = 1 , 3*fi%atoms%nat
             do ispin = 1 , fi%input%jspins
-                call wannier_matrixq_forward(fi,gmatCart(:,:,:,ispin,iMode,:),U_full(:,:,:,ispin),fi%kpts,qpts_q,gmatRealspace(iMode,ispin))
+                call wannier_matrixq_forward(fi,gmatCart(:,:,:,ispin,iMode,:),U_full(:,:,:,ispin),fi%kpts,qpts_q,gmatRealspace(iMode,ispin), &
+                                             k_list=k_list,mpi_comm=fmpi%mpi_comm,iAtom=(iMode-1)/3+1)
             end do !ispin
         end do !iMode
         call timestop("Forward FT elph-element")
@@ -486,8 +494,8 @@ CONTAINS
             call interpolate_dynmat(fi%atoms,sym_q,fi%cell,qpts_q,dynMats,fi%dfpt%l_WSinterpol,qsingle,dynMat_interpol)
             call timestop("Dynmat Interpolation")
             call timestart("Dynmat diagonalization")
-            call DiagonalizeDynMat(fi%atoms, qvec, fi%dfpt%calcEigenVec, dynMat_interpol(:,:,1), eigenValsQ, eigenVecs, iQ, .true., &
-                                   'band', .false., l_writeOutput=.false.)
+            call hermitize_scale_dynmat(fi%atoms, dynMat_interpol(:,:,1))
+            call DiagonalizeDynMat(fi%atoms, qvec, dynMat_interpol(:,:,1), eigenValsQ, eigenVecs, .false.)
             call timestop("Dynmat diagonalization")
 
             nSurv = 0
@@ -627,14 +635,15 @@ CONTAINS
 
         integer :: iQc
         real,    allocatable :: wTmp(:)
-        complex, allocatable :: aTmp(:,:)
+        complex, allocatable :: aTmp(:,:), dynTmp(:,:)
 
         omegaMax = 0.0
         if (fi%dfpt%i_integration /= 1) return
 
         do iQc = 1, qpts_q%nkpt
-            call DiagonalizeDynMat(fi%atoms, qpts_q%bk(:,iQc), .false., dynMats(:,:,iQc), &
-                                   wTmp, aTmp, iQc, .true., "prescan", .false., .false.)
+            dynTmp = dynMats(:,:,iQc)
+            call hermitize_scale_dynmat(fi%atoms, dynTmp)
+            call DiagonalizeDynMat(fi%atoms, qpts_q%bk(:,iQc), dynTmp, wTmp, aTmp, .false.)
             omegaMax = max(omegaMax, maxval(sqrt(abs(wTmp))))
             deallocate(wTmp, aTmp)
         end do

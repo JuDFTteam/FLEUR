@@ -15,6 +15,7 @@ module m_dfpt_interpolation
     use m_fleur_init
     use m_dfpt_dynmat_fourier
     use m_dfpt_dynmat_eig
+    use m_dfpt_dynmat_io
     use m_make_dos
     use m_types_eigdos
     use m_types_banddos
@@ -24,12 +25,14 @@ module m_dfpt_interpolation
     use m_types_forcetheo
     use m_types_hybdat
     use m_types_kpts
+    use m_types_lapw
     use m_types_mpdata
     use m_types_mpi
     use m_types_nococonv
     use m_types_misc
     use m_types_sphhar
     use m_types_stars
+    use m_types_sym
     use m_types_xcpot
 
     implicit none 
@@ -38,13 +41,15 @@ module m_dfpt_interpolation
 
 contains 
 
-    subroutine dfpt_interpolation(fi,fmpi,nococonv,results)
-
+    subroutine dfpt_interpolation(fi,fmpi,nococonv,results,sym_full)
+        !! Fourier interpolation of the dynamical matrices of the irreducible q-mesh.
+        !! With sym_full the mesh fi%dfpt%qvec is unfolded with sym_full, otherwise symmetry and mesh are read from fullsym_inp.xml.
 
         type(t_fleurinput), intent(in) :: fi 
         type(t_mpi), intent(in)        :: fmpi
         type(t_nococonv), intent(in)   :: nococonv 
         type(t_results), intent(in)    :: results
+        type(t_sym), intent(in), optional :: sym_full
 
         ! Full symmetrized type variables:
         type(t_mpi)        :: fmpi_fullsym
@@ -61,18 +66,21 @@ contains
         class(t_forcetheo), allocatable :: forcetheo_fullsym
 
         type(t_kpts)  :: qpts
+        type(t_sym)   :: sym_q
         integer, allocatable :: q_list(:)
         
-        integer :: iQ, iread
+        integer :: iQ, iSpecial
+        integer :: nvd_save, nv2d_save, nbasfcn_save
 
-        ! for IO of dynMats
-        real    :: numbers(3*fi%atoms%nat,6*fi%atoms%nat)
-        character(len=100) :: trash, inp_pref
-        character(len=4)   :: dynfiletag
+        character(len=100) :: inp_pref
+        character(len=50)  :: label
+        character(len=:), allocatable :: dynfilename
+        logical :: l_sumrule
+        real    :: weight
 
         ! dynMat properties
         complex, allocatable   :: eigenFreqs(:), eigenVecs(:,:)
-        complex, allocatable   :: dyn_mat(:,:,:), dyn_mat_interp(:,:,:)
+        complex, allocatable   :: dyn_mat(:,:,:), dyn_mat_interp(:,:,:), dyn_mat_gamma(:,:,:)
         real,    allocatable   :: eigenVals(:), eigenValsFull(:,:,:)
 
 
@@ -91,27 +99,40 @@ contains
 
         ! determine the Job 
         if (fi%dfpt%l_band) then 
-            dynfiletag = "band"
+            dynfilename = "dynmat_band.hdf"
         else if (fi%dfpt%l_dos) then 
-            dynfiletag = "full"
+            dynfilename = "dynmat_dos.hdf"
         else
             call juDFT_error("Invalid option for post-procession of dynMatfiles.", calledby="dfpt_interpolation.F90")
         end if 
 
-        ! Read in the dynMats in the IBZ
-        ! We currently rely on a seperate set of files fullsym_* that contain the symmetry
-        ! Maybe we should change this in the future.
-        ! Read qpoints from fullsym_inp.xml and fullsym_kpts.xml
-        inp_pref = ADJUSTL("fullsym_")
-        fmpi_fullsym%l_mpi_multithreaded = fmpi%l_mpi_multithreaded
-        fmpi_fullsym%mpi_comm = fmpi%mpi_comm
-        ! Skip setupMPI: this fleur_init only re-reads the fullsym_ input set; the
-        ! parallel-solver setup it would otherwise do is never used here and fails
-        ! when the fullsym q-mesh does not factor evenly onto the MPI ranks.
-        call fleur_init(fmpi_fullsym, fi_fullsym, sphhar_fullsym, stars_fullsym, nococonv_fullsym, forcetheo_fullsym, &
-                        enpara_fullsym, xcpot_fullsym, results_fullsym, hybdat_fullsym, mpdata_fullsym, &
-                        inp_pref, l_skip_setupmpi=.true.)
-        qpts = fi_fullsym%kpts
+        if (present(sym_full)) then
+            sym_q = sym_full
+            qpts = fi%dfpt%qvec
+            if (.not. allocated(qpts%bkf)) call juDFT_error("The q-mesh has no full-BZ expansion.", calledby="dfpt_interpolation")
+        else
+            ! Read qpoints from fullsym_inp.xml and fullsym_kpts.xml
+            inp_pref = ADJUSTL("fullsym_")
+            fmpi_fullsym%l_mpi_multithreaded = fmpi%l_mpi_multithreaded
+            fmpi_fullsym%mpi_comm = fmpi%mpi_comm
+            ! Skip setupMPI: this fleur_init only re-reads the fullsym_ input set; the
+            ! parallel-solver setup it would otherwise do is never used here and fails
+            ! when the fullsym q-mesh does not factor evenly onto the MPI ranks.
+            ! fleur_init reruns lapw_dim on the fullsym k-set; keep the basis dimensions of the main run
+            nvd_save = lapw_dim_nvd
+            nv2d_save = lapw_dim_nv2d
+            nbasfcn_save = lapw_dim_nbasfcn
+            call fleur_init(fmpi_fullsym, fi_fullsym, sphhar_fullsym, stars_fullsym, nococonv_fullsym, forcetheo_fullsym, &
+                            enpara_fullsym, xcpot_fullsym, results_fullsym, hybdat_fullsym, mpdata_fullsym, &
+                            inp_pref, l_skip_setupmpi=.true.)
+            lapw_dim_nvd = nvd_save
+            lapw_dim_nv2d = nv2d_save
+            lapw_dim_nbasfcn = nbasfcn_save
+            qpts = fi_fullsym%kpts
+            sym_q = fi_fullsym%sym
+            ! dyn_mat is in the atom order of fi%atoms
+            call remap_fullsym_atoms(fi%atoms, fi_fullsym%atoms, sym_q)
+        end if
 
 
         IF (fi%dfpt%l_dos) allocate(eigenValsFull(3*fi%atoms%nat,fi%dfpt%qpts_interpol%nkpt,fi%input%jspins))
@@ -120,59 +141,66 @@ contains
         ALLOCATE(q_list(SIZE(qpts%bk,2)))
         q_list = (/(iQ, iQ=1,SIZE(qpts%bk,2), 1)/)
 
-        ALLOCATE(dyn_mat(3*fi%atoms%ntype,3*fi%atoms%ntype,SIZE(q_list)))
+        ALLOCATE(dyn_mat(3*fi%atoms%nat,3*fi%atoms%nat,SIZE(q_list)))
 
         dyn_mat = cmplx(0.0,0.0)
 
 
         if (fmpi%irank==0) then 
-            ! this was copied from dfpt.F90 durin refactor --> think about a more clever way
-            do iQ = 1, qpts%nkpt ! Loop over dynmat files to read
-                if (iQ<=9) THEN
-                    open( 3001, file="dynMatq=000"//int2str(iQ), status="old")
-                else if(iQ<=99) THEN 
-                    open( 3001, file="dynMatq=00"//int2str(iQ), status="old")
-                else 
-                    open( 3001, file="dynMatq=0"//int2str(iQ), status="old")
-                end if 
-                do iread = 1, 3 + 3*fi%atoms%nat ! Loop over dynmat rows
-                    if (iread<4) then
-                        read( 3001,*) trash
-                        write(*,*) iread, trash
-                    else
-                        read( 3001,*) numbers(iread-3,:)
-                        write(*,*) iread, numbers(iread-3,:)
-                        dyn_mat(iread-3,:,iQ) = cmplx(numbers(iread-3,::2),numbers(iread-3,2::2))
-                    end if
-                end do  ! iread
-                close(3001)
-            end do  ! iQ
+            do iQ = 1, qpts%nkpt
+                call read_dynmat_q("dynmat.hdf", iQ, dyn_mat(:,:,iQ))
+            end do
 
-            !subtract Long range part
-            !if (fi%dfpt%l_polar) then
-            !    do iQ = 1, qpts%nkpt
-            !        dyn_mat_NAC_q = cmplx(0.0,0.0)
-            !        call get_NAC_ewald(fi,qpts,stars_fullsym,dyn_mat_NAC_q,qpts%bk(:,iQ),iQ)
-            !        dyn_mat(:,:,iQ) = dyn_mat(:,:,iQ) - dyn_mat_NAC_q
-            !    end do
-            !end if
+            ! Gonze-Lee: only the analytic part is interpolated, the dipole-dipole part is added back at every target q
+            if (fi%dfpt%l_polar) call subtract_NAC(fi, qpts%bk(:,:qpts%nkpt), dyn_mat)
 
             ! Fourier-interpolate the coarse dynamical matrices onto the fine q-mesh
-            call interpolate_dynmat(fi_fullsym%atoms, fi_fullsym%sym, fi%cell, qpts, dyn_mat, &
+            call interpolate_dynmat(fi%atoms, sym_q, fi%cell, qpts, dyn_mat, &
                                     fi%dfpt%l_WSinterpol, fi%dfpt%qpts_interpol%bk, dyn_mat_interp, &
                                     l_bornhuang=fi%dfpt%l_bornhuang)
+            if (fi%dfpt%l_polar) call add_NAC(fi, fi%dfpt%qpts_interpol%bk, dyn_mat_interp, fi%dfpt%l_band)
+
+            ! The projection already imposes the translational rule on the force constants.
+            l_sumrule = fi%dfpt%l_sumrule_intp .and. .not. fi%dfpt%l_bornhuang
+            if (l_sumrule) then
+                ! The Gamma matrix is needed before the first fine q-point
+                call interpolate_dynmat(fi%atoms, sym_q, fi%cell, qpts, dyn_mat, &
+                                        fi%dfpt%l_WSinterpol, reshape([0.0, 0.0, 0.0], [3, 1]), dyn_mat_gamma, &
+                                        l_bornhuang=fi%dfpt%l_bornhuang)
+                ! without a direction, i.e. the analytic Gamma matrix
+                if (fi%dfpt%l_polar) call add_NAC(fi, reshape([0.0, 0.0, 0.0], [3, 1]), dyn_mat_gamma, .false.)
+                call hermitize_scale_dynmat(fi%atoms, dyn_mat_gamma(:,:,1))
+            end if
+
+            call init_dynmat_file(dynfilename, fi%atoms, fi%cell, fi%dfpt%qpts_interpol, l_truncate=.true.)
 
             ! diagonalize the interpolated dynamical matrix at each fine q-point
             do iQ = 1, fi%dfpt%qpts_interpol%nkpt
                 call timestart("Dynmat diagonalization")
-                ! The projection already imposes the translational rule on the force constants.
-                call DiagonalizeDynMat(fi%atoms, fi%dfpt%qpts_interpol%bk(:,iQ), fi%dfpt%calcEigenVec, dyn_mat_interp(:,:,iQ), eigenVals, eigenVecs, iQ, .TRUE., &
-                                       TRIM(dynfiletag), fi%dfpt%l_sumrule_intp.AND..NOT.fi%dfpt%l_bornhuang, l_writeOutput= (.not.fi%dfpt%l_dos))
+                call hermitize_scale_dynmat(fi%atoms, dyn_mat_interp(:,:,iQ))
+                if (l_sumrule) call apply_sumrule(dyn_mat_interp(:,:,iQ), dyn_mat_gamma(:,:,1))
+                call DiagonalizeDynMat(fi%atoms, fi%dfpt%qpts_interpol%bk(:,iQ), dyn_mat_interp(:,:,iQ), eigenVals, eigenVecs, .not.fi%dfpt%l_dos)
                 call timestop("Dynmat diagonalization")
 
                 call timestart("Frequency calculation")
-                call CalculateFrequencies(fi%atoms, iQ, eigenVals, eigenFreqs, TRIM(dynfiletag), fi%dfpt%qpts_interpol%bk(:,iQ),l_writeOutput=(.not.fi%dfpt%l_dos))
+                call CalculateFrequencies(fi%atoms, iQ, eigenVals, eigenFreqs, fi%dfpt%qpts_interpol%bk(:,iQ), l_writeOutput=(.not.fi%dfpt%l_dos))
                 call timestop("Frequency calculation")
+
+                call timestart("dynMat IO")
+                weight = 0.0
+                if (allocated(fi%dfpt%qpts_interpol%wtkpt)) weight = fi%dfpt%qpts_interpol%wtkpt(iQ)
+                if (fi%dfpt%l_dos) then
+                    call write_dynmat_q(dynfilename, iQ, fi%dfpt%qpts_interpol%bk(:,iQ), weight, eigenVals, eigenFreqs)
+                else
+                    label = ''
+                    if (allocated(fi%dfpt%qpts_interpol%specialPointIndices)) then
+                        do iSpecial = 1, fi%dfpt%qpts_interpol%numSpecialPoints
+                            if (fi%dfpt%qpts_interpol%specialPointIndices(iSpecial) == iQ) label = fi%dfpt%qpts_interpol%specialPointNames(iSpecial)
+                        end do
+                    end if
+                    call write_dynmat_q(dynfilename, iQ, fi%dfpt%qpts_interpol%bk(:,iQ), weight, eigenVals, eigenFreqs, dynMat=dyn_mat_interp(:,:,iQ), eigVecs=eigenVecs, label=label)
+                end if
+                call timestop("dynMat IO")
 
                 if (fi%dfpt%l_dos) eigenValsFull(:,iQ,1) = sqrt(eigenVals(:)) * 1e3 ! factor so banddos saves in meV 
 
@@ -192,7 +220,7 @@ contains
         end if !irank==0 
 
 
-    end subroutine dfpt_interpolation 
+    end subroutine dfpt_interpolation
 
 
 end module m_dfpt_interpolation

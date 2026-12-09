@@ -7,6 +7,7 @@ MODULE m_secvar_soc
 #ifdef CPP_MPI
     use mpi
 #endif
+    use m_judft, only: timestart, timestop
     use m_types_secvar
     use m_types_matelements_soc
     use m_matrix_element_factory
@@ -52,20 +53,26 @@ CONTAINS
         INTEGER :: ncopy
 
         ! Initialize the second variation matrix
+        CALL timestart("secvar initialize")
         CALL secvar%initialize(.TRUE., ikpt, eig_id, input, fmpi, lapw, atoms, l_both_spinors)
+        CALL timestop("secvar initialize")
 
         ! Initialize the SOC matrix element evaluator and compute matrix elements.
         ! The factory reads the eigenvectors, provides the abc coefficients and
         ! radial functions (cached for reuse with other matrix elements) and
         ! allocates the result matrix.
+        CALL timestart("secvar matrix elements")
         CALL matelements%init(atoms, noco, input, sym, cell, enpara, lapw, vtot, rsoc,  fmpi, nococonv)
         CALL matrix_element_factory(matelements, eig_id, ikpt, input, atoms, sym, cell, &
                                     noco, nococonv, enpara, lapw, vtot, fmpi)
+        CALL timestop("secvar matrix elements")
         ! Hand the computed operator matrix over to the second-variation problem
         CALL MOVE_ALLOC(matelements%mat, secvar%mat)
 
         ! Add the first-variation eigenvalues on the diagonal
+        CALL timestart("secvar add diagonal")
         CALL secvar%add_diagonal_elements()
+        CALL timestop("secvar add diagonal")
 
         ! Diagonalize the second-variation matrix
         CALL secvar%diagonalize()
@@ -77,7 +84,9 @@ CONTAINS
             eigval_out(:ncopy) = secvar%eigval(:ncopy)
         END IF
         ! Back-transform eigenvectors and write them to file
+        CALL timestart("secvar store eigenvectors")
         CALL secvar%store_eigvec()
+        CALL timestop("secvar store eigenvectors")
 
         CALL secvar%free()
 
@@ -112,7 +121,9 @@ CONTAINS
         ! record; fleur.F90 already opens the eig file with 2 spin records under exactly this
         ! condition, so ask for the second (spin-down) record to be filled as well.
         ! (This is the l_wann_store behaviour of the removed alineso/eigenso.)
-        l_both_spinors = fi%wannierlib%l_wannierize
+        ! Forces need both components too: the per-spin Pulay terms of the up and down
+        ! components are not equal with SOC, so they cannot be obtained by doubling one.
+        l_both_spinors = fi%wannierlib%l_wannierize .OR. fi%input%l_f
 
         ! The SOC angular matrix elements (soangl) are set up in the global frame.
         ! Hence the basis matching coefficients must not be rotated into the local

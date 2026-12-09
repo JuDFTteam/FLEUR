@@ -23,7 +23,6 @@ src/fleur/dfpt/matrix_pref.F90
 src/fleur/dfpt/dfpt_cdnval.F90
 src/fleur/dfpt/dfpt_cdngen.F90
 src/fleur/dfpt/dfpt_fermie.F90
-src/fleur/dfpt/desymmetrizer.f90
 src/fleur/dfpt/dfpt_eigen.F90
 src/fleur/dfpt/dfpt_dynmat_fourier.f90
 src/fleur/dfpt/dfpt_sumrules.F90
@@ -36,6 +35,7 @@ src/fleur/dfpt/dfpt_magsusc.F90
 src/fleur/dfpt/dfpt_born_effcharge.F90
 src/fleur/dfpt/dfpt_potdenLocal.F90
 src/fleur/dfpt/dfpt_NAC.F90
+src/fleur/dfpt/dfpt_dielten_static.F90
 src/fleur/dfpt/types_sternheimerJob.F90
 src/fleur/dfpt/types_dfpt_scf.F90
 src/fleur/dfpt/types_phonon.F90

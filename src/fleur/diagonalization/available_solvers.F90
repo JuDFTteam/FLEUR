@@ -6,7 +6,8 @@
 
 module m_available_solvers
    use m_types_solver
-   use m_lapack
+   use m_lapack_fast
+   use m_lapack_stable
    use m_writeout
    use m_dummy_diag
    use m_scalapack
@@ -19,8 +20,8 @@ module m_available_solvers
    use m_juDFT
    implicit none
    private
-   integer :: first_real_solver = 4, num_solvers = 11
-   public:: t_solver, parallel_solver_available, select_solver, print_solver, list_solvers
+   integer :: first_real_solver = 4, num_solvers = 12
+   public:: t_solver, parallel_solver_available, select_solver, print_solver, list_solvers, solvers_json
 
 contains
 
@@ -29,27 +30,29 @@ contains
       CLASS(t_solver), allocatable, INTENT(OUT) :: all_solvers
       select case (i)
       case (1)
-         all_solvers = get_solver_stop()
+         allocate (all_solvers, source=get_solver_stop())
       case (2)
-         all_solvers = get_solver_dummy()
+         allocate (all_solvers, source=get_solver_dummy())
       case (3)
-         all_solvers = get_solver_debugout()
+         allocate (all_solvers, source=get_solver_debugout())
       case (4)
-         all_solvers = get_solver_lapack()
+         allocate (all_solvers, source=get_solver_lapack_stable())
       case (5)
-         all_solvers = get_solver_scalapack()
+         allocate (all_solvers, source=get_solver_lapack_fast())
       case (6)
-         all_solvers = get_solver_chase()
+         allocate (all_solvers, source=get_solver_scalapack())
       case (7)
-         all_solvers = get_solver_elsi()
+         allocate (all_solvers, source=get_solver_chase())
       case (8)
-         all_solvers = get_solver_magma()
+         allocate (all_solvers, source=get_solver_elsi())
       case (9)
-         all_solvers = get_solver_cuda()
+         allocate (all_solvers, source=get_solver_magma())
       case (10)
-         all_solvers = get_solver_elpa()
+         allocate (all_solvers, source=get_solver_cuda())
       case (11)
-         all_solvers = get_solver_nvlamath()
+         allocate (all_solvers, source=get_solver_elpa())
+      case (12)
+         allocate (all_solvers, source=get_solver_nvlamath())
       case default
          call judft_bug("Illegal request for solver")
       end select
@@ -60,9 +63,13 @@ contains
       CLASS(t_solver), allocatable :: select_by_name
 
       integer:: i
+      character(len=:), allocatable :: name
+
+      name = trim(solver_name)
+      if (name == "lapack") name = "lapack_stable"  ! alias for the default LAPACK solver
       DO i = 1, num_solvers
          call assign_solver(i, select_by_name)
-         if (trim(solver_name) == trim(select_by_name%name)) return
+         if (name == trim(select_by_name%name)) return
       end do
       call judft_error("No Solver/transform could be selected:"//solver_name)
    end function
@@ -83,14 +90,16 @@ contains
       end do
    end function parallel_solver_available
 
-   subroutine select_solver(parallel, gpu, single_precision, diag_solver, diag_transform)
+   subroutine select_solver(parallel, gpu, single_precision, diag_solver, diag_transform, standard)
       logical, intent(IN)           :: parallel
       logical, intent(in), optional  :: single_precision, gpu
       class(t_solver), INTENT(OUT), allocatable  :: diag_solver, diag_transform
+      !> the default solver has to solve standard eigenvalue problems
+      logical, intent(in), optional  :: standard
 
-      logical :: use_single_precision, use_gpu, generalized, fit
+      logical :: use_single_precision, use_gpu, generalized, fit, l_standard
       character(len=30):: diag_name, trans_name
-      integer :: i
+      integer :: i, ipass
 
       use_single_precision = .false.
       if (present(single_precision)) use_single_precision = single_precision
@@ -99,6 +108,8 @@ contains
       use_gpu = .true.
 #endif
       if (present(gpu)) use_gpu = gpu
+      l_standard = .false.
+      if (present(standard)) l_standard = standard
 
       diag_name = trim(juDFT_string_for_argument("-diag"))
       if (len_trim(diag_name) .gt. 0) then
@@ -107,7 +118,7 @@ contains
             ! trensformation + standard solver
             trans_name = diag_name(:index(diag_name, "+") - 1)
             diag_name = diag_name(index(diag_name, "+") + 1:)
-            diag_transform = select_by_name(trans_name)
+            allocate (diag_transform, source=select_by_name(trans_name))
          end if
          !check if "-sp" was given
          if (index(diag_name, "-") .gt. 0) then
@@ -115,21 +126,26 @@ contains
             diag_name = diag_name(:index(diag_name, "-") - 1)
          end if
          !select solver from name
-         diag_solver = select_by_name(diag_name)
+         allocate (diag_solver, source=select_by_name(diag_name))
       else
-         !defaults
-         do i = first_real_solver, num_solvers
-            call assign_solver(i, diag_solver)
-            fit = diag_solver%available
-            !Check if solver fits the requirements
-            if (use_gpu) fit = fit .and. diag_solver%gpu
-            if (parallel) then
-               fit = fit .and. diag_solver%parallel
-            else
-               fit = fit .and. diag_solver%serial
-            end if
-            if (use_single_precision) fit = fit .and. diag_solver%single_precision
-            if (fit) exit
+         !defaults; without a fitting GPU solver a second pass takes a host solver
+         do ipass = 1, 2
+            do i = first_real_solver, num_solvers
+               call assign_solver(i, diag_solver)
+               fit = diag_solver%available
+               !Check if solver fits the requirements
+               if (use_gpu) fit = fit .and. diag_solver%gpu
+               if (parallel) then
+                  fit = fit .and. diag_solver%parallel
+               else
+                  fit = fit .and. diag_solver%serial
+               end if
+               if (use_single_precision) fit = fit .and. diag_solver%single_precision
+               if (l_standard) fit = fit .and. diag_solver%standard
+               if (fit) exit
+            end do
+            if (fit .or. .not. use_gpu) exit
+            use_gpu = .false.
          end do
          if (.not. fit) call judft_error("No default solver found.")
       end if
@@ -200,13 +216,13 @@ contains
 
    function print_solver(parallel)
       logical, intent(IN):: parallel
-      character(len=30):: print_solver
+      character(len=40):: print_solver
       class(t_solver), allocatable:: s, t
 
       call select_solver(parallel, diag_solver=s, diag_transform=t)
       print_solver = trim(s%name)
       if (s%use_sp) print_solver = trim(print_solver)//"-sp"
-      if (allocated(t)) print_solver = t%name//'+'//trim(print_solver)
+      if (allocated(t)) print_solver = trim(t%name)//'+'//trim(print_solver)
    end function
 
    subroutine list_solvers()
@@ -222,12 +238,41 @@ contains
       write (*, '(a)') "      '-diag NAME_TRANS+NAME_STD'"
       write (*, '(a)') ""
       write (*, '(a)') "List of solvers/transforms:"
-      write (*, '(a)') "   Name   available  serial  parallel  GEV  STD STD-SP  Transform  GPU: "
+      write (*, '(a)') "   Name         available  serial  parallel  GEV  STD STD-SP  Transform  GPU: "
       do i = 1, num_solvers
          call assign_solver(i, s)
-         write(*,'(a10,4x,l,7x,l,6x,l,6x,l,3x,l,2x,l,9x,l,6x,l)') s%name,s%available,s%serial,s%parallel,s%generalized,s%standard,s%single_precision,s%transform,s%gpu
+         write(*,'(a16,4x,l,7x,l,6x,l,6x,l,3x,l,2x,l,9x,l,6x,l)') s%name,s%available,s%serial,s%parallel,s%generalized,s%standard,s%single_precision,s%transform,s%gpu
       end do
       write (*, *)
    end subroutine
+
+   !> The solvers and transforms this build has, as a JSON array for 'fleur -features': one object per
+   !> available real solver (the debug pseudo-solvers are left out), named as '-diag' accepts them.
+   function solvers_json() result(json)
+      character(len=:), allocatable :: json
+      integer :: i
+      class(t_solver), allocatable :: s
+      logical :: first
+
+      json = "["
+      first = .true.
+      do i = first_real_solver, num_solvers
+         call assign_solver(i, s)
+         if (.not. s%available) cycle
+         if (.not. first) json = json//","
+         first = .false.
+         json = json//new_line("a")//'    {"name": "'//trim(s%name)//'"'// &
+                ', "serial": '//json_bool(s%serial)//', "parallel": '//json_bool(s%parallel)// &
+                ', "gpu": '//json_bool(s%gpu)//', "transform": '//json_bool(s%transform)//'}'
+      end do
+      json = json//new_line("a")//"  ]"
+   contains
+      function json_bool(value)
+         logical, intent(in) :: value
+         character(len=:), allocatable :: json_bool
+         json_bool = merge("true ", "false", value)
+         json_bool = trim(json_bool)
+      end function
+   end function solvers_json
 
 end module m_available_solvers

@@ -69,6 +69,30 @@ MODULE m_utility
       numFlags = numFlags + 1
       flags(numFlags) = 'CPP_HDF'
 #endif
+#ifdef CPP_LIBXC
+      numFlags = numFlags + 1
+      flags(numFlags) = 'CPP_LIBXC'
+#endif
+#ifdef CPP_WANNLIB_API
+      numFlags = numFlags + 1
+      flags(numFlags) = 'CPP_WANNLIB_API'
+#endif
+#ifdef CPP_EDSOLVER
+      numFlags = numFlags + 1
+      flags(numFlags) = 'CPP_EDSOLVER'
+#endif
+#ifdef CPP_SCALAPACK
+      numFlags = numFlags + 1
+      flags(numFlags) = 'CPP_SCALAPACK'
+#endif
+#ifdef CPP_ELPA
+      numFlags = numFlags + 1
+      flags(numFlags) = 'CPP_ELPA'
+#endif
+#ifdef CPP_CHASE
+      numFlags = numFlags + 1
+      flags(numFlags) = 'CPP_CHASE'
+#endif
 #ifdef CPP_NOSPMVEC
       numFlags = numFlags + 1
       flags(numFlags) = '+NOSPMVEC'

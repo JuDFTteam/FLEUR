@@ -41,6 +41,7 @@ module m_types_sternheimerJob
         contains 
 
         procedure :: init => init_sternheimerJob
+        procedure :: kind_name
 
     end type t_sternheimerJob
 
@@ -53,7 +54,7 @@ module m_types_sternheimerJob
     subroutine init_sternheimerJob(this,fi,l_phonon,l_BEC,l_efield,l_bfield)
 
         
-        class(t_sternheimerJob),intent(inout) :: this
+        class(t_sternheimerJob),intent(out) :: this ! intent(out) resets all components on entry
         type(t_fleurinput),intent(in) :: fi 
         logical,optional,intent(in)   :: l_phonon 
         logical,optional,intent(in)   :: l_BEC 
@@ -65,31 +66,22 @@ module m_types_sternheimerJob
         integer :: q_start, q_stop
         ! we currently work with logicals to circumvent circular dependence
         ! it would be nicer to work with select type(t_dfpt_scf) 
-        logical :: l_ph = .false. 
-        logical :: l_borncharges  = .false. 
-        logical :: l_efield_pert  = .false. 
-        logical :: l_bfield_pert  = .false. 
+        ! no initializers in the declaration, they would imply SAVE
+        logical :: l_ph, l_borncharges, l_efield_pert, l_bfield_pert
 
+        l_ph          = .false.
+        l_borncharges = .false.
+        l_efield_pert = .false.
+        l_bfield_pert = .false.
         if (present(l_phonon)) l_ph = l_phonon
         if (present(l_BEC)) l_borncharges = l_BEC
         if (present(l_efield)) l_efield_pert = l_efield
         if (present(l_bfield)) l_bfield_pert = l_bfield
 
-        if (allocated(this%iJobList)) deallocate(this%iJobList)
-        if (allocated(this%iQList)) deallocate(this%iQList)
-        if (allocated(this%iDirList)) deallocate(this%iDirList)
-        if (allocated(this%iDtypeList)) deallocate(this%iDtypeList)
-        if (allocated(this%needs_postprocessing)) deallocate(this%needs_postprocessing)
-        if (allocated(this%needs_eigen)) deallocate(this%needs_eigen)
+        if (count([l_ph, l_borncharges, l_efield_pert, l_bfield_pert]) /= 1) &
+            call juDFT_error("A Sternheimer job needs exactly one perturbation", calledby="init_sternheimerJob")
 
-
-
-        this%l_phonon      = .false.
-        this%l_efield      = .false.
-        this%l_BEC         = .false.
-        this%l_bfield      = .false.
-
-        if (l_ph) then 
+        if (l_ph) then
             this%l_phonon = .true.
             this%l_IBScorrection = .true. 
 
@@ -165,7 +157,9 @@ module m_types_sternheimerJob
 
             this%l_bfield = .true. 
 
-            jobSize = 1 ! all 3 cartesian directions 
+            ! One job per q point. The Zeeman field has no cartesian direction index;
+            ! the field enters as a scalar (spin diagonal) perturbation.
+            jobSize = size(fi%dfpt%qvec_bfield,2)
 
             allocate(this%iJobList(jobSize))
             allocate(this%iQList(jobSize))
@@ -174,18 +168,20 @@ module m_types_sternheimerJob
             allocate(this%needs_postprocessing(jobSize))
             allocate(this%needs_eigen(jobSize))
 
-            iJob = 1 
-            this%needs_postprocessing(:) = .false. 
-            this%needs_eigen(:) = .true. 
-            
-            do iDir = 1 , 1 !WIP
-                this%iJobList(iJob)   = iJob
-                this%iQList(iJob)     = iDir
-                this%iDtypeList(iJob) = 1 
-                this%iDirList(iJob)   = iDir 
-                iJob = iJob + 1 
-            end do !iDir 
-        end if 
+            iJob = 1
+            this%needs_postprocessing(:) = .false.
+            this%needs_eigen(:) = .true.
+
+            do iQ = 1 , jobSize
+                do iDir = 1 , 1 ! this can be kept for future expansion 
+                    this%iJobList(iJob)   = iJob
+                    this%iQList(iJob)     = iQ
+                    this%iDtypeList(iJob) = 1
+                    this%iDirList(iJob)   = 1
+                    iJob = iJob + 1
+                end do
+            end do !iQ
+        end if
 
         if (l_borncharges) then 
             this%l_BEC           = .true. 
@@ -235,5 +231,17 @@ module m_types_sternheimerJob
         end do 
 
     end subroutine init_sternheimerJob 
+
+    function kind_name(this) result(name)
+        !! Name of the perturbation kind, used to group the density perturbations in dfpt_cdn.hdf.
+
+        class(t_sternheimerJob), intent(in) :: this
+        character(len=6)                    :: name
+
+        name = 'phonon'
+        if (this%l_efield) name = 'efield'
+        if (this%l_bfield) name = 'bfield'
+        if (this%l_BEC) name = 'bec'
+    end function kind_name
 
 end module m_types_sternheimerJob

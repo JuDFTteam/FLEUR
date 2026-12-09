@@ -47,7 +47,7 @@ module m_psqpw
 contains
 
   subroutine psqpw( fmpi, atoms, sphhar, stars, vacuum,  cell, input, sym,  &
-       &     den, ispin, l_xyav, potdenType, psq, sternheimerJob, stars2, iDtype, iDir, rho0, iDir2 )
+       &     den, ispin, l_xyav, potdenType, psq, sternheimerJob, stars2, iDtype, iDir, rho0, iDir2, qexcess )
 
     
      
@@ -70,7 +70,6 @@ contains
     !real,               intent(in)  :: rht(vacuum%nmzd,2)
     integer,            intent(in)  :: potdenType, ispin
     complex,            intent(out) :: psq(stars%ng3)
-    !complex,            intent(out) :: sigma_disc(2)
 
     type(t_sternheimerJob),optional,intent(in) :: sternheimerJob
     type(t_potden),optional,intent(in) :: rho0
@@ -79,10 +78,11 @@ contains
 
     INTEGER, OPTIONAL, INTENT(IN)   :: iDtype, iDir ! DFPT: Type and direction of displaced atom
     INTEGER, OPTIONAL, INTENT(IN)   :: iDir2
+    REAL, OPTIONAL, INTENT(IN)      :: qexcess
 
     complex                         :: psint, sa, sl, sm, qvac, fact, fc
     real                            :: f, fpo, gz, p, rmtl, s, fJ, gr, g
-    integer                         :: ivac, k, l, n, n1, nc, ncvn, lm, ll1, nd, m, nz, kStart, kEnd
+    integer                         :: ivac, k, l, n, n1, nc, ncvn, lm, ll1, nd, m, nz, kStart, kEnd, k0
     complex                         :: psq_local(stars%ng3)
     complex                         :: pylm(( atoms%lmaxd + 1 ) ** 2, atoms%ntype)
     complex                         :: qlm(-atoms%lmaxd:atoms%lmaxd,0:atoms%lmaxd,atoms%ntype)
@@ -103,7 +103,6 @@ contains
     l_dfptvgen = PRESENT(stars2)
     qpw = den%pw(:,ispin)
     IF (input%film) rht = den%vac(:,1,:,ispin)
-    !sigma_disc = cmplx(0.0,0.0)
 
     ! Calculate multipole moments
     call timestart("mpmom")
@@ -143,8 +142,10 @@ contains
       end if
     end do
 
-    ! q=0 term: see (A12) (Coulomb case) or (A13) (Yukawa case)
-    if( fmpi%irank == 0 .AND. norm2(stars%center)<=1e-8) then
+    k0 = stars%zero_star() ! star with |G+q| = 0, 0 if none
+
+    ! G+q=0 term: see (A12) (Coulomb case) or (A13) (Yukawa case)
+    if( fmpi%irank == 0 .AND. k0 > 0) then
        s = 0.
        do n = 1, atoms%ntype
          if ( potdenType /= POTDEN_TYPE_POTYUK ) then
@@ -154,7 +155,7 @@ contains
          end if
        end do
     !if( fmpi%irank == 0 ) then
-       psq_local(1) = qpw(1) + ( sfp_const / cell%omtil ) * s
+       psq_local(k0) = qpw(k0) + ( sfp_const / cell%omtil ) * s
     end if
 
     ! q/=0 term: see (A10) (Coulomb case) or (A11) (Yukawa case)
@@ -162,11 +163,12 @@ contains
 
     call timestart("loop in psqpw")
 
-    CALL calcIndexBounds(fmpi, MERGE(2,1,norm2(stars%center)<=1e-8), stars%ng3, kStart, kEnd)
+    CALL calcIndexBounds(fmpi, MERGE(2,1,k0==1), stars%ng3, kStart, kEnd)
     !$OMP parallel do default( NONE ) &
-    !$OMP SHARED(atoms,stars,sym,cell,kStart,kEnd,psq_local,qpw,qlm,pn,fpo,iDir,iDir2,iDtype) &
+    !$OMP SHARED(atoms,stars,sym,cell,kStart,kEnd,psq_local,qpw,qlm,pn,fpo,iDir,iDir2,iDtype,k0) &
     !$OMP private( pylm, sa, n, ncvn, aj, sl, l, n1, ll1, sm, m, lm )
     do k = kStart, kEnd
+      if (k == k0) cycle ! G+q = 0 term is set above
       call phasy1( atoms, stars, sym, cell, k, pylm )
       sa = 0.0
       do n = 1, atoms%ntype
@@ -242,23 +244,10 @@ contains
           q2(1) = q2(1) * cell%area
           qvac = qvac + q2(1) * 2. / real( vacuum%nvac )
         end do
-        !TODO: reactivate electric fields
-        !qvac = qvac - 2 * input%sigma
+        IF (PRESENT(qexcess) .AND. .NOT. l_dfptvgen) qvac = qvac - qexcess
       if ( l_xyav ) return
       fact = ( qvac + psint ) / ( stars%nstr(1) * cell%vol )
       psq(1) = psq(1) - fact
-      ! ! Find discontinuity at the boundaries
-      ! do k = 1, stars%ng3
-      !    if ( stars%ig2(k) == 1 ) then
-      !       gz = stars%kv3(3,k) * cell%bmat(3,3)
-      !       fc = cmplx(cos(gz * cell%z1),sin(gz * cell%z1))
-      !       sigma_disc(1) = sigma_disc(1) - stars%nstr(k) * psq(k) * fc
-      !       sigma_disc(2) = sigma_disc(2) + stars%nstr(k) * psq(k) * conjg(fc)
-      !    end if
-      ! end do
-      ! sigma_disc(1) = sigma_disc(1) + rht(1,1)
-      ! sigma_disc(2) = sigma_disc(2) - rht(1,2)
-      ! sigma_disc = 0.0 
 8010  format (/,10x,'                     1000 * normalization const. ='&
             &       ,5x,2f11.6)
     end if ! fmpi%irank == 0

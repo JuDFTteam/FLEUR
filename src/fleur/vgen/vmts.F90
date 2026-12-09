@@ -9,7 +9,7 @@ module m_vmts
 #endif
   use m_constants
   use m_mpi_reduce_tool
-  use m_intgr, only: intgr2, sfint
+  use m_intgr, only: intgr2, sfint, sfint_outward
   use m_phasy1
   use m_sphbes
   use m_SphBessel
@@ -79,7 +79,7 @@ contains
 
     complex                           :: cp, sm
     integer                           :: i, jm, k, l, lh, n, nd, lm, m, imax, lmax, iMem, ptsym
-    integer                           :: maxBunchSize, numBunches, iBunch, firstStar, iTempArray
+    integer                           :: maxBunchSize, numBunches, iBunch, firstStar, iTempArray, k0
     complex                           :: temp
     complex                           :: vtl(0:sphhar%nlhd, atoms%ntype)
     complex                           :: pylm(( atoms%lmaxd + 1 ) ** 2, atoms%ntype)
@@ -103,7 +103,8 @@ contains
     ALLOCATE (vtlLocal(0:sphhar%nlhd,atoms%ntype))
     vtlLocal(:,:) = cmplx(0.0,0.0)
 
-    firstStar = MERGE(2,1,norm2(stars%center)<=1e-8)
+    k0 = stars%zero_star() ! star with |G+q| = 0, 0 if none
+    firstStar = MERGE(2,1,k0==1)
     maxBunchSize = 2*getNumberOfThreads() ! This bunch size is kind of a magic number determined from some
                                           ! naive performance tests for a 64 atom unit cell
     CALL calcNumberComputationBunches(firstStar, stars%ng3, maxBunchSize, numBunches)
@@ -117,9 +118,10 @@ contains
     DO iBunch = mpiLoop%bunchMinIndex, mpiLoop%bunchMaxIndex
        CALL ompLoop%init(iBunch,numBunches,firstStar,stars%ng3)
        !$OMP parallel do default( NONE ) &
-       !$OMP SHARED(ompLoop,atoms,stars,sym,cell,sphhar,vCoul,ispin,vtlStars) &
+       !$OMP SHARED(ompLoop,atoms,stars,sym,cell,sphhar,vCoul,ispin,vtlStars,k0) &
        !$OMP private(iTempArray,cp,pylm,n,sbf,nd,lh,l,sm,jm,m,lm)
        do k = ompLoop%bunchMinIndex, ompLoop%bunchMaxIndex
+          if (k == k0) cycle ! G+q = 0 component is added below
           iTempArray = k - ompLoop%bunchMinIndex + 1
           cp = vCoul%pw(k,ispin) * stars%nstr(k)
           call phasy1( atoms, stars, sym, cell, k, pylm )
@@ -156,10 +158,10 @@ contains
     END DO
     !$OMP END PARALLEL DO
     
-    ! q=0 component
-    if ( fmpi%irank == 0 .AND. norm2(stars%center)<=1e-8 ) then
+    ! G+q=0 component
+    if ( fmpi%irank == 0 .AND. k0 > 0 ) then
        DO n = 1, atoms%ntype
-          vtlLocal(0,n) = vtlLocal(0,n) + sfp_const * vCoul%pw(1,ispin)
+          vtlLocal(0,n) = vtlLocal(0,n) + sfp_const * vCoul%pw(k0,ispin)
        END DO
     end if
 
@@ -197,6 +199,21 @@ contains
 
         integrand_1(1:imax) = green_1(1:imax) * den%mt(1:imax,lh,n,ispin)
         integrand_2(1:imax) = green_2(1:imax) * den%mt(1:imax,lh,n,ispin)
+        IF (dosf .AND. l_dfptvgen) THEN
+           ! The outward integral is accumulated from the MT boundary inward: forming it as a difference
+           ! of integrals from the origin cancels catastrophically for high l.
+           call sfint(integrand_1(1:imax), atoms%rmsh(:,n), atoms%dx(n), imax, integral_1(1:imax))
+           call sfint_outward(integrand_2(1:imax), atoms%rmsh(:,n), atoms%dx(n), imax, integral_2(1:imax))
+           termsR = ( vtl(lh,n) / green_factor - integral_1(imax) * green_2(imax) ) / green_1(imax)
+           vCoul%mt(1:imax,lh,n,ispin) = green_factor * ( green_1(1:imax) * ( termsR + integral_2(1:imax) ) + green_2(1:imax) * integral_1(1:imax) )
+           integrand_1(1:imax) = green_1(1:imax) * den%mtIm(1:imax,lh,n,ispin)
+           integrand_2(1:imax) = green_2(1:imax) * den%mtIm(1:imax,lh,n,ispin)
+           call sfint(integrand_1(1:imax), atoms%rmsh(:,n), atoms%dx(n), imax, integral_1(1:imax))
+           call sfint_outward(integrand_2(1:imax), atoms%rmsh(:,n), atoms%dx(n), imax, integral_2(1:imax))
+           termsR = ( AIMAG(vtl(lh,n)) / green_factor - integral_1(imax) * green_2(imax) ) / green_1(imax)
+           vCoul%mtIm(1:imax,lh,n,ispin) = green_factor * ( green_1(1:imax) * ( termsR + integral_2(1:imax) ) + green_2(1:imax) * integral_1(1:imax) )
+           CYCLE
+        END IF
         if (.not.dosf) THEN
          call intgr2( integrand_1(1:imax), atoms%rmsh(1,n), atoms%dx(n), imax, integral_1(1:imax) )
          call intgr2( integrand_2(1:imax), atoms%rmsh(1,n), atoms%dx(n), imax, integral_2(1:imax) )

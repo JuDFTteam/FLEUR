@@ -19,6 +19,7 @@ Testset: Basic
 | +   | Bulk Cu one iteration,ELPA                   | basic/CuBulk             | mpi,elpa              | Test for ELPA      | -diag,elpa      | 2   |
 | +   | Bulk Cu one iteration,ScaLapack              | basic/CuBulk             | mpi                   | Test for ELPA      | -diag,scalapack | 2   |
 | +   | Bulk Cu one iteration,Chase                  | basic/CuBulk             | mpi,chase             | Test for ELPA      | -diag,chase     | 2   |
+| +   | Bulk Cu one iteration,LAPACK fast            | basic/CuBulk             | bulk                  |                    | -diag,lapack_fast | 1   |
 | +   | Bulk Cu one iteration                        | basic/CuBulk             | fast,bulk             |                    |                 | 2   |
 | +   | Bulk Cu one iteration,DOS                    | basic/CuDOS              | fast,bulk,dos         |                    |                 | 2   |
 | +   | Bulk Cu one iteration,DOS,Orbital decomp.    | basic/CuOrb              | fast,bulk,dos,orbcomp |                    |                 | 2   |
@@ -28,11 +29,13 @@ Testset: Basic
 | +   | Bulk Fe, Kerker preconditioner               | basic/Fe_Kerker          | bulk                  |                    |                 | 2   |
 | +   | Bulk Fe fcc with relativistic core solver    | basic/Fe_fcc_kcrel       |                       |                    |                 | 2   |
 | +   | Si with LOs                                  | basic/SiLO               | bulk                  |                    |                 | 2   |
+| +   | Si with LOs, stored matching coefficients    | basic/SiLO               | bulk                  | -abcoeff_store     | -abcoeff_store  | 2   |
+| +   | Si non-relativistic via warp_factor          | basic/SiNonRel           | fast,bulk             |                    |                 | 2   |
 | +   | Cu with APW+lo, LAPW and APW channels        | basic/CuAPWlo            | bulk                  |                    |                 | 2   |
 | +   | Cu with APW+lo and DFT+U on the APW+lo d     | basic/CuAPWlo_U          | bulk,ldau             |                    |                 | 2   |
-| +   | Fe with APW+lo, SOC 2nd variation            | basic/FeAPWlo_SOC2       | bulk,soc              |                    |                 | 2   |
+| +   | Fe with APW+lo, SOC 2nd variation            | basic/FeAPWlo_SOC2       | bulk,soc,secvar       |                    |                 | 2   |
 | +   | Bulk PTO                                     | basic/PTO                | bulk                  |                    |                 | 2   |
-| +   | Bulk PTO, SOC                                | basic/PTO-SOC            | bulk,soc              |                    |                 | 2   |
+| +   | Bulk PTO, SOC                                | basic/PTO-SOC            | bulk,soc,secvar       |                    |                 | 2   |
 | +   | Bulk Fe, Tetrahedon method                   | basic/Fe_Tetra_noSYM     | bulk                  |                    |                 | 2   |
 |     | LDA+U with AMF double counting and magnetism | basic/NiOldaUAMF         | bulk,ldau             | LDA+U AMF disabled |                 | 2   |
 | +   | LDA+U with LF double counting and magnetism  | basic/NiOldaUFLL         | bulk,ldau             |                    |                 | 2   |
@@ -43,12 +46,12 @@ Testset: Films
 ----------------
 |     | Description                    | directory name       | marks | Remarks                             | CmdLine | MPI |
 | --- | ------------------------------ | -------------------- | ----- | ----------------------------------- | ------- | --- |
-| +   | Fe Monolayer SOC               | film/Fe_1l_SOC       | soc   |                                     |         | 2   |
+| +   | Fe Monolayer SOC               | film/Fe_1l_SOC       | soc,secvar |                                     |         | 2   |
 | +   | Fe Monolayer                   | film/Fe_1l           |       |                                     |         | 2   |
 |     | Fe Monolayer Triangular method | film/Fe_1l_Tria      |       | not reproducible on INTEL compilers |         | 2   |
 | +   | Si Film, plotting              | film/SiFilmPlot      |       |                                     |         | 2   |
 | +   | Si Film, plotting,slicing      | film/SiFilmSlicePlot |       |                                     |         | 2   |
-| +   | Pt 3 layers,soc,inversion      | film/Pt-3            | soc   |                                     |         | 2   |
+| +   | Pt 3 layers,soc,inversion      | film/Pt-3            | soc,secvar |                                     |         | 2   |
 | +   | Film, nonsymmorphic z-glide+inversion | film/FilmGlideInvs |    | Nonsymmorphic 2D group; 2D/3D star phases; vacuum-2 by inversion |     | 1   |
 | +   | Film, nonsymmorphic z-glide+in-plane mirror | film/FilmGlideSort |    | No symmorphic inversion/z-mirror: in-plane ops must be sorted first |     | 1   |
 | +   | Film, hexagonal, in-plane 2-fold axis | film/FilmHex2fold |    | Operation removed by 7c06dc2d9; vacuum-2 by in-plane mirror |     | 1   |
@@ -74,9 +77,11 @@ Testset: DFPT
 | +   | SiC bulk fcc, Gamma only BEC| dfpt/SiCBulk-BEC  | libxc |          |         |   1 |
 | +   | Cu bulk fcc, K-mesh     | dfpt/CuBulkKmesh  | libxc |              |         |   1 |
 | +   | Cu bulk fcc, K-mesh, bfield | dfpt/CuBulk-bfield | libxc |              |         |   1 |
+| +   | Cu bulk fcc, desymmetrized, K-mesh | dfpt/CuBulkDesym | libxc |              |         |   1 |
 | +   | C bulk fcc              | dfpt/CBulk        | libxc | partly ready |         |   1 |
 | +   | C bulk fcc BEC             | dfpt/CBulk-BEC        | libxc | partly ready |         |   1 |
 | +   | Graphene Film           | dfpt/GrapheneFilm | libxc |              |         |   1 |
+| +   | Fe bcc noco, moment along y, q=H | dfpt/FeNoco | libxc |       |         |   1 |
 |     | V bulk bcc, mpi         | dfpt/VBulkMPI     | libxc |              |         |   2 |
 
 
@@ -92,6 +97,7 @@ Testset: Noco
 | +   | Noco, one atom, mag. in y direction           | noco/1aty               | bulk,hdf                     |                   |         | 2   |
 | +   | Noco, one atom, mag. in z direction           | noco/1atz               | bulk,hdf                     |                   |         | 2   |
 | +   | Noco, one atom, mag. in non-sym direction     | noco/1at                | bulk,hdf                     |                   |         | 2   |
+| +   | Noco, one atom, B-field along moment          | noco/1atBfield          | bulk,hdf                     |                   |         | 2   |
 | +   | Noco,SOC, one atom, mag. in x direction       | noco/1atSOCx            | bulk,soc,hdf                 |                   |         | 2   |
 | +   | Noco,SOC, one atom, mag. in y direction       | noco/1atSOCy            | bulk,soc,hdf                 |                   |         | 2   |
 | +   | Noco,SOC, one atom, mag. in z direction       | noco/1atSOCz            | bulk,soc,hdf                 |                   |         | 2   |
@@ -123,7 +129,7 @@ Testset: Experimental
 ----------
 |     | Description                                    | directory name          | marks         | Remarks                   | CmdLine | MPI |
 | --- | ---------------------------------------------- | ----------------------- | ------------- | ------------------------- | ------- | --- |
-| +   | Test of the orbital polarization correction    | extra/Fe_bcc_OPC        | bulk,soc      |                           |         | 2   | 
+| +   | Test of the orbital polarization correction    | extra/Fe_bcc_OPC        | bulk,soc,secvar |                           |         | 2   | 
 | +   | Sourcefree magnetism and magnetization scaling | extra/Fe_bcc_SF_LDA     | bulk,hdf      |                           |         | 2   |
 | +   | Bulk Cu one iteration                          | extra/CuBulkLibXC       | libxc,bulk    |                           |         | 2   |
 | +   | Bulk Al one iteration, LibXC                   | extra/Al_libxc_PBE      | bulk,libxc    |                           |         | 2   |
@@ -131,7 +137,7 @@ Testset: Experimental
 |     | Test of GW interface 2                         | extra/gw2Interface      | bulk          | inp.xml files too old     |         | 2   |
 |     | Sm jDOS decomposition                          | extra/SmAtomjDOS        | bulk,dos      |                           |         | 2   |
 |     | TiO2 EELS spectrum                             | extra/TiO2eels          | bulk,eels     | inp.xml too old           |         | 2   |
-| +   | Hubbard1 using SOC                             | extra/Gd_Hubbard1       | bulk,edsolver |                           |         | 2   |
+| +   | Hubbard1 using SOC                             | extra/Gd_Hubbard1       | bulk,edsolver,secvar |                           |         | 2   |
 | +   | Hubbard1 without sym                           | extra/Gd_Hubbard1_noSYM | bulk,edsolver |                           |         | 2   |
 |     | diamond for one k-point with scan              | extra/Diamond_SCAN      | bulk,libxc    | SCAN has to be refactored |         | 2   |
 | +   | diamond, self-consistent SCAN (V_tau in H)     | extra/MetaGGA_SCAN      | bulk,libxc,metagga | exercises the MetaGGA V_tau interstitial+MT Hamiltonian and the tau*V_tau double counting |         | 2   |
@@ -179,15 +185,21 @@ Testset: Wannier
 |     | Description                              | directory name   | marks         | Remarks | CmdLine | MPI |
 | --- | ---------------------------------------- | ---------------- | ------------- | ------- | ------- | --- |
 | +   | Pt no-SOC, wannierlib total spread       | wannier/WannPt   | wannierlib,bulk  |         |         | 1   |
-| +   | Pt SOC, wannierlib total spread              | wannier/WannPtSOC | wannierlib,bulk,soc |         |         | 1   |
+| +   | Pt SOC, wannierlib total spread              | wannier/WannPtSOC | wannierlib,bulk,soc,secvar |         |         | 1   |
 | +   | fcc Fe FM noco, wannierlib total spread      | wannier/WannFeFM | wannierlib,bulk  |         |         | 1   |
 | +   | fcc Fe FM noco, moment along y (alpha!=0)    | wannier/WannFeFMy | wannierlib,bulk  |         |         | 1   |
 | +   | fcc Fe AFM noco, wannierlib total spread     | wannier/WannFeAFM | wannierlib,bulk  |         |         | 1   |
 | +   | fcc Fe AFM noco+SOC, wannierlib total spread | wannier/WannFeAFMSOC | wannierlib,bulk,soc |         |         | 1   |
-| +   | Pt SOC, wannierlib real-space operators O(R) | wannier/WannPtSOCOps | wannierlib,bulk,soc |         |         | 1   |
-| +   | bcc Fe FM collinear+SOC, wannierlib O(R)     | wannier/WannFeBccSOC | wannierlib,bulk,soc |         |         | 1   |
-| +   | fcc Fe AFM collinear+SOC, wannierlib O(R)    | wannier/WannFeAFMColSOC | wannierlib,bulk,soc |         |         | 1   |
+| +   | Pt SOC, wannierlib real-space operators O(R) | wannier/WannPtSOCOps | wannierlib,bulk,soc,secvar |         |         | 1   |
+| +   | bcc Fe FM collinear+SOC, wannierlib O(R)     | wannier/WannFeBccSOC | wannierlib,bulk,soc,secvar |         |         | 1   |
+| +   | fcc Fe AFM collinear+SOC, wannierlib O(R)    | wannier/WannFeAFMColSOC | wannierlib,bulk,soc,secvar |         |         | 1   |
 | +   | bcc Fe FM collinear no-SOC, wannierlib O(R)  | wannier/WannFeBcc | wannierlib,bulk |         |         | 1   |
 | +   | fcc Fe AFM noco+SOC, wannierlib O(R)         | wannier/WannFeAFMSOCOps | wannierlib,bulk,soc |         |         | 1   |
+| +   | fcc Fe AFM noco+SOC, k-list in [-1/2,1/2)    | wannier/WannFeAFMSOCKfold | wannierlib,bulk,soc |         |         | 1   |
 | +   | fcc Fe AFM collinear no-SOC, wannierlib O(R) | wannier/WannFeAFMCol | wannierlib,bulk |         |         | 1   |
 | +   | bcc Fe FM collinear, Wannier interpolation   | wannier/WannFeBccInterp | wannierlib,bulk,band |         |         | 1   |
+| +   | Si diamond, two equivalent atoms in one group | wannier/WannSiDiamond | wannierlib,bulk |         |         | 1   |
+| +   | MoS2 monolayer, mirror (det=-1) and vacuum   | wannier/WannMoS2 | wannierlib,film |         |         | 1   |
+| +   | AlN wurtzite, screw axis (tau!=0)            | wannier/WannAlN | wannierlib,bulk |         |         | 1   |
+| +   | bcc Fe collinear, exchange torque (perpmag)  | wannier/WannFeBccTorque | wannierlib,bulk |         |         | 1   |
+| +   | fcc Fe noco, torque with the moment tilted   | wannier/WannFeTilt | wannierlib,bulk |         |         | 1   |

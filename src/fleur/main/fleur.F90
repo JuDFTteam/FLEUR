@@ -119,6 +119,8 @@ CONTAINS
 
       ! TODO: This is just fi%input with neig=2*neig and should be refactored out.
       TYPE(t_input) :: input_soc
+      ! fi%input with l_f switched off in iterations without force evaluation
+      TYPE(t_input) :: input_iter
 
       TYPE(t_field)    :: field2
       TYPE(t_potden)   :: vTot, vx, vCoul, vxc, exc, vTau
@@ -135,7 +137,7 @@ CONTAINS
       INTEGER :: iter, iterHF, i, n, i_gf
       INTEGER :: wannierspin
       LOGICAL :: l_opti, l_cont, l_qfix, l_real, l_olap, l_error, l_dummy
-      LOGICAL :: l_lastIter, l_writehistory, l_exist, l_useAuxGGA
+      LOGICAL :: l_lastIter, l_writehistory, l_exist, l_useAuxGGA, l_forceIter
       CHARACTER(len=:), ALLOCATABLE :: scf_status
       REAL    :: fix, sfscale, rdummy, tempDistance
       REAL    :: mmpmatDistancePrev, occDistancePrev
@@ -279,8 +281,8 @@ CONTAINS
       ! Open/allocate eigenvector storage
       CALL timestart("Open/allocate eigenvector storage")
       IF (fi%noco%l_soc .AND. .NOT.fi%noco%l_noco .AND. &
-          fi%wannierlib%l_wannierize) THEN
-         ! Weed up and down spinor components for SOC MLWFs.
+          (fi%wannierlib%l_wannierize .OR. fi%input%l_f)) THEN
+         ! Weed up and down spinor components for SOC MLWFs and for forces.
          ! When jspins=1 Fleur usually writes only the up-spinor into the eig-file.
          ! Make sure we always get up and down spinors when SOC=true.
          wannierspin = 2
@@ -342,6 +344,16 @@ CONTAINS
             WRITE (oUnit, FMT=8100) iter
 8100        FORMAT(/, 10x, '   iter=  ', i5)
          END IF !fmpi%irank==0
+
+         ! Forces only from a nearly converged density or in the last iteration; distance < 0 means unknown
+         l_forceIter = fi%input%l_f .AND. (l_lastIter .OR. (results%last_distance >= 0.0 .AND. &
+                                                           results%last_distance < fi%input%mindistance))
+         input_iter = fi%input
+         input_iter%l_f = l_forceIter
+         IF (fi%input%l_f .AND. .NOT.l_forceIter .AND. fmpi%irank==0) THEN
+            WRITE (oUnit, "(a,f14.8,a,f14.8,a)") " Forces not evaluated: last distance", results%last_distance, &
+                                                 " (unknown if < 0) not below minDistance", fi%input%mindistance, " me/bohr^3"
+         END IF
 
          l_useAuxGGA = .FALSE.
          ! create_from_aux aborts without an <AuxGGA> element, so only take this path when one
@@ -423,7 +435,7 @@ CONTAINS
          ! XC potential is built from the same functional that eigen and totale then use,
          ! instead of evaluating the MetaGGA against a kinetic energy density that does not
          ! exist yet.
-         CALL vgen(hybdat, fi%field, fi%input, xcpot_iter, fi%atoms, sphhar, stars, fi%vacuum, fi%sym, &
+         CALL vgen(hybdat, fi%field, input_iter, xcpot_iter, fi%atoms, sphhar, stars, fi%vacuum, fi%sym, &
                    fi%cell,   fi%sliceplot, fmpi, results, fi%noco, nococonv, EnergyDen, inDen, vTot, vx, vCoul, vxc, exc, vTau, &
                    moessbauerParams)
          CALL timestop("generation of potential")
@@ -521,7 +533,7 @@ CONTAINS
 #endif
 
             ! Fermi level and occupancies
-            input_soc = fi%input
+            input_soc = input_iter
             IF (fi%noco%l_soc .AND. (.NOT. fi%noco%l_noco)) input_soc%neig = 2*fi%input%neig
             
 
@@ -559,7 +571,7 @@ CONTAINS
             IF (fi%wannierlib%l_wannierize) THEN
                CALL timestart("wannierlib")
                CALL wannierlib_main(fi%wannierlib, fi%atoms, fi%cell, input_soc, fi%kpts, fi%sym, fi%noco, nococonv, stars, enpara, fmpi, &
-                                    vTot, results, eig_id, fi%vacuum)
+                                    vTot, results, eig_id, fi%vacuum, sphhar)
                CALL timestop("wannierlib")
                IF (.NOT. fi%dfpt%l_dfpt) CALL juDFT_end("Wannierization done. Fleur ends.", fmpi%irank)
             END IF
@@ -673,7 +685,7 @@ CONTAINS
 
             ! total energy
             CALL timestart('determination of total energy')
-            CALL totale(fmpi, fi%atoms, sphhar, stars, fi%vacuum, fi%sym, fi%input, fi%noco, fi%cell,   &
+            CALL totale(fmpi, fi%atoms, sphhar, stars, fi%vacuum, fi%sym, input_iter, fi%noco, fi%cell,   &
                         xcpot_iter, hybdat, vTot, vCoul, iter, inDen, results)
             CALL timestop('determination of total energy')
          END DO forcetheoloop

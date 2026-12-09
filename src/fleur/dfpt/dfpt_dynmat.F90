@@ -140,10 +140,10 @@ CONTAINS
       ALLOCATE(denIn1_mt(fi%atoms%jmtd,0:sphhar%nlhd,fi%atoms%ntype),denIn1_mt_Im(fi%atoms%jmtd,0:sphhar%nlhd,fi%atoms%ntype))
       ALLOCATE(denIn1_pw(starsq%ng3),rho_pw(stars%ng3))
       IF (fi%noco%l_noco) THEN
-         ALLOCATE(vpw12(stars%ng3)) !WIP
+         ALLOCATE(vpw12(stars%ng3)) !WIP, maybe put this into some other hermicity routine
          DO iStar = 1, stars%ng3
             iStarM = stars%ig(-stars%kv3(1,iStar),-stars%kv3(2,iStar),-stars%kv3(3,iStar))
-            IF (iStarM.EQ.0) CALL juDFT_error("star set not closed under inversion",calledby="dfpt_dynmat_row")
+            IF (iStarM.EQ.0) CALL juDFT_bug("star set not closed under inversion",calledby="dfpt_dynmat_row")
             vpw12(iStar) = CONJG(vTot%pw(iStarM,3))
          END DO
       END IF
@@ -162,7 +162,7 @@ CONTAINS
 
       ! For the response of the external Potential we need a higher cutoff in the expansion, in order to confine the multipole moments in the MTs
       ! This is crucial for the Film-Mode and will be visible in the z-Eigenmodes.  
-      CALL create_typesLocal(fi,fmpi,fi%sym,fi%cell,fi%input,sphhar, fi%vacuum , fi%noco ,starsqLocal, potden1dummy,atomsLocal,qvec=qvec,iDir=iDir_row,iDtype=iDtype_row,l_dfpt=.TRUE.)
+      CALL create_typesLocal(fi,fmpi,fi%sym,fi%cell,fi%input,sphhar, fi%vacuum , fi%noco ,starsqLocal, potden1dummy,atomsLocal,qvec=qvec,iDir=iDir_row,iDtype=iDtype_row,l_dfpt=.TRUE.,sternheimerJob=sternheimerJob)
       CALL create_typesLocal(fi,fmpi,fi%sym,fi%cell,fi%input,sphhar, fi%vacuum , fi%noco ,starsLocal, potdendummy,atomsLocal)
       CALL potden1dummyLocal%init(starsLocal, atomsLocal, sphhar, fi%vacuum, fi%noco, &
                                 & fi%input%jspins, POTDEN_TYPE_POTTOT, l_dfpt=.TRUE.)
@@ -1096,10 +1096,7 @@ CONTAINS
       CALL timestop("Interstitial part")
 
       CALL timestart("MT part")
-      DO i = 1, nspins; DO j = 1, nspins
-            !!$acc enter data copyin(hmat(i,j),smat(i,j))
-            !!$acc enter data copyin(hmat(i,j)%data_r,smat(i,j)%data_r,hmat(i,j)%data_c,smat(i,j)%data_c)
-      END DO; END DO
+      ! The matrices stay on the host: dfpt_dynmat_hsmt only writes them in matrix_pref
       IF (.NOT.PRESENT(vmat2_final)) THEN
          CALL dfpt_dynmat_hsmt(fi%atoms, fi%sym, enpara, isp, iDir_row, iDtype_row, iDir_col, iDtype_col, fi%input, fmpi, fi%noco, nococonv, fi%cell, &
                                lapw, lapwq, td, tdV1, hmat1, smat1, hmat1q, smat1q, hmat2, smat2, nk, killcont(5:11))
@@ -1107,13 +1104,6 @@ CONTAINS
          CALL dfpt_dynmat_hsmt(fi%atoms, fi%sym, enpara, isp, iDir_row, iDtype_row, iDir_col, iDtype_col, fi%input, fmpi, fi%noco, nococonv, fi%cell, &
                                lapw, lapwq, td, tdV1, hmat1, smat1, hmat1q, smat1q, hmat2, smat2, nk, killcont(5:11), vmat2)
       END IF
-      DO i = 1, nspins; DO j = 1, nspins; if (hmat1(1, 1)%l_real) THEN
-            !!$acc exit data copyout(hmat(i,j)%data_r,smat(i,j)%data_r) delete(hmat(i,j)%data_c,smat(i,j)%data_c)
-            !!$acc exist data delete(hmat(i,j),smat(i,j))
-         ELSE
-            !!$acc exit data copyout(hmat(i,j)%data_c,smat(i,j)%data_c) delete(hmat(i,j)%data_r,smat(i,j)%data_r)
-            !!$acc exit data delete(hmat(i,j),smat(i,j))
-         END IF; END DO; END DO
       CALL timestop("MT part")
 
       !Now copy the data into final matrix

@@ -31,7 +31,7 @@ MODULE m_constants
      PROCEDURE:: mpi_bc=>mpi_bc_constants
   END TYPE t_constants
 
-  REAL                        :: warp_factor=1.0  !should be set from input later
+  REAL                        :: warp_factor=1.0  !scales c_light; set by expertModes/@warp_factor
   INTEGER,          PARAMETER :: oUnit = 50 !This is the unit number for the out file
   INTEGER,          PARAMETER :: noState_const = 0
   INTEGER,          PARAMETER :: coreState_const = 1
@@ -52,9 +52,9 @@ MODULE m_constants
   REAL,             PARAMETER :: bohr_to_angstrom_const=0.529177210903 ! value from https://physics.nist.gov/cgi-bin/cuu/Value?bohrrada0
                                                                        ! 0.529177210903(80)
   REAL,             PARAMETER :: eVac0Default_const = -0.25
-  CHARACTER(len=9), PARAMETER :: version_const = 'fleur 42'
-  CHARACTER(len=49), PARAMETER :: version_const_MaX = '     MaX-Release 8.1          (www.max-centre.eu)'
-  CHARACTER(len=4), PARAMETER :: inputFileVersion_const = '0.39'
+  CHARACTER(len=9), PARAMETER :: version_const = 'fleur 43'
+  CHARACTER(len=49), PARAMETER :: version_const_MaX = '     MaX-Release 9.0          (www.max-centre.eu)'
+  CHARACTER(len=4), PARAMETER :: inputFileVersion_const = '0.40'
   ! outputFileVersion_const is defined in juDFT/xmlOutput.f90
   ! For version number update also update version numbers in files io/xml/FleurInputSchema.xsd, io/xml/FleurOutputSchema.xsd, fleurInput/types_xml, and update the files
   ! io/xml/inputSchema.h.backup, io/xml/outputSchema.h.backup, dropInputSchema.c, dropOutputSchema.c, inputSchema_old.h, outputSchema_old.h.

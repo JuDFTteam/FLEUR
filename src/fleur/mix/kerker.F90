@@ -68,13 +68,18 @@ CONTAINS
       outDen%pw(:,:input%jspins) = real(outDen%pw(:,:input%jspins))
     endif
 
+    CALL timestart("kerker: init")
     CALL resDen%init( stars, atoms, sphhar, vacuum, noco, input%jspins, POTDEN_TYPE_DEN )
     CALL vYukawa%init( stars, atoms, sphhar, vacuum, noco, input%jspins, POTDEN_TYPE_POTYUK )
+    CALL timestop("kerker: init")
+    CALL timestart("kerker: residual and bcast")
     MPI0_b: IF( fmpi%irank == 0 ) THEN
        CALL resDen%subPotDen( outDen, inDen )
        IF( input%jspins == 2 ) CALL resDen%SpinsToChargeAndMagnetisation()
     END IF MPI0_b
     CALL resDen%distribute(fmpi%mpi_comm)
+    CALL timestop("kerker: residual and bcast")
+    CALL timestart("kerker: Yukawa potential")
     IF ( .NOT. input%film ) THEN
        CALL vgen_coulomb( 1, fmpi, input, field, vacuum, sym, stars, cell, &
             sphhar, atoms, .FALSE., resDen, vYukawa )
@@ -88,7 +93,9 @@ CONTAINS
        CALL VYukawaFilm( stars, vacuum, cell, sym, input, fmpi, atoms, sphhar,   noco, nococonv,resDenMod, &
             vYukawa )
     END IF
+    CALL timestop("kerker: Yukawa potential")
 
+    CALL timestart("kerker: combine and qfix")
     MPI0_c: IF( fmpi%irank == 0 ) THEN
        resDen%pw(1:stars%ng3,1) = resDen%pw(1:stars%ng3,1) - input%preconditioning_param ** 2 / fpi_const * vYukawa%pw(1:stars%ng3,1)
        DO n = 1, atoms%ntype
@@ -109,7 +116,10 @@ CONTAINS
        CALL resDen%subPotDen( outDen, inDen )
        resDen%mmpMat = outDen%mmpMat - inDen%mmpMat
     END IF MPI0_c
+    CALL timestop("kerker: combine and qfix")
+    CALL timestart("kerker: from_density")
     CALL precon_v%from_density(resden,vacuum%nmzxyd)
+    CALL timestop("kerker: from_density")
 
   END SUBROUTINE kerker
 

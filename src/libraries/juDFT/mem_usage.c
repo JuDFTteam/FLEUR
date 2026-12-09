@@ -11,6 +11,8 @@
  *                         needs no polling - the kernel tracks the maximum.
  *   current_rss_bytes() : current resident set size, in bytes, or 0.0 if the
  *                         platform offers no cheap way to obtain it.
+ *   stack_limit_bytes() : soft and hard stack size limit (ulimit -s) in bytes,
+ *                         -1.0 for unlimited; returns 0 on success.
  *
  * Both return double (bytes) so the Fortran side needs no struct mirroring of
  * the platform-dependent `struct rusage`.
@@ -53,4 +55,18 @@ double current_rss_bytes(void) {
 #else
     return 0.0;
 #endif
+}
+
+static double rlim_to_double(rlim_t r) {
+    return (r == RLIM_INFINITY) ? -1.0 : (double) r;
+}
+
+int stack_limit_bytes(double *soft, double *hard) {
+    struct rlimit rl;
+    *soft = -1.0;
+    *hard = -1.0;
+    if (getrlimit(RLIMIT_STACK, &rl) != 0) return 1;
+    *soft = rlim_to_double(rl.rlim_cur);
+    *hard = rlim_to_double(rl.rlim_max);
+    return 0;
 }

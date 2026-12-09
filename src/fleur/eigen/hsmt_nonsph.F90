@@ -55,12 +55,12 @@ CONTAINS
       TYPE(t_lapw), OPTIONAL, INTENT(IN) :: lapwq ! Additional set of lapw, in case
       TYPE(t_fjgj), OPTIONAL, INTENT(IN) :: fjgjq ! the left and right ones differ.
 
-      INTEGER :: nn, na, ab_size, l, ll, size_ab_select
+      INTEGER :: nn, na, ab_size, l, ll, size_ab_select, nv_select
       INTEGER :: size_data_c, size_ab, size_ab2 !these data-dimensions are not available so easily in openacc, hence we store them
       INTEGER :: ikGPr, ikG
       REAL    :: rchi
       COMPLEX :: cchi
-      LOGICAL :: l_samelapw
+      LOGICAL :: l_samelapw, l_herk, l_reused
 
       COMPLEX, ALLOCATABLE :: ab1(:,:),ab_select(:,:)
       COMPLEX, ALLOCATABLE :: abCoeffs(:,:), ab2(:,:), h_loc(:,:), data_c(:,:)
@@ -90,7 +90,7 @@ CONTAINS
       END IF
 
       ALLOCATE(ab_select(size_ab_select, 2 * atoms%lmaxd * (atoms%lmaxd + 2) + 2))
-      ! abCoeffs and abCoeffsPr are allocated (and filled) inside hsmt_ab.
+      ! abCoeffs and abCoeffsPr are allocated below and filled in hsmt_ab.
       ALLOCATE(ab1(size_ab, 2 * atoms%lmaxd * (atoms%lmaxd + 2) + 2))
 
       IF (igSpinPr.NE.igSpin) THEN
@@ -146,21 +146,24 @@ CONTAINS
             CALL timestart("hsmt_ab_1")
             ! Own the abCoeffs mapping in the caller's scope -- see types_abc.F90 for why
             ! hsmt_ab must not do the `enter data` on its own dummy argument.
-            IF (.NOT.l_use_abcoeff_store) THEN
-               ab_size = hsmt_ab_size(atoms, n, .TRUE.)
-               IF (ALLOCATED(abCoeffs)) THEN
-                  IF (SIZE(abCoeffs,1)/=ab_size .OR. SIZE(abCoeffs,2)/=lapw%nv(igSpin)) THEN
-                     !$acc exit data delete(abCoeffs)
-                     DEALLOCATE(abCoeffs)
-                  END IF
+            l_reused = .FALSE.
+            ab_size = hsmt_ab_size(atoms, n, .TRUE.)
+            IF (ALLOCATED(abCoeffs)) THEN
+               IF (SIZE(abCoeffs,1)/=ab_size .OR. SIZE(abCoeffs,2)/=lapw%nv(igSpin)) THEN
+                  !$acc exit data delete(abCoeffs)
+                  DEALLOCATE(abCoeffs)
                END IF
-               IF (.NOT.ALLOCATED(abCoeffs)) THEN
-                  ALLOCATE(abCoeffs(ab_size, lapw%nv(igSpin)))
+            END IF
+            IF (.NOT.ALLOCATED(abCoeffs)) THEN
+               l_reused = abcoeff_store_alloc(abCoeffs, ab_size, lapw%nv(igSpin), lapw%nk, igSpin, ilSpin, na, .TRUE., .TRUE.)
+               IF (l_reused) THEN
+                  !$acc enter data copyin(abCoeffs)
+               ELSE
                   !$acc enter data create(abCoeffs)
                END IF
             END IF
             CALL hsmt_ab(sym, atoms, noco, nococonv, ilSpin, igSpin, n, na, cell, &
-                       & lapw, fjgj, abCoeffs, ab_size, .TRUE., l_store=.TRUE.)
+                       & lapw, fjgj, abCoeffs, ab_size, .TRUE., l_store=.TRUE., l_skip=l_reused)
             CALL timestop("hsmt_ab_1")
             CALL timestart("zgemm1")
             IF (l_samelapw.AND.(ilSpinPr==ilSpin)) THEN
@@ -189,14 +192,22 @@ CONTAINS
             ! ab1 = a^H * t^H
             CALL timestart("select")
 
+            ! The zherk branch below does not use ab_select
+            l_herk = (igSpinPr==igSpin) .AND. (ilSpinPr==ilSpin) .AND. l_samelapw .AND. (fmpi%n_size==1)
+#ifdef _OPENACC
+            l_herk = .FALSE.
+#endif
+            IF (.NOT.l_herk) THEN
             ! Of these ab1 coeffs only a part is needed in case of MPI parallelism
+            nv_select = lapw%nv(igSpin)
             !$acc kernels default(none) present(ab_select,ab1)copyin(fmpi)
             IF (fmpi%n_size>1) THEN
-               ab_select(:, :) = ab1(fmpi%n_rank+1:lapw%nv(igSpin):fmpi%n_size, :)
+               ab_select(:, :) = ab1(fmpi%n_rank+1:nv_select:fmpi%n_size, :)
             ELSE
                ab_select(:, :) = ab1(:, :) !All of ab1 needed
             END IF
             !$acc end kernels
+            END IF
             CALL timestop("select")
 
             IF (igSpinPr==igSpin) THEN
@@ -246,18 +257,16 @@ CONTAINS
                      CALL timestart("hsmt_ab_2")
                      ! Own the abCoeffs mapping in the caller's scope -- see types_abc.F90 for why
                      ! hsmt_ab must not do the `enter data` on its own dummy argument.
-                     IF (.NOT.l_use_abcoeff_store) THEN
-                        ab_size = hsmt_ab_size(atoms, n, .TRUE.)
-                        IF (ALLOCATED(abCoeffsPr)) THEN
-                           IF (SIZE(abCoeffsPr,1)/=ab_size .OR. SIZE(abCoeffsPr,2)/=lapwPr%nv(igSpin)) THEN
-                              !$acc exit data delete(abCoeffsPr)
-                              DEALLOCATE(abCoeffsPr)
-                           END IF
+                     ab_size = hsmt_ab_size(atoms, n, .TRUE.)
+                     IF (ALLOCATED(abCoeffsPr)) THEN
+                        IF (SIZE(abCoeffsPr,1)/=ab_size .OR. SIZE(abCoeffsPr,2)/=lapwPr%nv(igSpin)) THEN
+                           !$acc exit data delete(abCoeffsPr)
+                           DEALLOCATE(abCoeffsPr)
                         END IF
-                        IF (.NOT.ALLOCATED(abCoeffsPr)) THEN
-                           ALLOCATE(abCoeffsPr(ab_size, lapwPr%nv(igSpin)))
-                           !$acc enter data create(abCoeffsPr)
-                        END IF
+                     END IF
+                     IF (.NOT.ALLOCATED(abCoeffsPr)) THEN
+                        ALLOCATE(abCoeffsPr(ab_size, lapwPr%nv(igSpin)))
+                        !$acc enter data create(abCoeffsPr)
                      END IF
                      CALL hsmt_ab(sym, atoms, noco, nococonv, ilSpin, igSpin, n, na, cell, &
                                 & lapwPr, fjgjPr, abCoeffsPr, ab_size, .TRUE.)
@@ -288,18 +297,16 @@ CONTAINS
                   CALL timestart("hsmt_ab_3")
                   ! Own the abCoeffs mapping in the caller's scope -- see types_abc.F90 for why
                   ! hsmt_ab must not do the `enter data` on its own dummy argument.
-                  IF (.NOT.l_use_abcoeff_store) THEN
-                     ab_size = hsmt_ab_size(atoms, n, .TRUE.)
-                     IF (ALLOCATED(abCoeffsPr)) THEN
-                        IF (SIZE(abCoeffsPr,1)/=ab_size .OR. SIZE(abCoeffsPr,2)/=lapwPr%nv(igSpin)) THEN
-                           !$acc exit data delete(abCoeffsPr)
-                           DEALLOCATE(abCoeffsPr)
-                        END IF
+                  ab_size = hsmt_ab_size(atoms, n, .TRUE.)
+                  IF (ALLOCATED(abCoeffsPr)) THEN
+                     IF (SIZE(abCoeffsPr,1)/=ab_size .OR. SIZE(abCoeffsPr,2)/=lapwPr%nv(igSpin)) THEN
+                        !$acc exit data delete(abCoeffsPr)
+                        DEALLOCATE(abCoeffsPr)
                      END IF
-                     IF (.NOT.ALLOCATED(abCoeffsPr)) THEN
-                        ALLOCATE(abCoeffsPr(ab_size, lapwPr%nv(igSpin)))
-                        !$acc enter data create(abCoeffsPr)
-                     END IF
+                  END IF
+                  IF (.NOT.ALLOCATED(abCoeffsPr)) THEN
+                     ALLOCATE(abCoeffsPr(ab_size, lapwPr%nv(igSpin)))
+                     !$acc enter data create(abCoeffsPr)
                   END IF
                   CALL hsmt_ab(sym, atoms, noco, nococonv, ilSpinPr, igSpin, n, na, cell, &
                              & lapwPr, fjgjPr, abCoeffsPr, ab_size, .TRUE.)
@@ -338,18 +345,16 @@ CONTAINS
                CALL timestart("hsmt_ab_4")
                ! Own the abCoeffs mapping in the caller's scope -- see types_abc.F90 for why
                ! hsmt_ab must not do the `enter data` on its own dummy argument.
-               IF (.NOT.l_use_abcoeff_store) THEN
-                  ab_size = hsmt_ab_size(atoms, n, .TRUE.)
-                  IF (ALLOCATED(abCoeffsPr)) THEN
-                     IF (SIZE(abCoeffsPr,1)/=ab_size .OR. SIZE(abCoeffsPr,2)/=lapwPr%nv(igSpinPr)) THEN
-                        !$acc exit data delete(abCoeffsPr)
-                        DEALLOCATE(abCoeffsPr)
-                     END IF
+               ab_size = hsmt_ab_size(atoms, n, .TRUE.)
+               IF (ALLOCATED(abCoeffsPr)) THEN
+                  IF (SIZE(abCoeffsPr,1)/=ab_size .OR. SIZE(abCoeffsPr,2)/=lapwPr%nv(igSpinPr)) THEN
+                     !$acc exit data delete(abCoeffsPr)
+                     DEALLOCATE(abCoeffsPr)
                   END IF
-                  IF (.NOT.ALLOCATED(abCoeffsPr)) THEN
-                     ALLOCATE(abCoeffsPr(ab_size, lapwPr%nv(igSpinPr)))
-                     !$acc enter data create(abCoeffsPr)
-                  END IF
+               END IF
+               IF (.NOT.ALLOCATED(abCoeffsPr)) THEN
+                  ALLOCATE(abCoeffsPr(ab_size, lapwPr%nv(igSpinPr)))
+                  !$acc enter data create(abCoeffsPr)
                END IF
                CALL hsmt_ab(sym, atoms, noco, nococonv, ilSpinPr, igSpinPr, n, na, cell, &
                           & lapwPr, fjgjPr, abCoeffsPr, ab_size, .TRUE.)
@@ -421,8 +426,13 @@ CONTAINS
                   call timestop("zgemm6")
                END IF
             END IF
-            ! abCoeffs/abCoeffsPr are (re)allocated per call inside hsmt_ab;
-            ! release the device copies and host arrays before the next nn.
+            ! Release the device copies and host arrays before the next nn.
+            ! the storage keeps the host copy
+            ! (includes waiting for the preceding asynchronous cuBLAS work)
+            CALL timestart("nonsph: abCoeffs store/free")
+            IF (l_use_abcoeff_store) THEN
+               !$acc update self(abCoeffs)
+            END IF
             !$acc exit data delete(abCoeffs)
             ! Hand the (unprimed) abCoeffs to the optional store for later reuse
             ! (no-op unless storage is enabled).
@@ -436,9 +446,12 @@ CONTAINS
                ! the unprimed abCoeffs.
                DEALLOCATE(abCoeffsPr)
             END IF
+            CALL timestop("nonsph: abCoeffs store/free")
          END IF
       END DO
 
+      ! (includes waiting for the preceding asynchronous cuBLAS work)
+      CALL timestart("nonsph: accumulate+cleanup")
 #ifdef _OPENACC
          IF (hmat%l_real) THEN
             !$acc kernels present(hmat,hmat%data_r,data_c) default(none)
@@ -469,6 +482,7 @@ CONTAINS
       DEALLOCATE(ab_select,ab1,ab2,h_loc)
       IF (ALLOCATED(data_c)) DEALLOCATE(data_c)
       !$acc end data
+      CALL timestop("nonsph: accumulate+cleanup")
       CALL timestop("non-spherical setup")
    END SUBROUTINE hsmt_nonsph
 

@@ -25,8 +25,8 @@ MODULE m_types_xml
       INTEGER:: id
       character(len=200):: basepath = ""
       integer           :: versionNumber = 0
-      INTEGER           :: currentversionNumber = 39 !parameters are not allowed here
-      INTEGER           :: currentOutversionNumber = 38
+      INTEGER           :: currentversionNumber = 40 !parameters are not allowed here
+      INTEGER           :: currentOutversionNumber = 39
       CHARACTER(len=100) :: filename_add_xml     
    CONTAINS
       PROCEDURE        :: init
@@ -760,7 +760,8 @@ CONTAINS
          WRITE (*, *) 'Error in trying to setting attribute value from XPath:'
          WRITE (*, *) TRIM(ADJUSTL(xPath))
          WRITE (*, *) TRIM(ADJUSTL(VALUE))
-         CALL juDFT_error("Attribute value could not be set.", calledby="xmlSetAttributeValue")
+         CALL juDFT_error("Attribute value could not be set.", calledby="xmlSetAttributeValue", &
+                          hint="-xmlXPath can only change attributes and elements that are present in inp.xml")
       END IF
 
    END SUBROUTINE SetAttributeValue
