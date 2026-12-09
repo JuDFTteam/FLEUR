@@ -1,3 +1,8 @@
+!--------------------------------------------------------------------------------
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! This file is part of FLEUR and available as free software under the conditions 
+! of the MIT license as expressed in the LICENSE file in more detail.
+!--------------------------------------------------------------------------------
 module m_types_fft
 #ifdef CPP_FFT_MKL
    USE mkl_dfti
@@ -16,6 +21,7 @@ module m_types_fft
    use cufft
 #endif
    !$ use omp_lib
+   use m_cfft
    implicit none
    private
 #ifdef CPP_FFT_MKL
@@ -74,12 +80,16 @@ contains
       INTEGER, ALLOCATABLE :: sparseCoords(:)
       LOGICAL, ALLOCATABLE :: nonzeroArea(:, :)
       type(c_ptr)          :: grid = c_null_ptr
-      logical :: in_openmp = .false.
-      integer :: max_threads = 1, thread_id = 0
+      logical :: in_openmp
+      integer :: max_threads, thread_id
       integer :: n_plans
       integer :: n(3), dist
       integer, parameter :: stride = 1
 
+      ! no initialisation in the declarations: that would make them SAVE and shared between threads
+      in_openmp   = .false.
+      max_threads = 1
+      thread_id   = 0
       !$ thread_id   = omp_get_thread_num()
       !$ max_threads = omp_get_max_threads()
       !$ in_openmp   = omp_in_parallel()
@@ -132,6 +142,9 @@ contains
             call handle_cufft_error(ierr)
             call juDFT_error("cuFFT Plan many failed.")
          endif
+         ! run on the queue of the synchronous OpenACC kernels
+         ierr = cufftSetStream(fft%cufft_plan, acc_get_cuda_stream(acc_async_sync))
+         if(ierr /= 0) call juDFT_error("cufftSetStream failed.")
 #endif
       case(mklFFT_const)
 #ifdef CPP_FFT_MKL
@@ -241,7 +254,6 @@ contains
    end subroutine handle_cufft_error
 
    subroutine t_fft_exec_batched(fft, dat)
-      USE m_cfft
       implicit none 
       class(t_fft), intent(inout) :: fft
       complex, intent(inout)      :: dat(:,:) 
@@ -363,9 +375,10 @@ contains
    subroutine t_fft_free(fft)
       implicit none 
       integer      :: ierr
-      class(t_fft) :: fft 
-      logical :: in_openmp = .false.
+      class(t_fft) :: fft
+      logical :: in_openmp
       integer :: i
+      in_openmp = .false.
       !$ in_openmp   = omp_in_parallel()
 
       if(allocated(fft%afft)) deallocate(fft%afft)

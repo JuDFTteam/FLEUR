@@ -1,3 +1,8 @@
+!--------------------------------------------------------------------------------
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! This file is part of FLEUR and available as free software under the conditions 
+! of the MIT license as expressed in the LICENSE file in more detail.
+!--------------------------------------------------------------------------------
 module m_mpmom
   !     ***********************************************************
   !     calculation of the multipole moments of the original charge
@@ -20,32 +25,53 @@ module m_mpmom
   !     M. Weinert: J.Math.Phys. 22(11) (1981) p.2434 eq. (10)-(15)
   !     ***********************************************************
 
+   use m_constants
+   use m_intgr, only: intgr3
+   use m_DoubleFactorial
+   use m_SphBessel
+   use m_juDFT
+   use m_mpi_bc_tool
+   use m_mpi_reduce_tool
+   use m_phasy1
+   use m_sphbes
+   use m_gaunt, only: Gaunt1
+   use m_types_parallelloop
+   use m_types_atoms
+   use m_types_cell
+   use m_types_input
+   use m_types_mpi
+   use m_types_potden
+   use m_types_sphhar
+   use m_types_stars
+   use m_types_sternheimerjob
+   use m_types_sym
+   implicit none
+   private
+   public :: mpmom, mt_moments, pw_moments, dfpt_mt_moments_sf, dfpt_pw_moments_sf
 contains
 
-  subroutine mpmom( input, fmpi, atoms, sphhar, stars, sym, juphon, cell, qpw, rho, potdenType, qlm, ispin, l_coreCharge,&
-                  & rhoimag, stars2, iDtype, iDir, rho0, iDir2 )
+  subroutine mpmom( input, fmpi, atoms, sphhar, stars, sym, cell, den, potdenType, qlm, ispin, l_coreCharge,&
+                  & sternheimerJob, stars2, iDtype, iDir, rho0, iDir2 )
 
-    use m_types
-    USE m_constants
+    
     implicit none
 
     type(t_input),   intent(in)   :: input
     type(t_mpi),     intent(in)   :: fmpi
 
     type(t_sym),     intent(in)   :: sym
-    type(t_juphon),  intent(in)   :: juphon
     type(t_stars),   intent(in)   :: stars
     type(t_cell),    intent(in)   :: cell
     type(t_sphhar),  intent(in)   :: sphhar
     type(t_atoms),   intent(in)   :: atoms
-    real,            intent(in)   :: rho(:,0:,:) !(atoms%jmtd,0:sphhar%nlhd,atoms%ntype)
-    complex,         intent(in)   :: qpw(:)      !(stars%ng3)
+    type(t_potden),  intent(in)   :: den !corresponds to either 0th (GS) or 1st (DFPT) order
     integer,         intent(in)   :: potdenType
     complex,         intent(out)  :: qlm(-atoms%lmaxd:atoms%lmaxd,0:atoms%lmaxd,atoms%ntype)
     integer,         intent(in)   :: ispin
     LOGICAL, OPTIONAL, INTENT(IN) :: l_coreCharge
 
-    type(t_potden),optional,intent(in)  :: rhoimag, rho0
+    type(t_sternheimerJob),optional,intent(in) :: sternheimerJob
+    type(t_potden),optional,intent(in)  :: rho0 !GS density needed for DFPT pulay & surface correction
     INTEGER, OPTIONAL, INTENT(IN)       :: iDtype, iDir ! DFPT: Type and direction of displaced atom
     TYPE(t_stars), OPTIONAL, INTENT(IN) :: stars2
     INTEGER, OPTIONAL, INTENT(IN)       :: iDir2
@@ -64,24 +90,26 @@ contains
       qlmo = 0.0
 !      call mt_moments( input, atoms, sphhar, rho(:,:,:), potdenType, qlmo )
       IF (.NOT.l_dfptvgen) THEN
-          call mt_moments( input, atoms, sym, juphon, sphhar, rho(:,:,:), potdenType,qlmo,l_coreCharge)
+          call mt_moments( input, atoms, sym, sphhar, den%mt(:,0:,:,ispin), potdenType,qlmo,l_coreCharge)
       ELSE IF (.NOT.PRESENT(iDir2)) THEN
           ! qlmo for the real part of rho1:
-          call mt_moments( input, atoms, sym, juphon, sphhar, rho(:,:,:), potdenType,qlmo,l_coreCharge=.FALSE.)
+          call mt_moments( input, atoms, sym, sphhar, den%mt(:,0:,:,ispin), potdenType,qlmo,l_coreCharge=.FALSE.)
           ! qlmo for the imaginary part of rho1 and the perturbation of vExt in the displaced atom:
-          call mt_moments( input, atoms, sym, juphon, sphhar, rhoimag%mt(:,0:,:,ispin), potdenType,qlmo,l_coreCharge=.TRUE.,l_rhoimag=.TRUE.,iDtype=iDtype,iDir=iDir)
-          IF (juphon%l_phonon) CALL dfpt_mt_moments_SF(atoms, sym, sphhar, iDtype, iDir, rho0%mt(:,0:,:,ispin), qlmo)
+          call mt_moments( input, atoms, sym, sphhar, den%mtIm(:,0:,:,ispin), potdenType,qlmo,l_coreCharge=.TRUE.,sternheimerJob=sternheimerJob,l_rhoimag=.TRUE.,iDtype=iDtype,iDir=iDir)
+          IF (sternheimerJob%l_IBScorrection) CALL dfpt_mt_moments_SF(atoms, sym, sphhar, iDtype, iDir, rho0%mt(:,0:,:,ispin), qlmo)
       ELSE
-          call mt_moments( input, atoms, sym, juphon, sphhar, rho(:,:,:), potdenType,qlmo,l_coreCharge=.TRUE.,l_rhoimag=.FALSE.,iDtype=iDtype,iDir=iDir,iDir2=iDir2)
+          call mt_moments( input, atoms, sym, sphhar, den%mt(:,0:,:,ispin), potdenType,qlmo,l_coreCharge=.TRUE.,sternheimerJob=sternheimerJob,l_rhoimag=.FALSE.,iDtype=iDtype,iDir=iDir,iDir2=iDir2)
       END IF
     end if
 
     ! multipole moments of the interstitial charge density in the spheres
-    call pw_moments( input, fmpi, stars, atoms, cell, sym,   qpw(:), potdenType, qlmp , l_dfptvgen)
+    call pw_moments( input, fmpi, stars, atoms, cell, sym,   den%pw(:,ispin), potdenType, qlmp , l_dfptvgen)
 
-    IF (l_dfptvgen.AND..NOT.PRESENT(iDir2).AND.juphon%l_phonon) THEN
-      CALL dfpt_pw_moments_SF( fmpi, stars2, atoms, cell, sym, iDtype, iDir, rho0%pw(:,ispin), qlmp_SF )
-      qlmp = qlmp + qlmp_SF
+    IF (l_dfptvgen.AND..NOT.PRESENT(iDir2)) THEN
+      if (sternheimerJob%l_IBScorrection) then 
+         CALL dfpt_pw_moments_SF( fmpi, stars2, atoms, cell, sym, iDtype, iDir, rho0%pw(:,ispin), qlmp_SF )
+         qlmp = qlmp + qlmp_SF
+      end if 
     END IF
 
     if ( fmpi%irank == 0 ) then
@@ -110,27 +138,23 @@ contains
 
 
 !  subroutine mt_moments( input, atoms, sphhar, rho, potdenType, qlmo )
-  subroutine mt_moments( input, atoms, sym, juphon, sphhar, rho, potdenType,qlmo,l_coreCharge,l_rhoimag,iDtype,iDir,iDir2)
+  subroutine mt_moments( input, atoms, sym, sphhar, rho, potdenType,qlmo,l_coreCharge,sternheimerJob,l_rhoimag,iDtype,iDir,iDir2)
     ! multipole moments of original charge density
     ! see (A15) (Coulomb case) or (A17) (Yukawa case)
 
-    use m_intgr,     only: intgr3
-    use m_constants, only: sfp_const, POTDEN_TYPE_POTYUK, POTDEN_TYPE_CRYSTALFIELD
-    use m_types
-    use m_DoubleFactorial
-    use m_SphBessel
-    use m_juDFT
+    
+
     implicit none
 
     type(t_input),  intent(in)        :: input
     type(t_sphhar), intent(in)        :: sphhar
     type(t_atoms),  intent(in)        :: atoms
     type(t_sym),    intent(in)        :: sym
-    type(t_juphon), intent(in)        :: juphon
     real,           intent(in)        :: rho(: ,0:, :)
     integer,        intent(in)        :: potdenType
     complex,        intent(inout)     :: qlmo(-atoms%lmaxd:,0:,:)
     LOGICAL, OPTIONAL, INTENT(IN)     :: l_coreCharge,l_rhoimag
+    type(t_sternheimerJob),optional,intent(in) :: sternheimerJob
     INTEGER, OPTIONAL, INTENT(IN)     :: iDtype, iDir ! DFPT: Type and direction of displaced atom
     INTEGER, OPTIONAL, INTENT(IN)     :: iDir2
 
@@ -141,8 +165,11 @@ contains
     LOGICAL                           :: l_subtractCoreCharge
 
     LOGICAL :: l_dfptvgen ! If this is true, we handle things differently!
+    LOGICAL :: l_IBScorrection   ! Additonal moments because of surface terms!
 
     l_dfptvgen = PRESENT(iDtype)
+    l_IBScorrection = .false. 
+    if (present(sternheimerJob)) l_IBScorrection = sternheimerJob%l_IBScorrection 
 
     if ( potdenType == POTDEN_TYPE_POTYUK ) then
       allocate( il(0:atoms%lmaxd, 1:atoms%jmtd), kl(0:atoms%lmaxd, 1:atoms%jmtd) )
@@ -191,14 +218,13 @@ contains
       if (l_subtractCoreCharge) then
         IF (.NOT.l_dfptvgen) THEN
             qlmo(0,0,n) = qlmo(0,0,n) - atoms%zatom(n) / sfp_const
-        ELSE IF (.NOT.PRESENT(iDir2).AND.juphon%l_phonon) THEN
+        ELSE IF (.NOT.PRESENT(iDir2).AND. l_IBScorrection) THEN
             IF ((n.EQ.iDtype)) THEN
                 qlmo(-1:1,1,n) = qlmo(-1:1,1,n) - 3.0 / fpi_const * atoms%zatom(n) * c_im(iDir, :)
             ELSE IF ((0.EQ.iDtype)) THEN
                 qlmo(-1:1,1,n) = qlmo(-1:1,1,n) + 3.0 / fpi_const * atoms%zatom(n) * c_im(iDir, :)
             END IF
-         ELSE IF (juphon%l_phonon) THEN
-            !IF ((n.EQ.iDtype).OR.(0.EQ.iDtype)) qlmo(0,0,n) = qlmo(0,0,n) - atoms%zatom(n) * (-0.2660214309643778) ! TODO: What the hell is this value???
+         ELSE IF (l_IBScorrection) THEN
             IF ((n.EQ.iDtype).OR.(0.EQ.iDtype)) qlmo(-2:2,2,n) = qlmo(-2:2,2,n) - 5.0 / fpi_const * atoms%zatom(n) * mat2ord(iDir2,iDir,:)
         END IF
       end if
@@ -212,15 +238,7 @@ contains
   subroutine pw_moments( input, fmpi, stars, atoms, cell, sym,   qpw_in, potdenType, qlmp_out, l_dfptvgen )
     ! multipole moments of the interstitial charge in the spheres
 
-    use m_mpi_bc_tool
-    use m_mpi_reduce_tool
-    use m_phasy1
-    use m_sphbes
 
-    use m_constants, only: sfp_const, POTDEN_TYPE_POTYUK
-    use m_types
-    use m_DoubleFactorial
-    use m_SphBessel
     implicit none
 
     type(t_input),    intent(in)   :: input
@@ -235,7 +253,7 @@ contains
     complex,          intent(out)  :: qlmp_out(-atoms%lmaxd:,0:,:)
     LOGICAL,          INTENT(IN)   :: l_dfptvgen
 
-    integer                        :: n, k, l, ll1, lm, ierr, m
+    integer                        :: n, k, l, ll1, lm, ierr, m, k0
     integer                        :: maxBunchSize, numBunches, iBunch, firstStar, iTempArray
     complex                        :: sk3i, cil, nqpw, temp
     complex                        :: pylm(( maxval( atoms%lmax ) + 1 ) ** 2, atoms%ntype)
@@ -246,6 +264,7 @@ contains
     real                           :: kl(0:maxval( atoms%lmax ) + 1 )
     complex                        :: qlmp(-atoms%lmaxd:atoms%lmaxd,0:atoms%lmaxd,atoms%ntype)
     complex, ALLOCATABLE           :: qlmpStars(:,:,:,:)
+    real, ALLOCATABLE              :: il_rmt(:,:), dfac(:)
     TYPE(t_parallelLoop)           :: mpiLoop, ompLoop
 
     ALLOCATE(qpw(stars%ng3))
@@ -254,7 +273,23 @@ contains
 
     call mpi_bc(qpw,0,fmpi%mpi_comm)
 
-    firstStar = MERGE(2,1,norm2(stars%center)<=1e-8)
+    k0 = stars%zero_star() ! star with |G+q| = 0, 0 if none
+
+    ! Yukawa case: star-independent modified Bessel functions at the MT radius and prefactors
+    ALLOCATE(il_rmt(0:maxval(atoms%lmax)+1,atoms%ntype), dfac(0:maxval(atoms%lmax)))
+    il_rmt = 0.0
+    dfac = 0.0
+    if ( potdenType == POTDEN_TYPE_POTYUK ) then
+       do n = 1, atoms%ntype
+          call ModSphBessel( il_rmt(0:atoms%lmax(n)+1,n), kl(0:atoms%lmax(n)+1), input%preconditioning_param * atoms%rmt(n), atoms%lmax(n) + 1 )
+       end do
+       do l = 0, maxval(atoms%lmax)
+          dfac(l) = DoubleFactorial( l ) / input%preconditioning_param ** l
+       end do
+    end if
+
+    firstStar = MERGE(2,1,k0==1)
+    
     maxBunchSize = 2*getNumberOfThreads() ! This bunch size is kind of a magic number detrmined from some
                                           ! naive performance tests for a 64 atom unit cell
     CALL calcNumberComputationBunches(firstStar, stars%ng3, maxBunchSize, numBunches)
@@ -266,9 +301,10 @@ contains
     DO iBunch = mpiLoop%bunchMinIndex, mpiLoop%bunchMaxIndex
        CALL ompLoop%init(iBunch,numBunches,firstStar,stars%ng3)
        !$OMP parallel do default( NONE ) &
-       !$OMP SHARED(input,atoms,stars,sym,cell,ompLoop,qpw,qlmpStars,potdenType) &
-       !$OMP private(iTempArray,pylm,nqpw,n,sk3r,aj,rl2,il,kl,sk3i,l,cil,ll1,m,lm)
+       !$OMP SHARED(input,atoms,stars,sym,cell,ompLoop,qpw,qlmpStars,potdenType,k0,il_rmt,dfac) &
+       !$OMP private(iTempArray,pylm,nqpw,n,sk3r,aj,rl2,sk3i,l,cil,ll1,m,lm)
        do k = ompLoop%bunchMinIndex, ompLoop%bunchMaxIndex
+          if (k == k0) cycle ! G+q = 0 term is added below
           iTempArray = k - ompLoop%bunchMinIndex + 1
           call phasy1( atoms, stars, sym, cell, k, pylm )
           nqpw = qpw(k) * stars%nstr(k)
@@ -277,14 +313,13 @@ contains
              call sphbes( atoms%lmax(n) + 1, sk3r, aj )
              rl2 = atoms%rmt(n) ** 2
              if ( potdenType == POTDEN_TYPE_POTYUK ) then
-                call ModSphBessel( il(0:atoms%lmax(n)+1), kl(0:atoms%lmax(n)+1), input%preconditioning_param * atoms%rmt(n), atoms%lmax(n) + 1 )
                 sk3i = nqpw / ( stars%sk3(k) ** 2 + input%preconditioning_param ** 2 ) * rl2
              else
                 sk3i = nqpw / stars%sk3(k)
              end if
              do l = 0, atoms%lmax(n)
                 if ( potdenType == POTDEN_TYPE_POTYUK ) then
-                   cil = ( stars%sk3(k) * il(l) * aj(l+1) + input%preconditioning_param * il(l+1) * aj(l) ) * ( DoubleFactorial( l ) / input%preconditioning_param ** l ) * sk3i
+                   cil = ( stars%sk3(k) * il_rmt(l,n) * aj(l+1) + input%preconditioning_param * il_rmt(l+1,n) * aj(l) ) * dfac(l) * sk3i
                 else
                    cil = aj(l+1) * sk3i * rl2
                    rl2 = rl2 * atoms%rmt(n)
@@ -315,14 +350,14 @@ contains
     END DO
     !$OMP END PARALLEL DO
 
-    if ( fmpi%irank == 0 .AND. norm2(stars%center)<1e-8 ) then
-      ! q=0 term: see (A19) (Coulomb case) or (A20) (Yukawa case)
+    if ( fmpi%irank == 0 .AND. k0 > 0 ) then
+      ! G+q=0 term: see (A19) (Coulomb case) or (A20) (Yukawa case)
       do n = 1, atoms%ntype
         if ( potdenType /= POTDEN_TYPE_POTYUK ) then
-          qlmp(0,0,n) = qlmp(0,0,n) + qpw(1) * stars%nstr(1) * atoms%volmts(n) / sfp_const
+          qlmp(0,0,n) = qlmp(0,0,n) + qpw(k0) * stars%nstr(k0) * atoms%volmts(n) / sfp_const
         else
           call ModSphBessel( il(0:1), kl(0:1), input%preconditioning_param * atoms%rmt(n), 1 )
-          qlmp(0,0,n) = qlmp(0,0,n) + qpw(1) * stars%nstr(1) * sfp_const * atoms%rmt(n) ** 2 * il(1) / input%preconditioning_param
+          qlmp(0,0,n) = qlmp(0,0,n) + qpw(k0) * stars%nstr(k0) * sfp_const * atoms%rmt(n) ** 2 * il(1) / input%preconditioning_param
         end if
       end do
     end if
@@ -332,9 +367,6 @@ contains
   end subroutine pw_moments
 
    SUBROUTINE dfpt_mt_moments_SF(atoms, sym, sphhar, iDtype, iDir, rho0, qlmo)
-      USE m_types
-      USE m_gaunt, only : Gaunt1
-      USE m_constants
 
       IMPLICIT NONE
 
@@ -382,13 +414,6 @@ contains
 
    SUBROUTINE dfpt_pw_moments_SF( fmpi, stars, atoms, cell, sym, iDtype, iDir, qpw_in, qlmp_SF )
 
-      use m_mpi_bc_tool
-      use m_mpi_reduce_tool
-      use m_phasy1
-      use m_sphbes
-      use m_constants
-      use m_types
-      USE m_gaunt, only : Gaunt1
 
       implicit none
 

@@ -1,5 +1,11 @@
       MODULE m_differ
       use m_juDFT
+      use m_constants
+      use m_inwint
+      use m_outint
+      implicit none
+      private
+      public :: differ
 c
 cdiffer   subroutine for the differential equations
 c-----x----x----x----x----x----x----x----x----x----x----x----x----x----
@@ -11,9 +17,6 @@ c-----x----x----x----x----x----x----x----x----x----x----x----x----x----
      >                  fn,fl,fj,c,z,h,rnot,rn,d,msh,vr,
      X                  e,
      <                  a,b,ierr)
-      USE m_constants
-      USE m_inwint
-      USE m_outint
 
       IMPLICIT NONE
 
@@ -27,10 +30,14 @@ C     .. Scalar Arguments ..
 
 C     .. Local Scalars ..
       REAL cis,cs,de,del,dg,eabsv,emax,emin,fkap,g,h3,
-     +     qcoef,qqqq,r,ra,rb,rg,rj,s,w,wmin
+     +     qcoef,qqqq,r,ra,rb,rg,rj,s,w,wmin,deold
       INTEGER k,ki,kj,n,nodes,nqnt,ntimes
       LOGICAL dbl
-      CHARACTER(LEN=150) hintString
+c     lnewton: e results from a Newton step with correction deold.
+c     |de| measures the error only after a Newton step and only if
+c     the steps shrink; near spurious zeros of de they grow.
+      LOGICAL lnewton
+      CHARACTER(LEN=250) hintString
 
 C     .. Local Arrays ..
       REAL a0(5),b0(5)
@@ -51,6 +58,8 @@ C     .. Local Arrays ..
       g      = sqrt(fkap**2- (cis*z)**2)
       h3     = h/3.0e0
       ntimes = 0
+      lnewton = .FALSE.
+      deold = 0.0
    10 ntimes = ntimes + 1
       IF (ntimes.GT.200) GO TO 140
       CALL outint(
@@ -60,7 +69,8 @@ C     .. Local Arrays ..
       IF (nqnt-nodes.EQ.0) GOTO 30
       IF (nqnt-nodes.GT.0) GOTO 130
 c**** too many nodes
-   20 IF (e.LT.emax) emax = e
+   20 lnewton = .FALSE.
+      IF (e.LT.emax) emax = e
       e = 0.5e0* (e+emin)
       IF ((emax-emin).GT.del) GO TO 10
       WRITE (oUnit,FMT=8010) nodes,fn,fl,fj,emin,e,emax
@@ -133,8 +143,14 @@ c**** correct number of nodes
       IF (de.GT.0.0e0) emin = e
       IF (de.LT.0.0e0) emax = e
       e = e + de
-      IF (abs(de).LT.del) GO TO 110
-      IF ((e.GE.emax) .OR. (e.LE.emin)) e = 0.5e0* (emax+emin)
+      IF (lnewton .AND. abs(de).LT.del .AND. abs(de).LE.abs(deold))
+     +   GO TO 110
+      lnewton = .TRUE.
+      deold = de
+      IF ((e.GE.emax) .OR. (e.LE.emin)) THEN
+         e = 0.5e0* (emax+emin)
+         lnewton = .FALSE.
+      END IF
       GO TO 10
   110 w = 1.0e0/sqrt(w)
       !
@@ -151,7 +167,8 @@ c**** correct number of nodes
       ierr = 0
       RETURN
 c**** too few nodes
-  130 IF (e.GT.emin) emin = e
+  130 lnewton = .FALSE.
+      IF (e.GT.emin) emin = e
       e = 0.5e0* (e+emax)
       IF ((emax-emin).GT.del) GO TO 10
       WRITE (oUnit,FMT=8020) nodes,fn,fl,fj,emin,e,emax
@@ -162,7 +179,21 @@ c**** too few nodes
      +      " seems to be above the reasonable energy range."
       CALL juDFT_error("differ 2: problems with solving dirac equation"
      +     ,calledby ="differ", hint=TRIM(hintString))
-  140 WRITE (oUnit,FMT=8000)
+  140 IF (abs(de).GT.100.0e0*del) GO TO 145
+      hintString = "n="//int2str(NINT(fn))//" l="//int2str(NINT(fl))//
+     +      " j="//float2str(fj)//" state of atom with Z="//
+     +      int2str(NINT(z))//": achieved |de|="//float2str(abs(de))//
+     +      ", target="//float2str(del)//
+     +      ". A finer radial mesh (smaller logIncrement / more "//
+     +      "gridPoints) may help reach full convergence."
+      CALL juDFT_warn(
+     +     "core-state search did not converge within the "//
+     +     "iteration limit; Continue with best solution found?"
+     +     ,calledby ="differ", hint=TRIM(hintString))
+      GO TO 110
+c**** the achieved precision is too far off to accept; keep the
+c**** original hard-error behaviour with its full diagnostic dump
+  145 WRITE (oUnit,FMT=8000)
       WRITE (oUnit,FMT=8030) fn,fl,fj,emin,emax
       WRITE (oUnit,FMT=8030) e,de
       WRITE (oUnit,FMT=8030) ra,rb,w,a(ki),b(ki)

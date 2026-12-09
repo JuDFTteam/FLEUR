@@ -1,5 +1,5 @@
 !--------------------------------------------------------------------------------
-! Copyright (c) 2025 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
 ! This file is part of FLEUR and available as free software under the conditions
 ! of the MIT license as expressed in the LICENSE file in more detail.
 !--------------------------------------------------------------------------------
@@ -7,6 +7,10 @@ MODULE m_types_atoms
   USE m_juDFT
   USE m_types_econfig
   USE m_types_fleurinput_base
+  USE m_mpi_bc_tool
+  USE m_types_xml
+  USE m_constants
+  USE m_types_cell
   IMPLICIT NONE
   PRIVATE
 
@@ -94,6 +98,13 @@ MODULE m_types_atoms
   INTEGER, ALLOCATABLE::nlol(:, :)
   !true if LO is formed by \dot u (
   LOGICAL, ALLOCATABLE::l_dulo(:, :)
+  !true if LO is a relativistic local orbital (relLO, j=l-1/2 branch); always at the tail of that type's LO list
+  LOGICAL, ALLOCATABLE::l_relLO(:, :)
+  !principal quantum number n of a relLO (nlod,ntype), as given in the input; needed by the Dirac solver (differ)
+  !used to construct radflo/sorad's radial function, kept on atoms (not enpara) so no signature change is needed there
+  INTEGER, ALLOCATABLE::nqn_relLO(:, :)
+  !no of relLO entries per atom type (ntype)
+  INTEGER, ALLOCATABLE::nRelLO(:)
   !no of sphhar for atom type(ntype
   INTEGER, ALLOCATABLE ::nlhtyp(:)
   !Calculate forces for this atom?
@@ -146,6 +157,11 @@ CONTAINS
   PROCEDURE :: read_xml => read_xml_atoms
   PROCEDURE :: mpi_bc=>mpi_bc_atoms
   procedure :: num_radial_functions_per_l
+  procedure :: slot_of_lo
+  procedure :: l_apw
+  procedure :: udot_rows
+  procedure :: num_ab_rows
+  procedure :: split_types
 END TYPE t_atoms
 
 PUBLIC :: t_atoms,t_utype, readAtomAttribute
@@ -154,17 +170,66 @@ CONTAINS
 
 
 pure  function num_radial_functions_per_l(this,itype)result(nrfpl)
+  !! APW LOs (l_dulo) add no radial function, they live on slot 2 (udot)
   class(t_atoms), intent(in):: this
   integer, intent(in):: itype
   INTEGER :: lo,nrfpl(0:this%lmaxd)
   nrfpl=0
   nrfpl(0:this%lmax(itype))=2 !u and \dot u
   do lo=1,this%nlo(itype)
+     if (this%l_dulo(lo,itype)) cycle
      nrfpl(this%llo(lo,itype))=nrfpl(this%llo(lo,itype))+1
   end do
 end function num_radial_functions_per_l
+
+pure integer function slot_of_lo(this,lo,itype)
+  !! radial-function slot of LO lo within its l channel: 1=u, 2=udot, 3.. = LOs of that l in llo order;
+  !! an APW LO (l_dulo) is a*u+b*udot and uses slot 2
+  class(t_atoms), intent(in):: this
+  integer, intent(in):: lo,itype
+  if (this%l_dulo(lo,itype)) then
+     slot_of_lo = 2
+  else
+     slot_of_lo = 2 + count(this%llo(1:lo,itype)==this%llo(lo,itype).and..not.this%l_dulo(1:lo,itype))
+  end if
+end function slot_of_lo
+
+pure logical function l_apw(this,l,itype)
+  !! channel l of itype uses APW (value-matched u only): it carries an APW LO or l > lmaxAPW
+  class(t_atoms), intent(in):: this
+  integer, intent(in):: l,itype
+  l_apw = any(this%l_dulo(:this%nlo(itype),itype).and.this%llo(:this%nlo(itype),itype)==l)
+  if (this%lapw_l(itype)>=0) l_apw = l_apw.or.l>this%lapw_l(itype)
+end function l_apw
+
+pure function udot_rows(this,lcut,itype) result(boff)
+  !! layout of the matching coefficients up to lcut: rows 0..s-1 hold u(lm), followed by udot(lm)
+  !! of the LAPW channels only. boff(l)+l+m is the 0-based udot row of (l,m), boff(l)=-1 for APW.
+  class(t_atoms), intent(in):: this
+  integer, intent(in):: lcut,itype
+  integer :: boff(0:lcut),l,nrow
+  nrow = lcut*(lcut+2)+1
+  do l = 0,lcut
+     if (this%l_apw(l,itype)) then
+        boff(l) = -1
+     else
+        boff(l) = nrow
+        nrow = nrow+2*l+1
+     end if
+  end do
+end function udot_rows
+
+pure integer function num_ab_rows(this,lcut,itype)
+  !! number of matching coefficients (u for all l, udot for LAPW l) up to lcut
+  class(t_atoms), intent(in):: this
+  integer, intent(in):: lcut,itype
+  integer :: l
+  num_ab_rows = lcut*(lcut+2)+1
+  do l = 0,lcut
+     if (.not.this%l_apw(l,itype)) num_ab_rows = num_ab_rows+2*l+1
+  end do
+end function num_ab_rows
 SUBROUTINE mpi_bc_atoms(this,mpi_comm,irank)
- USE m_mpi_bc_tool
  CLASS(t_atoms),INTENT(INOUT)::this
  INTEGER,INTENT(IN):: mpi_comm
  INTEGER,INTENT(IN),OPTIONAL::irank
@@ -180,6 +245,7 @@ SUBROUTINE mpi_bc_atoms(this,mpi_comm,irank)
  CALL mpi_bc(this%llod,rank,mpi_comm)
  CALL mpi_bc(this%nlotot,rank,mpi_comm)
  CALL mpi_bc(this%lmaxd,rank,mpi_comm)
+ CALL mpi_bc(this%max_radial_functions,rank,mpi_comm)
  CALL mpi_bc(this%n_u,rank,mpi_comm)
  CALL mpi_bc(this%n_v,rank,mpi_comm)
  CALL mpi_bc(this%n_vPairs,rank,mpi_comm)
@@ -202,6 +268,9 @@ SUBROUTINE mpi_bc_atoms(this,mpi_comm,irank)
  CALL mpi_bc(this%ulo_der,rank,mpi_comm)
  CALL mpi_bc(this%nlol,rank,mpi_comm)
  CALL mpi_bc(this%l_dulo,rank,mpi_comm)
+ CALL mpi_bc(this%l_relLO,rank,mpi_comm)
+ CALL mpi_bc(this%nqn_relLO,rank,mpi_comm)
+ CALL mpi_bc(this%nRelLO,rank,mpi_comm)
  CALL mpi_bc(this%nlhtyp,rank,mpi_comm)
  CALL mpi_bc(this%l_geo,rank,mpi_comm)
  CALL mpi_bc(this%rmt,rank,mpi_comm)
@@ -278,7 +347,6 @@ ENDDO
 END SUBROUTINE mpi_bc_atoms
 
 LOGICAL FUNCTION same_species(atoms,n,nn)
- USE m_judft
  IMPLICIT NONE
  CLASS(t_atoms),INTENT(IN)::atoms
  INTEGER,INTENT(in)::n,nn
@@ -310,8 +378,6 @@ PURE FUNCTION calc_nsp_atom(self) RESULT(nsp)
 END FUNCTION calc_nsp_atom
 
 SUBROUTINE read_xml_atoms(this,xml)
- USE m_types_xml
- USE m_constants
  IMPLICIT NONE
  CLASS(t_atoms),INTENT(INOUT):: this
  TYPE(t_xml),INTENT(INOUT)    :: xml
@@ -321,6 +387,7 @@ SUBROUTINE read_xml_atoms(this,xml)
  INTEGER,ALLOCATABLE::lNumbers(:),nNumbers(:)
  LOGICAL           :: relaxx,relaxy,relaxz,l_flipElectronConfigSpins
  INTEGER,ALLOCATABLE :: itmp(:,:)
+ CHARACTER(len=20)   :: loType
  REAL                :: down,up,dr,radius,vca_charge
  CHARACTER(len=20)   :: state
  this%ntype= xml%get_ntype()
@@ -356,6 +423,13 @@ SUBROUTINE read_xml_atoms(this,xml)
  ALLOCATE(this%llo(this%nlod,this%ntype))
  this%llo=0
  ALLOCATE(this%ulo_der(this%nlod,this%ntype))
+ ALLOCATE(this%l_relLO(this%nlod,this%ntype))
+ this%l_relLO=.FALSE.
+ ALLOCATE(this%l_dulo(this%nlod,this%ntype),source=.FALSE.)
+ ALLOCATE(this%nqn_relLO(this%nlod,this%ntype))
+ this%nqn_relLO=0
+ ALLOCATE(this%nRelLO(this%ntype))
+ this%nRelLO=0
  ALLOCATE(this%speciesname(this%ntype))
  ALLOCATE(this%lda_atom(this%ntype))
  ALLOCATE(this%l_nonpolbas(this%ntype))
@@ -442,13 +516,51 @@ SUBROUTINE read_xml_atoms(this,xml)
           CALL judft_error('Error in LO input: l quantum number count does not equal n quantum number count')
        END IF
        IF (.NOT. ALLOCATED(this%llo)) ALLOCATE(this%llo(1,this%ntype),this%ulo_der(1,this%ntype))
+       loType = TRIM(ADJUSTL(xml%getAttributeValue(TRIM(ADJUSTL(xPath))//'/@type')))
        DO i=1,lNumCount
           this%llo(this%nlo(n)+i,n) = lNumbers(i)
           this%ulo_der(this%nlo(n)+i,n) = evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPath))//'/@eDeriv'))
+          this%l_relLO(this%nlo(n)+i,n) = (loType=='relLO')
+          IF (this%l_relLO(this%nlo(n)+i,n)) THEN
+             IF (lNumbers(i)<1 .OR. lNumbers(i)>3) THEN
+                CALL judft_error("relLO local orbitals are only defined for l=1 (p), l=2 (d) or l=3 (f)",calledby="read_xml_atoms")
+             END IF
+             IF (this%ulo_der(this%nlo(n)+i,n)/=0) THEN
+                CALL judft_error("relLO local orbitals require eDeriv=0",calledby="read_xml_atoms")
+             END IF
+             this%nqn_relLO(this%nlo(n)+i,n) = nNumbers(i)
+          END IF
+          IF (loType=="APW") THEN
+             IF (this%ulo_der(this%nlo(n)+i,n)/=0) THEN
+                CALL judft_error("APW local orbitals require eDeriv=0",calledby="read_xml_atoms")
+             END IF
+             IF (ANY(this%l_dulo(:this%nlo(n)+i-1,n).AND.this%llo(:this%nlo(n)+i-1,n)==lNumbers(i))) THEN
+                CALL judft_error("Only one APW local orbital per l is allowed",calledby="read_xml_atoms")
+             END IF
+             this%l_dulo(this%nlo(n)+i,n) = .TRUE.
+          END IF
        ENDDO
        this%nlo(n) = this%nlo(n) +lnumcount
        DEALLOCATE (lNumbers, nNumbers)
     END DO
+
+    ! relLO entries must be the last entries in this type's LO list: fleurinput_postprocess.f90
+    ! reduces atoms%nlo (once the run's SOC/noco mode is known) to exclude them with a plain
+    ! reduced loop bound, and other XML consumers of the LO index (e.g. enpara's qn_ello) walk
+    ! the <lo> tags independently in file order without reordering — so silently permuting
+    ! atoms%llo/l_relLO here would desync those indices instead.
+    ! Note: the <lo> tags are parsed positionally a second time, fully independently, in
+    ! types_enparaXML.f90 (read_xml_enpara, building qn_ello) -- any future reordering here
+    ! would have to be mirrored there too, or it reintroduces exactly that desync.
+    this%nRelLO(n) = COUNT(this%l_relLO(1:this%nlo(n),n))
+    IF (this%nRelLO(n) > 0) THEN
+       DO i = 1, this%nlo(n) - this%nRelLO(n)
+          IF (this%l_relLO(i,n)) THEN
+             CALL judft_error("relLO local orbitals must be declared after all other local orbitals of the same species",&
+                  calledby="read_xml_atoms")
+          END IF
+       END DO
+    END IF
     !LDA+U
     DO i = 1,xml%getNumberOfNodes(TRIM(ADJUSTL(xPaths))//'/ldaU')
        WRITE(xpath,*) TRIM(ADJUSTL(xPaths))//'/ldaU[',i,']'
@@ -587,7 +699,6 @@ SUBROUTINE read_xml_atoms(this,xml)
  IF (SIZE(this%llo,1)>0) this%llod=MAXVAL(this%llo)
  ALLOCATE(this%lo1l(0:this%llod,this%ntype))
  ALLOCATE(this%nlol(0:this%llod,this%ntype))
- ALLOCATE(this%l_dulo(this%nlod,this%ntype))
 
  DO n = 1, this%ntype
     IF (this%nlo(n).GE.1) THEN
@@ -607,10 +718,6 @@ SUBROUTINE read_xml_atoms(this,xml)
        DO l = 0,this%llod
           this%nlol(l,n) = 0
           this%lo1l(l,n) = 0
-       END DO
-
-       DO ilo = 1,this%nlod
-          this%l_dulo(ilo,n) = .FALSE.
        END DO
 
        DO ilo = 1,this%nlo(n)
@@ -690,7 +797,6 @@ END DO
     END DO
  END DO
 
-
  ALLOCATE(this%nlhtyp(xml%get_ntype()))
 
 
@@ -730,7 +836,6 @@ END SUBROUTINE read_xml_atoms
 
 SUBROUTINE readAtomAttributeString(xml, atomType, relAttPath, outString, l_error)
 
-   USE m_types_xml
 
    IMPLICIT NONE
 
@@ -762,8 +867,6 @@ END SUBROUTINE readAtomAttributeString
 
 SUBROUTINE readAtomAttribute(xml, atomType, relAttPath, outValue)
 
-   USE m_types_xml
-   USE m_juDFT
 
    IMPLICIT NONE
 
@@ -795,7 +898,6 @@ END SUBROUTINE readAtomAttribute
 
 SUBROUTINE init_atoms(this,cell)
 
-   USE m_types_cell
 
    IMPLICIT NONE
 
@@ -818,5 +920,109 @@ SUBROUTINE init_atoms(this,cell)
    this%n_denmat = this%n_u + this%n_hia + this%n_opc
 
 END SUBROUTINE init_atoms
+
+subroutine split_types(this, atoms_nosym, parent_type, ldau_parent)
+   !! Builds atoms_nosym with one type per atom (no symmetry); atom order and positions are kept.
+   !! parent_type(t) is the type in this of new type t, ldau_parent(i) the LDA+U entry in this of new entry i.
+   class(t_atoms), intent(in)          :: this
+   type(t_atoms), intent(out)          :: atoms_nosym
+   integer, allocatable, intent(out)   :: parent_type(:), ldau_parent(:)
+
+   integer :: ntype_nosym, iatom, it, i, n
+
+   ntype_nosym = this%nat
+   parent_type = this%itype
+
+   select type (this)
+   type is (t_atoms)
+      atoms_nosym = this
+   end select
+
+   atoms_nosym%ntype     = ntype_nosym
+   atoms_nosym%itype     = [(iatom, iatom = 1, this%nat)]
+   atoms_nosym%neq       = [(1, iatom = 1, this%nat)]
+   atoms_nosym%firstAtom = atoms_nosym%itype
+
+   atoms_nosym%nz            = this%nz(parent_type)
+   atoms_nosym%zatom         = this%zatom(parent_type)
+   atoms_nosym%jri           = this%jri(parent_type)
+   atoms_nosym%dx            = this%dx(parent_type)
+   atoms_nosym%rmt           = this%rmt(parent_type)
+   atoms_nosym%volmts        = this%volmts(parent_type)
+   atoms_nosym%rmsh          = this%rmsh(:,parent_type)
+   atoms_nosym%lmax          = this%lmax(parent_type)
+   atoms_nosym%lnonsph       = this%lnonsph(parent_type)
+   atoms_nosym%lapw_l        = this%lapw_l(parent_type)
+   atoms_nosym%ncv           = this%ncv(parent_type)
+   atoms_nosym%nlhtyp        = this%nlhtyp(parent_type)
+   ! econf and speciesName are not broadcast and only exist on rank 0
+   if (allocated(this%econf))       atoms_nosym%econf       = this%econf(parent_type)
+   if (allocated(this%speciesName)) atoms_nosym%speciesName = this%speciesName(parent_type)
+   atoms_nosym%bmu           = this%bmu(parent_type)
+   atoms_nosym%l_geo         = this%l_geo(parent_type)
+   atoms_nosym%relax         = this%relax(:,parent_type)
+   atoms_nosym%nlo           = this%nlo(parent_type)
+   atoms_nosym%llo           = this%llo(:,parent_type)
+   atoms_nosym%ulo_der       = this%ulo_der(:,parent_type)
+   atoms_nosym%l_dulo        = this%l_dulo(:,parent_type)
+   atoms_nosym%l_relLO       = this%l_relLO(:,parent_type)
+   atoms_nosym%nqn_relLO     = this%nqn_relLO(:,parent_type)
+   atoms_nosym%nRelLO        = this%nRelLO(parent_type)
+   ! lo1l and nlol start at l=0: allocate first so that the assignment keeps the lower bound
+   deallocate(atoms_nosym%lo1l, atoms_nosym%nlol)
+   allocate(atoms_nosym%lo1l(0:this%llod, ntype_nosym), atoms_nosym%nlol(0:this%llod, ntype_nosym))
+   atoms_nosym%lo1l          = this%lo1l(:,parent_type)
+   atoms_nosym%nlol          = this%nlol(:,parent_type)
+   atoms_nosym%flipSpinPhi   = this%flipSpinPhi(parent_type)
+   atoms_nosym%flipSpinTheta = this%flipSpinTheta(parent_type)
+   atoms_nosym%flipSpinScale = this%flipSpinScale(parent_type)
+   atoms_nosym%l_outputCFcdn = this%l_outputCFcdn(parent_type)
+   atoms_nosym%l_outputCFpot = this%l_outputCFpot(parent_type)
+   atoms_nosym%l_outputCFremove4f = this%l_outputCFremove4f(parent_type)
+   atoms_nosym%lda_atom      = this%lda_atom(parent_type)
+   atoms_nosym%l_nonpolbas   = this%l_nonpolbas(parent_type)
+
+   ! LDA+U entries first, LDA+Hubbard1 entries behind them, as in read_xml_atoms
+   if (allocated(atoms_nosym%lda_u)) deallocate(atoms_nosym%lda_u)
+   if (allocated(atoms_nosym%lda_opc)) deallocate(atoms_nosym%lda_opc)
+   allocate(atoms_nosym%lda_u(4*ntype_nosym), atoms_nosym%lda_opc(4*ntype_nosym))
+   allocate(ldau_parent(this%n_u*ntype_nosym + this%n_hia*ntype_nosym))
+   n = 0
+   atoms_nosym%n_u = 0
+   atoms_nosym%n_hia = 0
+   do it = 1, ntype_nosym
+      do i = 1, this%n_u
+         if (this%lda_u(i)%atomType /= parent_type(it)) cycle
+         n = n + 1
+         atoms_nosym%n_u = atoms_nosym%n_u + 1
+         atoms_nosym%lda_u(n) = this%lda_u(i)
+         atoms_nosym%lda_u(n)%atomType = it
+         ldau_parent(n) = i
+      end do
+   end do
+   do it = 1, ntype_nosym
+      do i = this%n_u + 1, this%n_u + this%n_hia
+         if (this%lda_u(i)%atomType /= parent_type(it)) cycle
+         n = n + 1
+         atoms_nosym%n_hia = atoms_nosym%n_hia + 1
+         atoms_nosym%lda_u(n) = this%lda_u(i)
+         atoms_nosym%lda_u(n)%atomType = it
+         ldau_parent(n) = i
+      end do
+   end do
+   ldau_parent = ldau_parent(:n)
+
+   atoms_nosym%n_opc = 0
+   do it = 1, ntype_nosym
+      do i = 1, this%n_opc
+         if (this%lda_opc(i)%atomType /= parent_type(it)) cycle
+         atoms_nosym%n_opc = atoms_nosym%n_opc + 1
+         atoms_nosym%lda_opc(atoms_nosym%n_opc) = this%lda_opc(i)
+         atoms_nosym%lda_opc(atoms_nosym%n_opc)%atomType = it
+      end do
+   end do
+   atoms_nosym%n_denmat = atoms_nosym%n_u + atoms_nosym%n_hia + atoms_nosym%n_opc
+
+end subroutine split_types
 
 END MODULE m_types_atoms

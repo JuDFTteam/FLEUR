@@ -1,24 +1,35 @@
 !--------------------------------------------------------------------------------
-! Copyright (c) 2020 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
 ! This file is part of FLEUR and available as free software under the conditions
 ! of the MIT license as expressed in the LICENSE file in more detail.
 !--------------------------------------------------------------------------------
 MODULE m_magMultipoles
-  USE m_types
   USE m_juDFT
   USE m_constants
+  USE m_plot
+  USE m_divergence
+  USE m_mpmom
+  USE m_types_atoms
+  USE m_types_cell
+  USE m_types_input
+  USE m_types_mpi
+  USE m_types_noco
+  USE m_types_nococonv
+  USE m_types_potden
+  USE m_types_sphhar
+  USE m_types_stars
+  USE m_types_sym
+  USE m_types_vacuum
   IMPLICIT NONE
+  PRIVATE
+  PUBLIC :: magmultipoles
 CONTAINS
-  SUBROUTINE magMultipoles(fmpi,sym,juphon,stars, atoms,cell, sphhar, vacuum, input, noco,nococonv,outden)
-    USE m_plot
-    USE m_divergence
-    USE m_mpmom
+  SUBROUTINE magMultipoles(fmpi,sym,stars, atoms,cell, sphhar, vacuum, input, noco,nococonv,outden)
     TYPE(t_mpi),INTENT(IN)                      :: fmpi
     TYPE(t_input),INTENT(IN)                    :: input
     TYPE(t_atoms), INTENT(IN)                   :: atoms
     TYPE(t_sphhar), INTENT(IN)                  :: sphhar
     TYPE(t_sym), INTENT(IN)                     :: sym
-    TYPE(t_juphon), INTENT(IN)                  :: juphon
     TYPE(t_noco), INTENT(IN)                    :: noco
     TYPE(t_nococonv), INTENT(IN)                :: nococonv
     TYPE(t_stars),INTENT(IN)                    :: stars
@@ -48,7 +59,7 @@ CONTAINS
     !Calcalate divergence
     CALL divergence(fmpi,input,stars,atoms,sphhar,vacuum,sym,cell,m_den,div)
     qlmo = 0.0
-    CALL mt_moments( input, atoms, sym, juphon, sphhar, div%mt(:,:,:,1), POTDEN_TYPE_POTCOUL,qlmo,.FALSE.)
+    CALL mt_moments( input, atoms, sym, sphhar, div%mt(:,:,:,1), POTDEN_TYPE_POTCOUL,qlmo,.FALSE.)
 
     IF (fmpi%irank == 0) THEN    
        WRITE(oUnit,*) "Magnetic Multipoles:"

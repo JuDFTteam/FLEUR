@@ -1,3 +1,8 @@
+!--------------------------------------------------------------------------------
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! This file is part of FLEUR and available as free software under the conditions 
+! of the MIT license as expressed in the LICENSE file in more detail.
+!--------------------------------------------------------------------------------
 module m_VYukawaFilm
 
   ! Computation of the film-case Yukawa potential for the preconditioning of the
@@ -31,24 +36,44 @@ module m_VYukawaFilm
   ! The constant is chosen such that the integral over the final potential is
   ! zero.
 
+   use m_constants
+   use m_psqpw
+   use m_vmts
+   use m_ExpSave
+   use m_intgr, only: intgz1Reverse
+   use m_qsf
+   use m_juDFT
+   use m_cfft
+   use m_lagrange3
+   use m_cdntot
+   use m_types_atoms
+   use m_types_cell
+   use m_types_input
+   use m_types_mpi
+   use m_types_noco
+   use m_types_nococonv
+   use m_types_potden
+   use m_types_sphhar
+   use m_types_stars
+   use m_types_sym
+   use m_types_vacuum
+   implicit none
+   private
+   public :: vyukawafilm, vyukawafilmvacuumvariant1, vyukawafilminterstitialvariant1, vyukawafilmvacuumvariant2, &
+      vyukawafilminterstitialvariant2, vyukawamodify
   contains 
 
 
 
-  subroutine VYukawaFilm( stars, vacuum, cell, sym, juphon, input, fmpi, atoms, sphhar,   noco, nococonv,den, &
+  subroutine VYukawaFilm( stars, vacuum, cell, sym, input, fmpi, atoms, sphhar,   noco, nococonv,den, &
                           VYukawa )
 
-    use m_constants
-    use m_types
-    use m_psqpw
-    use m_vmts
     implicit none
 
     type(t_stars),      intent(in)    :: stars
     type(t_vacuum),     intent(in)    :: vacuum
     type(t_cell),       intent(in)    :: cell
     type(t_sym),        intent(in)    :: sym
-    type(t_juphon),     intent(in)    :: juphon
     type(t_input),      intent(in)    :: input
     type(t_mpi),        intent(in)    :: fmpi
     type(t_atoms),      intent(in)    :: atoms 
@@ -68,24 +93,28 @@ module m_VYukawaFilm
     ! PSEUDO-CHARGE DENSITY
 
     call psqpw( fmpi, atoms, sphhar, stars, vacuum, cell, input, sym,   &
-                juphon, den, 1, .false., VYukawa%potdenType, &
+                den, 1, .false., VYukawa%potdenType, &
                 psq )
 
     ChooseVariant: if ( .true. ) then
 
       ! VACUUM POTENTIAL
 
+      call timestart("VYukawaFilm: vacuum")
       call VYukawaFilmVacuumVariant1( &
               stars, vacuum, cell, sym, input, atoms%rmt(1), &
               psq, den%vac(:vacuum%nmzxyd,2:,:,1), REAL(den%vac(:,1,:,1)), & ! TODO: AN TB; den reinpacken statt Einzelgrößen!!
               VYukawa%vac(:,:,:,1), alphm )
+      call timestop("VYukawaFilm: vacuum")
 
       ! INTERSTITIAL POTENTIAL
 
+      call timestart("VYukawaFilm: interstitial")
       call VYukawaFilmInterstitialVariant1( &
               stars, vacuum, cell, sym, input, &
               psq, VYukawa%vac(:,:,:,1), alphm, &
               VYukawa%pw(:,1) )
+      call timestop("VYukawaFilm: interstitial")
 
     else ChooseVariant
 
@@ -107,15 +136,18 @@ module m_VYukawaFilm
 
     ! MUFFIN-TIN POTENTIAL
 
-    call Vmts( input, fmpi, stars, sphhar, atoms, sym, cell, juphon, .FALSE., &
-               VYukawa%pw(:,1), den%mt(:,0:,:,1), VYukawa%potdenType, &
-               VYukawa%mt(:,0:,:,1), 1 )
+    call timestart("VYukawaFilm: vmts")
+    call vmts( input, fmpi, stars, sphhar, atoms, sym, cell, .FALSE., &
+               VYukawa, den, 1 )
+    call timestop("VYukawaFilm: vmts")
  
     ! MODIFICATION FOR CHARGE NEUTRALITY
 
-    call VYukawaModify( stars, vacuum, cell, sym, input, fmpi, atoms, sphhar, juphon, noco, nococonv,&
+    call timestart("VYukawaFilm: modify")
+    call VYukawaModify( stars, vacuum, cell, sym, input, fmpi, atoms, sphhar, noco, nococonv,&
                         den, &
                         VYukawa )
+    call timestop("VYukawaFilm: modify")
 
   end subroutine VYukawaFilm
 
@@ -129,11 +161,6 @@ module m_VYukawaFilm
     ! 1. part: Compute the contribution from the interstitial charge density to the vacuum potential as a function of q_xy and z (analytic expression for integral)
     ! 2. part: Compute the contribution from the vacuum charge density to the vacuum potential as a function of q_xy and z by numerical integration
 
-    use m_ExpSave
-    use m_constants
-    use m_types
-    use m_intgr, only: intgz1Reverse
-    use m_qsf
     implicit none
 
     type(t_stars),  intent(in)  :: stars
@@ -156,7 +183,8 @@ module m_VYukawaFilm
     real                        :: exp_m(vacuum%nmz,stars%ng2), exp_p(vacuum%nmz,stars%ng2)
     real                        :: expDg(stars%ng2)
     real                        :: z(vacuum%nmz)
-    integer                     :: iz, irec2, irec3, ivac, iqz
+    integer                     :: iz, irec2, irec2r, irec3, ivac, iqz
+    complex                     :: phas
     complex                     :: fa(vacuum%nmzxy,2:stars%ng2), fb(vacuum%nmzxy,2:stars%ng2)
     complex                     :: alpha(vacuum%nmzxy,2:stars%ng2,2), beta(vacuum%nmzxy,2:stars%ng2,2), gamma(vacuum%nmzxy,2:stars%ng2)
     real                        :: ga(vacuum%nmz), gb(vacuum%nmz)
@@ -240,13 +268,15 @@ module m_VYukawaFilm
         ! alphm(q_xy,ivac) = alpha(D/2,q_xy,ivac) --- these integrals are also needed for the interstitial potential
         alphm(irec2,ivac) = alpha(1,irec2,ivac)
       end do
-      if ( vacuum%nvac == 1 ) then
-        if ( sym%invs ) then
-          alphm(irec2,2) = conjg( alphm(irec2,1) )
-        else
-          alphm(irec2,2) = alphm(irec2,1)
-        end if
-      end if
+    end do
+    ! lower vacuum from the upper one; the source star may come later in the list
+    if ( vacuum%nvac == 1 ) then
+      do irec2 = 2, stars%ng2
+        call stars%map_2nd_vac(vacuum,irec2,irec2r,phas)
+        alphm(irec2,2) = phas * alphm(irec2r,1)
+      end do
+    end if
+    do irec2 = 2, stars%ng2
       do ivac = 1, vacuum%nvac
         gamma(1:vacuum%nmzxy,irec2) = exp_m(1:vacuum%nmzxy,irec2) * ( alphm(irec2,mod(ivac,2)+1) + beta(1:vacuum%nmzxy,irec2,ivac) ) &
                                     + exp_p(1:vacuum%nmzxy,irec2) *                               alpha(1:vacuum%nmzxy,irec2,ivac) ! mod(ivac,2)+1 outputs the other ivac value 
@@ -299,10 +329,6 @@ module m_VYukawaFilm
     ! in a slightly larger region. -> 3. part
     ! 3. part: Interpolate the vacuum potential in a small region surrounding the slab
 
-    use m_ExpSave
-    use m_constants
-    use m_types
-    use m_cfft
     implicit none
 
     type(t_stars),  intent(in)  :: stars
@@ -317,7 +343,9 @@ module m_VYukawaFilm
     complex,        intent(out) :: VIq(stars%ng3)
 
     real                        :: partitioning, rz, qz, q
+    real                        :: sigmaEdge, wgtEdge, wgt ! erf blend across the +-D~/2 edge
     integer                     :: irec2, irec2r,irec3, iz, jz, ivac, iqz, nfft, nzmax, nzmin, nzdh, nLower, nUpper, jvac
+    integer                     :: jm, ivacm
     complex, allocatable        :: VIz(:,:), eta(:,:)
     complex                     :: VIqz(-stars%mx3:stars%mx3,stars%ng2), c_ph(-stars%mx3:stars%mx3,stars%ng2)
     complex                     :: vcons1(stars%ng3),phas
@@ -334,6 +362,14 @@ module m_VYukawaFilm
     nzmax = nfft / 2                                      ! index of maximal z below D~/2 
     nzmin = nzmax - nfft + 1                              ! index of minimal z above -D~/2
     nzdh = ceiling( cell%z1 / cell%amat(3,3) * nfft ) - 1 ! index of maximal z below D/2
+    ! width of the erf blend across the cell edge; same choice as in vgen_coulomb
+    sigmaEdge = ( cell%amat(3,3) - 2 * cell%z1 ) / 8.0
+    ! the blend interpolates the vacuum potential up to a distance D~-2*z1 from the
+    ! interface, twice as far as the plain z-loop needs, and lagrange3 reads jz:jz+2
+    ! unguarded for the G_||=0 star
+    if ( ( cell%amat(3,3) - 2 * cell%z1 ) / vacuum%delz + 3 > vacuum%nmz ) &
+      call juDFT_error( "Vacuum mesh too short for the film potential edge blend", &
+                        hint="Increase nmz or reduce dTilda-dVac", calledby="VYukawaFilm" )
     allocate( z(nzmin:nzmax) )
     ! definition of z_i:        ! indexing: z_0 = 0; positive indices for z > 0; negative indices for z < 0
     do iz = nzmin, nzmax
@@ -401,27 +437,47 @@ module m_VYukawaFilm
       do ivac = 1, 2
         select case( ivac )
           case( 1 )
-            nUpper = nzmax; nLower =  nzdh + 1; jvac = 1
+            nUpper = nzmax; nLower =  nzdh + 1
           case( 2 )
-            nLower = nzmin; nUpper = -nzdh - 1; jvac = vacuum%nvac
+            nLower = nzmin; nUpper = -nzdh - 1
         end select
         do iz = nLower, nUpper
-          rz = ( abs( z(iz) ) - cell%z1 ) / vacuum%delz + 1.0
-          jz = rz      ! index of maximal vacuum grid point below z_i
-          q = rz - jz  ! factor in Lagrange basis polynomials
-          if ( irec2 == 1 ) then
-            VIz(iz,irec2) = 0.5     * ( q - 1. ) * ( q - 2. ) * REAL(VVnew(jz,   1, jvac)) &
-                          -       q *              ( q - 2. ) * REAL(VVnew(jz+1, 1, jvac)) &
-                          + 0.5 * q * ( q - 1. )              * REAL(VVnew(jz+2, 1, jvac))
-          else if ( jz + 2 <= vacuum%nmzxy ) then
-            VIz(iz,irec2) = 0.5 *     ( q - 1. ) * ( q - 2. ) * VVnew(jz,  irec2,jvac) &
-                          -       q              * ( q - 2. ) * VVnew(jz+1,irec2,jvac) &
-                          + 0.5 * q * ( q - 1. )              * VVnew(jz+2,irec2,jvac)
-          if ( vacuum%nvac==1 .and. ivac == 2 ) THEN
-            call stars%map_2nd_vac(vacuum,irec2,irec2r,phas)
-            VIz(iz,irec2r) = phas*VIz(iz,irec2) 
-          endif  
-          end if
+          ! The periodic continuation of the interstitial potential jumps at the cell edge
+          ! z = +-amat(3,3)/2, because the two vacua carry different potentials. Blend the
+          ! two sides of that edge with an error-function weight, exactly as in
+          ! vgen_coulomb: jm=1 is the near side (vacuum ivac at distance |z|-z1), jm=2 the
+          ! periodic image (the other vacuum at distance amat(3,3)-|z|-z1). The weight is
+          ! 1 for |z| <= z1, so the film region is untouched, and 1/2 on the edge itself.
+          wgtEdge = 0.5 * ( 1.0 + erf( ( cell%amat(3,3) / 2.0 - abs( z(iz) ) ) &
+                                     / ( sqrt( 2.0 ) * sigmaEdge ) ) )
+          VIz(iz,irec2) = cmplx( 0.0, 0.0 )
+          do jm = 1, 2
+            if ( jm == 1 ) then
+              ivacm = ivac    ; wgt =       wgtEdge
+              rz = (                    abs( z(iz) ) - cell%z1 ) / vacuum%delz + 1.0
+            else
+              ivacm = 3 - ivac; wgt = 1.0 - wgtEdge
+              rz = ( cell%amat(3,3) - abs( z(iz) ) - cell%z1 ) / vacuum%delz + 1.0
+            end if
+            if ( wgt == 0.0 ) cycle
+            jvac = min( ivacm, vacuum%nvac )
+            jz = rz      ! index of maximal vacuum grid point below z_i
+            q = rz - jz  ! factor in Lagrange basis polynomials
+            if ( irec2 == 1 ) then
+              VIz(iz,irec2) = VIz(iz,irec2) + wgt &
+                            * lagrange3( q, REAL(VVnew(jz,1,jvac)), REAL(VVnew(jz+1,1,jvac)), &
+                                            REAL(VVnew(jz+2,1,jvac)) )
+            else if ( jz + 2 <= vacuum%nmzxy ) then
+              irec2r = irec2
+              phas   = cmplx(1.0,0.0)
+              ! gather the lower-vacuum value of star irec2 from the upper vacuum
+              if ( vacuum%nvac==1 .and. ivacm == 2 ) call stars%map_2nd_vac(vacuum,irec2,irec2r,phas)
+              VIz(iz,irec2) = VIz(iz,irec2) + wgt * phas &
+                            * lagrange3( q, VVnew(jz,  irec2r,jvac), &
+                                            VVnew(jz+1,irec2r,jvac), &
+                                            VVnew(jz+2,irec2r,jvac) )
+            end if
+          end do
         end do
       end do
     end do ! irec2
@@ -448,7 +504,8 @@ module m_VYukawaFilm
     ! add the computed components to V^I(q_xy,q_z):
       do iqz= -stars%mx3, stars%mx3
         irec3 = stars%ig(stars%kv2(1,irec2),stars%kv2(2,irec2),iqz)
-        if ( irec3 /= 0 ) VIq(irec3) = VIq(irec3) + VIqz(iqz,irec2) * partitioning / ( stars%nstr(irec3) / stars%nstr2(irec2) )
+        if ( irec3 /= 0 ) VIq(irec3) = VIq(irec3) + VIqz(iqz,irec2) * conjg( stars%rgphs(stars%kv2(1,irec2),stars%kv2(2,irec2),iqz) ) &
+                                          * partitioning / ( stars%nstr(irec3) / stars%nstr2(irec2) )
       end do
     end do
 
@@ -465,11 +522,6 @@ module m_VYukawaFilm
     ! 1. part: Compute the contribution from the interstitial charge density to the vacuum potential as a function of q_xy and z (analytic expression for integral)
     ! 2. part: Compute the contribution from the vacuum charge density to the vacuum potential as a function of q_xy and z by numerical integration
 
-    use m_ExpSave
-    use m_constants
-    use m_types
-    use m_intgr, only: intgz1Reverse
-    use m_qsf
     implicit none
 
     type(t_stars),  intent(in)  :: stars
@@ -487,7 +539,8 @@ module m_VYukawaFilm
     real,           intent(out) :: dh_prec
     real,           intent(out) :: coshdh(stars%ng2)
 
-    integer                                             :: iz, irec2, irec3, ivac, iqz, nzdhprec, sign
+    integer                                             :: iz, irec2, irec2r, irec3, ivac, iqz, nzdhprec, sign
+    complex                                             :: phas
     real                                                :: dh, qz, qxy_numerics 
     real, allocatable                                   :: z(:)
     complex, dimension(stars%ng2)                       :: sum_qz
@@ -602,13 +655,15 @@ module m_VYukawaFilm
         ! alphm(q_xy,ivac) = alpha(D/2,q_xy,ivac) --- these integrals are also needed for the interstitial potential
         alphm(irec2,ivac) = alpha(1,irec2,ivac)
       end do
-      if ( vacuum%nvac == 1 ) then
-        if ( sym%invs ) then
-          alphm(irec2,2) = conjg( alphm(irec2,1) )
-        else
-          alphm(irec2,2) = alphm(irec2,1)
-        end if
-      end if
+    end do
+    ! lower vacuum from the upper one; the source star may come later in the list
+    if ( vacuum%nvac == 1 ) then
+      do irec2 = 2, stars%ng2
+        call stars%map_2nd_vac(vacuum,irec2,irec2r,phas)
+        alphm(irec2,2) = phas * alphm(irec2r,1)
+      end do
+    end if
+    do irec2 = 2, stars%ng2
       do ivac = 1, vacuum%nvac
         gamma(1:nzdhprec,irec2) = quotz(-1:-nzdhprec:-1,irec2) * alphm(irec2,mod(ivac,2)+1) &
                                 + quotz(1:nzdhprec,irec2) * alpha(1:nzdhprec,irec2,ivac) &
@@ -657,10 +712,6 @@ module m_VYukawaFilm
     ! in a slightly larger region. -> 3. part
     ! 3. part: Interpolate the vacuum potential in a small region surrounding the slab
 
-    use m_ExpSave
-    use m_constants
-    use m_types
-    use m_cfft
     implicit none
 
     type(t_stars),  intent(in)  :: stars
@@ -678,8 +729,10 @@ module m_VYukawaFilm
     complex,        intent(out) :: VIq(stars%ng3)
 
     real                                               :: partitioning, rz, qz, q, qxy_numerics
+    real                                               :: sigmaEdge, wgtEdge, wgt ! erf blend across the +-D~/2 edge
     integer                                            :: irec2, irec3, iz, jz, ivac, iqz, jvac,irec2r
     integer                                            :: nfft, nzmax, nzmin, nzdh, nLower, nUpper
+    integer                                            :: jm, ivacm
     complex, allocatable                               :: VIz(:,:), eta(:,:)
     complex, allocatable                               :: expzqz(:,:)
     complex, dimension(-stars%mx3:stars%mx3,stars%ng2) :: VIqz, c_ph
@@ -700,6 +753,14 @@ module m_VYukawaFilm
     nzmax = nfft / 2                                      ! index of maximal z below D~/2 
     nzmin = nzmax - nfft + 1                              ! index of minimal z above -D~/2
     nzdh = ceiling( cell%z1 / cell%amat(3,3) * nfft ) - 1 ! index of maximal z below D/2
+    ! width of the erf blend across the cell edge; same choice as in vgen_coulomb
+    sigmaEdge = ( cell%amat(3,3) - 2 * cell%z1 ) / 8.0
+    ! the blend interpolates the vacuum potential up to a distance D~-2*z1 from the
+    ! interface, twice as far as the plain z-loop needs, and lagrange3 reads jz:jz+2
+    ! unguarded for the G_||=0 star
+    if ( ( cell%amat(3,3) - 2 * cell%z1 ) / vacuum%delz + 3 > vacuum%nmz ) &
+      call juDFT_error( "Vacuum mesh too short for the film potential edge blend", &
+                        hint="Increase nmz or reduce dTilda-dVac", calledby="VYukawaFilm" )
     allocate( z(nzmin:nzmax) )
     ! definition of z_i:        ! indexing: z_0 = 0; positive indices for z > 0; negative indices for z < 0
     do iz = nzmin, nzmax
@@ -781,27 +842,46 @@ module m_VYukawaFilm
       do ivac = 1, 2
         select case( ivac )
           case( 1 )
-            nUpper = nzmax; nLower =  nzdh + 1; jvac = 1
+            nUpper = nzmax; nLower =  nzdh + 1
           case( 2 )
-            nLower = nzmin; nUpper = -nzdh - 1; jvac = vacuum%nvac
+            nLower = nzmin; nUpper = -nzdh - 1
         end select
         do iz = nLower, nUpper
-          rz = ( abs( z(iz) ) - cell%z1 ) / vacuum%delz + 1.0
-          jz = rz      ! index of maximal vacuum grid point below z_i
-          q = rz - jz  ! factor in Lagrange basis polynomials
-          if ( irec2 == 1 ) then
-            VIz(iz,irec2) = 0.5     * ( q - 1. ) * ( q - 2. ) * VVz(jz,  jvac) &
-                          -       q *              ( q - 2. ) * VVz(jz+1,jvac) &
-                          + 0.5 * q * ( q - 1. )              * VVz(jz+2,jvac)
-          else if ( jz + 2 <= vacuum%nmzxy ) then
-            VIz(iz,irec2) = 0.5 *     ( q - 1. ) * ( q - 2. ) * VVxy(jz,  irec2,jvac) &
-                          -       q              * ( q - 2. ) * VVxy(jz+1,irec2,jvac) &
-                          + 0.5 * q * ( q - 1. )              * VVxy(jz+2,irec2,jvac)
-            if ( vacuum%nvac==1 .and. ivac == 2 ) THEN
-              call stars%map_2nd_vac(vacuum,irec2,irec2r,phas)
-              VIz(iz,irec2r) = phas*VIz(iz,irec2) 
-            endif  
-          end if
+          ! The periodic continuation of the interstitial potential jumps at the cell edge
+          ! z = +-amat(3,3)/2, because the two vacua carry different potentials. Blend the
+          ! two sides of that edge with an error-function weight, exactly as in
+          ! vgen_coulomb: jm=1 is the near side (vacuum ivac at distance |z|-z1), jm=2 the
+          ! periodic image (the other vacuum at distance amat(3,3)-|z|-z1). The weight is
+          ! 1 for |z| <= z1, so the film region is untouched, and 1/2 on the edge itself.
+          wgtEdge = 0.5 * ( 1.0 + erf( ( cell%amat(3,3) / 2.0 - abs( z(iz) ) ) &
+                                     / ( sqrt( 2.0 ) * sigmaEdge ) ) )
+          VIz(iz,irec2) = cmplx( 0.0, 0.0 )
+          do jm = 1, 2
+            if ( jm == 1 ) then
+              ivacm = ivac    ; wgt =       wgtEdge
+              rz = (                    abs( z(iz) ) - cell%z1 ) / vacuum%delz + 1.0
+            else
+              ivacm = 3 - ivac; wgt = 1.0 - wgtEdge
+              rz = ( cell%amat(3,3) - abs( z(iz) ) - cell%z1 ) / vacuum%delz + 1.0
+            end if
+            if ( wgt == 0.0 ) cycle
+            jvac = min( ivacm, vacuum%nvac )
+            jz = rz      ! index of maximal vacuum grid point below z_i
+            q = rz - jz  ! factor in Lagrange basis polynomials
+            if ( irec2 == 1 ) then
+              VIz(iz,irec2) = VIz(iz,irec2) + wgt &
+                            * lagrange3( q, VVz(jz,jvac), VVz(jz+1,jvac), VVz(jz+2,jvac) )
+            else if ( jz + 2 <= vacuum%nmzxy ) then
+              irec2r = irec2
+              phas   = cmplx(1.0,0.0)
+              ! gather the lower-vacuum value of star irec2 from the upper vacuum
+              if ( vacuum%nvac==1 .and. ivacm == 2 ) call stars%map_2nd_vac(vacuum,irec2,irec2r,phas)
+              VIz(iz,irec2) = VIz(iz,irec2) + wgt * phas &
+                            * lagrange3( q, VVxy(jz,  irec2r,jvac), &
+                                            VVxy(jz+1,irec2r,jvac), &
+                                            VVxy(jz+2,irec2r,jvac) )
+            end if
+          end do
         end do
       end do
     end do ! irec2
@@ -828,7 +908,8 @@ module m_VYukawaFilm
     ! add the computed components to V^I(q_xy,q_z):
       do iqz= -stars%mx3, stars%mx3
         irec3 = stars%ig(stars%kv2(1,irec2),stars%kv2(2,irec2),iqz)
-        if ( irec3 /= 0 ) VIq(irec3) = VIq(irec3) + VIqz(iqz,irec2) * partitioning / ( stars%nstr(irec3) / stars%nstr2(irec2) )
+        if ( irec3 /= 0 ) VIq(irec3) = VIq(irec3) + VIqz(iqz,irec2) * conjg( stars%rgphs(stars%kv2(1,irec2),stars%kv2(2,irec2),iqz) ) &
+                                          * partitioning / ( stars%nstr(irec3) / stars%nstr2(irec2) )
       end do
     end do
 
@@ -837,7 +918,7 @@ module m_VYukawaFilm
 
 
 
-  subroutine VYukawaModify( stars, vacuum, cell, sym, input, fmpi, atoms, sphhar, juphon, noco, nococonv,den, &
+  subroutine VYukawaModify( stars, vacuum, cell, sym, input, fmpi, atoms, sphhar, noco, nococonv,den, &
                             VYukawa )
 
     ! This subroutine adds a potential to the previously computed Yukawa
@@ -849,12 +930,6 @@ module m_VYukawaFilm
     ! solve the differential equation subject to a boundary condition on the 
     ! film surface, in contrast to the basic Yukawa potential above. 
 
-    use m_constants
-    use m_types
-    use m_vmts
-    use m_constants
-    USE m_cdntot
-    use m_cfft
     implicit none
 
     type(t_stars),      intent(in)    :: stars
@@ -866,7 +941,6 @@ module m_VYukawaFilm
     type(t_mpi),        intent(in)    :: fmpi
     type(t_atoms),      intent(in)    :: atoms
     type(t_sphhar),     intent(in)    :: sphhar
-    type(t_juphon),     intent(in)    :: juphon
     type(t_noco),       intent(in)    :: noco
     type(t_potden),     intent(inout) :: den
     type(t_potden),     intent(inout) :: VYukawa
@@ -911,7 +985,9 @@ module m_VYukawaFilm
     end do
 
     ! integrate the potential over the film region
+    call timestart("VYukawaModify: integrate_cdn")
     call integrate_cdn( stars,nococonv, atoms, sym, vacuum, input, cell,   VYukawaModification, q, qis, qmt, qvac, qtot, qistot  )
+    call timestop("VYukawaModify: integrate_cdn")
     q0 = qtot / cell%area
     ldh = input%preconditioning_param * dh
     qhat = ( q0 / ( 2 * dh ) ) / ( sinh(ldh) / ( ldh * cosh( ldh ) ) - 1 )
@@ -961,9 +1037,10 @@ module m_VYukawaFilm
 
     ! MUFFIN-TIN POTENTIAL
 
-    call Vmts( input, fmpi, stars, sphhar, atoms, sym, cell, juphon, .FALSE., &
-               VYukawaModification%pw(:,1), den%mt(:,0:,:,1), VYukawaModification%potdenType, &
-               VYukawaModification%mt(:,0:,:,1), 1 )
+    call timestart("VYukawaModify: vmts")
+    call Vmts( input, fmpi, stars, sphhar, atoms, sym, cell, .FALSE., &
+               VYukawaModification, den, 1 )
+    call timestop("VYukawaModify: vmts")
 
     ! APPLYING THE MODIFICATION TO THE YUKAWA POTENTIAL
 

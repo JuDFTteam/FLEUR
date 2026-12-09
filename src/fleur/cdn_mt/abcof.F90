@@ -1,11 +1,37 @@
 !--------------------------------------------------------------------------------
-! Copyright (c) 2020 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
 ! This file is part of FLEUR and available as free software under the conditions
 ! of the MIT license as expressed in the LICENSE file in more detail.
 !--------------------------------------------------------------------------------
 
 MODULE m_abcof
 
+   use m_juDFT
+   use m_constants
+   use m_ylm
+   use m_setabc1lo
+   use m_abclocdn
+   use m_hsmt_fjgj
+   use m_hsmt_ab
+   use m_abcoeff_store
+   use m_types_cdnval
+#ifdef _OPENACC
+   use cublas
+#endif
+   use m_types_atoms
+   use m_types_cell
+   use m_types_force
+   use m_types_input
+   use m_types_lapw
+   use m_types_mat
+   use m_types_noco
+   use m_types_nococonv
+   use m_types_radfun
+   use m_types_sym
+   use m_types_usdus
+   implicit none
+   PRIVATE
+   PUBLIC :: abcof, abcof_new
 CONTAINS
 
   ! The subroutine abcof calculates the A, B, and C coefficients for the
@@ -13,7 +39,6 @@ CONTAINS
 SUBROUTINE abcof(input,atoms,sym, cell,lapw,ne,usdus,&
    noco,nococonv,jspin , acof,bcof,ccof,zMat,eig,force,nat_start,nat_stop)
 #ifdef _OPENACC
-use cublas
 #define CPP_ACC acc
 #define CPP_OMP no_OMP_used
 #define zgemm_acc cublaszgemm
@@ -22,14 +47,6 @@ use cublas
 #define CPP_OMP OMP
 #define zgemm_acc zgemm
 #endif
-USE m_juDFT
-USE m_types
-USE m_constants
-USE m_ylm
-USE m_setabc1lo
-USE m_abclocdn
-USE m_hsmt_fjgj
-USE m_hsmt_ab
 
 IMPLICIT NONE
 
@@ -58,13 +75,15 @@ INTEGER,OPTIONAL,INTENT(IN):: nat_start,nat_stop
 
     ! Local objects
     TYPE(t_fjgj) :: fjgj
+    TYPE(t_radfun) :: rf
 
     ! Local scalars
     INTEGER :: i,iLAPW,l,ll1,lm,nap,jAtom,lmp,m,nkvec,iAtom,iType,acof_size,iAtom_l,jatom_l
-    INTEGER :: inv_f,ie,ilo,kspin,iintsp,nintsp,nvmax,lo,inap,abSize
+    INTEGER :: inv_f,ie,ilo,kspin,iintsp,nintsp,nvmax,lo,inap,abSize,nab
+    INTEGER :: boff(0:atoms%lmaxd)
     REAL    :: tmk, qss(3), s2h
     COMPLEX :: phase, c_1, c_2
-    LOGICAL :: l_force,l_useinversionsym
+    LOGICAL :: l_force,l_useinversionsym,l_reused
 
     ! Local arrays
     REAL    :: fg(3),fgp(3),fgr(3),fk(3),fkp(3),fkr(3)
@@ -90,14 +109,14 @@ INTEGER,OPTIONAL,INTENT(IN):: nat_start,nat_stop
 
     ! Allocations
     CALL fjgj%alloc(MAXVAL(lapw%nv),atoms%lmaxd,jspin,noco)
-    ALLOCATE(abCoeffs(2*atoms%lmaxd*(atoms%lmaxd+2)+2,MAXVAL(lapw%nv)))
+    ! abCoeffs is allocated per atom below and filled in hsmt_ab.
     ALLOCATE(abTemp(SIZE(acof,1),0:2*SIZE(acof,2)-1))
     ALLOCATE(fgpl(3,MAXVAL(lapw%nv)))
     ALLOCATE (work_c(MAXVAL(lapw%nv),ne))
 
     ! Initializations
     acof_size=size(acof,1)
-    !$acc enter data create(abTemp,fjgj,fjgj%fj,fjgj%gj,work_c,abcoeffs)
+    !$acc enter data create(abTemp,fjgj,fjgj%fj,fjgj%gj,work_c)
     acof(:,:,:)   = CMPLX(0.0,0.0)
     bcof(:,:,:)   = CMPLX(0.0,0.0)
     ccof(:,:,:,:) = CMPLX(0.0,0.0)
@@ -120,6 +139,8 @@ INTEGER,OPTIONAL,INTENT(IN):: nat_start,nat_stop
     l_useinversionsym=any(sym%invsat==2)!.and.(.not.noco%l_soc).and.(.not.present(nat_start))
 
     
+    ! Upload zMat once for all atoms; only a reference count if the caller already did
+    !$acc enter data copyin(zMat, zMat%data_r, zMat%data_c)
     ! loop over atoms
     DO iAtom = 1,atoms%nat
        !There might be a parallelization over atoms...
@@ -132,11 +153,12 @@ INTEGER,OPTIONAL,INTENT(IN):: nat_start,nat_stop
        iType = atoms%itype(iAtom)
 
        CALL timestart("fjgj coefficients")
-       CALL fjgj%calculate(input,atoms,cell,lapw,noco,usdus,iType,jspin)
+       CALL rf%from_usdus(atoms,usdus,iType)
+       CALL fjgj%calculate(input,atoms,cell,lapw,noco,rf,iType,jspin)
        !$acc update device (fjgj%fj,fjgj%gj)
        CALL timestop("fjgj coefficients")
 
-       CALL setabc1lo(atoms,iType,usdus,jspin,alo1,blo1,clo1)
+       CALL setabc1lo(atoms,iType,rf,jspin,alo1,blo1,clo1)
 
           ! generate the spinors (chi)
        IF(noco%l_noco) ccchi=conjg(nococonv%umat(itype))
@@ -156,20 +178,38 @@ INTEGER,OPTIONAL,INTENT(IN):: nat_start,nat_stop
              CALL timestart("fill work array")
              IF (noco%l_noco) THEN
                 IF (noco%l_ss) THEN
-                   !$acc kernels copyin(zmat,zMat%data_c,ccchi,atoms,lapw,lapw%nv) present(work_c)default(none)
                    ! the coefficients of the spin-down basis functions are
                    ! stored in the second half of the eigenvector
+#ifdef _OPENACC
+                   !$acc kernels copyin(zmat,zMat%data_c,ccchi,atoms,lapw,lapw%nv) present(work_c)default(none)
                    kspin = (iintsp-1)*(lapw%nv(1)+atoms%nlotot)
                    work_c(:nvmax,:) = ccchi(iintsp,jspin)*zMat%data_c(kspin+1:kspin+nvmax,:ne)
                    !$acc end kernels
+#else
+                   kspin = (iintsp-1)*(lapw%nv(1)+atoms%nlotot)
+                   !$OMP PARALLEL DO default(shared) private(i)
+                   DO i = 1, ne
+                      work_c(:nvmax,i) = ccchi(iintsp,jspin)*zMat%data_c(kspin+1:kspin+nvmax,i)
+                   END DO
+                   !$OMP END PARALLEL DO
+#endif
                 ELSE
                    ! perform sum over the two interstitial spin directions
                    ! and take into account the spin boundary conditions
                    ! (jspin counts the local spin directions inside each MT)
+#ifdef _OPENACC
                    !$acc kernels copyin(atoms,zMat,zMat%data_c,ccchi,lapw) present(work_c) default(none)
                    kspin = lapw%nv(1)+atoms%nlotot
                    work_c(:nvmax,:) = ccchi(1,jspin)*zMat%data_c(:nvmax,:ne) + ccchi(2,jspin)*zMat%data_c(kspin+1:kspin+nvmax,:ne)
                    !$acc end kernels
+#else
+                   kspin = lapw%nv(1)+atoms%nlotot
+                   !$OMP PARALLEL DO default(shared) private(i)
+                   DO i = 1, ne
+                      work_c(:nvmax,i) = ccchi(1,jspin)*zMat%data_c(:nvmax,i) + ccchi(2,jspin)*zMat%data_c(kspin+1:kspin+nvmax,i)
+                   END DO
+                   !$OMP END PARALLEL DO
+#endif
                 END IF
              ELSE
                 IF (zmat%l_real) THEN
@@ -205,9 +245,28 @@ INTEGER,OPTIONAL,INTENT(IN):: nat_start,nat_stop
              ! Calculation of a, b coefficients for LAPW basis functions
              CALL timestart("hsmt_ab")
              !!$acc data copyin(fjgj,fjgj%fj,fjgj%gj) copyout(abcoeffs)
-             CALL hsmt_ab(sym,atoms,noco,nococonv,jspin,iintsp,iType,iAtom,cell,lapw,fjgj,abCoeffs,abSize,.FALSE.)
+             ! Own the abCoeffs mapping in the caller's scope -- see types_abc.F90 for why
+             ! hsmt_ab must not do the `enter data` on its own dummy argument.
+             l_reused = .FALSE.
+             abSize = hsmt_ab_size(atoms, iType, .FALSE.)
+             IF (ALLOCATED(abCoeffs)) THEN
+                IF (SIZE(abCoeffs,1)/=abSize .OR. SIZE(abCoeffs,2)/=lapw%nv(iintsp)) THEN
+                   !$acc exit data delete(abCoeffs)
+                   DEALLOCATE(abCoeffs)
+                END IF
+             END IF
+             IF (.NOT.ALLOCATED(abCoeffs)) THEN
+                l_reused = abcoeff_store_alloc(abCoeffs, abSize, lapw%nv(iintsp), lapw%nk, iintsp, jspin, iAtom, .FALSE., .TRUE.)
+                IF (l_reused) THEN
+                   !$acc enter data copyin(abCoeffs)
+                ELSE
+                   !$acc enter data create(abCoeffs)
+                END IF
+             END IF
+             CALL hsmt_ab(sym,atoms,noco,nococonv,jspin,iintsp,iType,iAtom,cell,lapw,fjgj,abCoeffs,abSize,.FALSE.,l_store=.TRUE., l_skip=l_reused)
              !!$acc end data
-             abSize = abSize / 2
+             nab = abSize
+             abSize = atoms%lmax(iType)*(atoms%lmax(iType)+2)+1
              CALL timestop("hsmt_ab")
 
              ! Obtaining A, B coefficients for eigenfunctions
@@ -217,15 +276,20 @@ INTEGER,OPTIONAL,INTENT(IN):: nat_start,nat_stop
 
 
              !$acc host_data use_device(work_c,abCoeffs,abTemp)
-             CALL zgemm_acc("T","T",ne,2*abSize,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abCoeffs,2*atoms%lmaxd*(atoms%lmaxd+2)+2,CMPLX(0.0,0.0),abTemp,acof_size)
+             CALL zgemm_acc("T","T",ne,nab,nvmax,CMPLX(1.0,0.0),work_c,MAXVAL(lapw%nv),abCoeffs,SIZE(abCoeffs,1),CMPLX(0.0,0.0),abTemp,acof_size)
              !$acc end host_data
              !$acc update self(abTemp)
              !stop "DEBUG"
-             !$OMP PARALLEL DO default(shared) private(i,lm) collapse(2)
-             DO lm = 0, absize-1
-                DO i = 1, ne
-                   acof(i,lm,iAtom_l) = acof(i,lm,iAtom_l) + abTemp(i,lm)
-                   bcof(i,lm,iAtom_l) = bcof(i,lm,iAtom_l) + abTemp(i,absize+lm)
+             ! A for all lm, B only for LAPW channels (none for APW)
+             boff(0:atoms%lmax(iType)) = atoms%udot_rows(atoms%lmax(iType), iType)
+             !$OMP PARALLEL DO default(shared) private(i,l,m,lm)
+             DO l = 0, atoms%lmax(iType)
+                DO m = -l, l
+                   lm = l*(l+1) + m
+                   DO i = 1, ne
+                      acof(i,lm,iAtom_l) = acof(i,lm,iAtom_l) + abTemp(i,lm)
+                      IF (boff(l)>=0) bcof(i,lm,iAtom_l) = bcof(i,lm,iAtom_l) + abTemp(i,boff(l)+l+m)
+                   END DO
                 END DO
              END DO
              !$OMP END PARALLEL DO
@@ -264,6 +328,8 @@ INTEGER,OPTIONAL,INTENT(IN):: nat_start,nat_stop
             
              ! Force contributions
              IF (atoms%l_geo(iType).AND.l_force) THEN
+               ! the force coefficients need A and B for all lm, i.e. no APW channels
+               IF (nab /= 2*abSize) CALL judft_bug("APW channels in the force part of abcof", calledby="abcof")
                !$acc  update self(abcoeffs,work_c)
                CALL timestart("transpose work array")
                ! For transposing the work array an OpenMP parallelization with explicit loops is used.
@@ -338,9 +404,19 @@ INTEGER,OPTIONAL,INTENT(IN):: nat_start,nat_stop
                    DEALLOCATE (workTrans_c)
                 ENDIF
              END IF
+             ! Release the device copy and the host array before the next call.
+             ! the storage keeps the host copy
+             IF (l_use_abcoeff_store) THEN
+                !$acc update self(abCoeffs)
+             END IF
+             !$acc exit data delete(abCoeffs)
+             ! Hand abCoeffs to the optional store for later reuse (no-op unless on).
+             CALL abcoeff_store_save(abCoeffs, lapw%nk, iintsp, jspin, iAtom, .FALSE.)
+             IF (ALLOCATED(abCoeffs)) DEALLOCATE(abCoeffs)
        END DO ! loop over interstitial spin
     END DO ! loop over atoms
-    !$acc exit data delete(abTemp,fjgj%fj,fjgj%gj,work_c,abcoeffs)
+    !$acc exit data delete(zMat%data_r, zMat%data_c, zMat)
+    !$acc exit data delete(abTemp,fjgj%fj,fjgj%gj,work_c)
     !$acc exit data delete(fjgj)
     DEALLOCATE(work_c)
     IF(l_force) THEN
@@ -421,7 +497,6 @@ INTEGER,OPTIONAL,INTENT(IN):: nat_start,nat_stop
   SUBROUTINE abcof_new(input,atoms,sym, cell,lapw,ne,usdus,&
    noco,nococonv,ispin ,eigveccoefs,zMat,eig,force,nat_start,nat_stop)
 #ifdef _OPENACC
-use cublas
 #define CPP_ACC acc
 #define CPP_OMP no_OMP_used
 #define zgemm_acc cublaszgemm
@@ -430,15 +505,6 @@ use cublas
 #define CPP_OMP OMP
 #define zgemm_acc zgemm
 #endif
-USE m_juDFT
-USE m_types
-USE m_constants
-USE m_ylm
-USE m_setabc1lo
-USE m_abclocdn
-USE m_hsmt_fjgj
-USE m_hsmt_ab
-USE m_types_cdnval
 IMPLICIT NONE
 
 TYPE(t_input),INTENT(IN)             :: input
@@ -463,22 +529,25 @@ COMPLEX       :: ccof(-atoms%llod:atoms%llod,size(eigveccoefs%abcof,1),atoms%nlo
 REAL, OPTIONAL, INTENT(IN) :: eig(:)!(input%neig)
 INTEGER,OPTIONAL,INTENT(IN):: nat_start,nat_stop
 
-integer:: itype,lo,l,na,m,lm,n_l(0:atoms%lmaxd)
+integer:: itype,lo,l,na,m,lm
 
 call abcof(input,atoms,sym,cell,lapw,ne,usdus,noco,nococonv,ispin,&
-eigVecCoefs%abcof(:,0:,1,:,ispin),eigVecCoefs%abcof(:,0:,2,:,ispin),&
+eigVecCoefs%abcof(:,0:,0,:,ispin),eigVecCoefs%abcof(:,0:,1,:,ispin),&
 ccof(-atoms%llod:,:,:,:),zMat,eig,force)
 
-!Now put the c-coef into the correct abcof
+! Preserve the explicit LO coefficients for consumers that still read
+! eigVecCoeffs%ccof directly, such as the Green's-function path.
+eigVecCoefs%ccof(:,:,:,:,ispin) = ccof
+
+!Now put the c-coef into the correct abcof (added: an APW LO shares the udot slot with bcof)
 DO itype=1,atoms%ntype
-   n_l=2
    DO lo=1,atoms%nlo(itype)
       l=atoms%llo(lo,itype)
-      n_l(l)=n_l(l)+1
       do m=-l,l
          lm=l*(l+1)+m
          DO na=atoms%firstatom(itype),atoms%firstatom(itype)+atoms%neq(itype)-1
-            eigveccoefs%abcof(:,lm,n_l(l),na,ispin)=ccof(m,:,lo,na)
+            eigveccoefs%abcof(:,lm,atoms%slot_of_lo(lo,itype)-1,na,ispin)= &
+               eigveccoefs%abcof(:,lm,atoms%slot_of_lo(lo,itype)-1,na,ispin)+ccof(m,:,lo,na)
          enddo
       enddo
    enddo

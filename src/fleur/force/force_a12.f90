@@ -1,24 +1,28 @@
 !--------------------------------------------------------------------------------
-! Copyright (c) 2025 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
 ! This file is part of FLEUR and available as free software under the conditions 
 ! of the MIT license as expressed in the LICENSE file in more detail.
 !--------------------------------------------------------------------------------
 MODULE m_forcea12
+   USE m_types_misc
+   USE m_types_radfun
+   USE m_types_abc
+   USE m_constants
+   USE m_juDFT
+   USE m_types_atoms
+   USE m_types_cell
+   USE m_types_sym
    implicit none
+   PRIVATE
+   PUBLIC :: force_a12
 CONTAINS
-   SUBROUTINE force_a12(atoms, nobd, sym, cell, we, jsp, ne, usdus, abc, &
+   SUBROUTINE force_a12(atoms, nobd, sym, cell, we, jsp, ne, rf, abc, &
                         acoflo, bcoflo, e1cof, e2cof, f_a12, results, itype)
       !--------------------------------------------------------------------------
       ! Pulay 1st term force contribution à la Rici et al.
       !
       ! Equation A12, Phys. Rev. B 43, 6411
       !--------------------------------------------------------------------------
-      USE m_types_setup
-      USE m_types_misc
-      USE m_types_usdus
-      USE m_types_abc
-      USE m_constants
-      USE m_juDFT
 
       IMPLICIT NONE
 
@@ -26,7 +30,7 @@ CONTAINS
       TYPE(t_sym), INTENT(IN)    :: sym
       TYPE(t_cell), INTENT(IN)    :: cell
 
-      TYPE(t_usdus), INTENT(IN)    :: usdus
+      TYPE(t_radfun), INTENT(IN)   :: rf
       TYPE(t_abc), INTENT(IN)    :: abc
       TYPE(t_results), INTENT(INOUT) :: results
       INTEGER, INTENT(IN)    :: itype
@@ -44,12 +48,14 @@ CONTAINS
       ! Local scalars
       REAL, PARAMETER :: zero = 0.0
       COMPLEX, PARAMETER :: czero = CMPLX(0.0, 0.0)
-      COMPLEX a12, cil1, cil2
+      COMPLEX a12, cil1
       INTEGER i, ie, is, isinv, it, l1, l2, lm1, lm2, m1, m2, n, natom, natrun, ilo,j,l,m
 
       ! Local arrays
       COMPLEX forc_a12(3), gv(3)
       COMPLEX,allocatable :: acof_flapw(:,:), bcof_flapw(:,:)
+      COMPLEX,allocatable :: xmat(:,:), ymat(:,:), a12mat(:,:)
+      INTEGER nlm
       REAL aaa(2), bbb(2), ccc(2), ddd(2), eee(2), fff(2), gvint(3), starsum(3), vec(3), vecsum(3)
 
       ! Statement functions
@@ -68,6 +74,8 @@ CONTAINS
       CALL timestart("force_a12")
       allocate(acof_flapw(size(abc%cof,1),0:ubound(abc%cof,2))  )
       allocate(bcof_flapw(size(abc%cof,1),0:ubound(abc%cof,2))  )
+      nlm = (atoms%lmax(itype)+1)**2
+      allocate(xmat(ne,nlm), ymat(ne,nlm), a12mat(nlm,nlm))
 
       n = itype
       natom = atoms%firstAtom(n)
@@ -95,24 +103,25 @@ CONTAINS
             END DO
 
 
+            ! Band contraction a12(lm1,lm2) = sum_ie conj(x(ie,lm1))*y(ie,lm2) as one matrix product
             DO l1 = 0, atoms%lmax(n)
                cil1 = ImagUnit**l1
                DO m1 = -l1, l1
                   lm1 = l1*(l1 + 1) + m1
+                  xmat(:, lm1+1) = cil1*(acof_flapw(:ne, lm1)*rf%bnd(1, 1, l1, jsp) + bcof_flapw(:ne, lm1)*rf%bnd(1, 2, l1, jsp))
+                  ymat(:, lm1+1) = cil1*(e1cof(:, lm1, natrun)*rf%bnd(1, 1, l1, jsp) + e2cof(:, lm1, natrun)*rf%bnd(1, 2, l1, jsp))*we(:ne)
+               END DO
+            END DO
+            CALL zgemm('C', 'N', nlm, nlm, ne, CMPLX(1.0, 0.0), xmat, MAX(1, ne), ymat, MAX(1, ne), czero, a12mat, nlm)
+
+            DO l1 = 0, atoms%lmax(n)
+               DO m1 = -l1, l1
+                  lm1 = l1*(l1 + 1) + m1
                   DO l2 = 0, atoms%lmax(n)
-                     cil2 = ImagUnit**l2
                      DO m2 = -l2, l2
                         lm2 = l2*(l2 + 1) + m2
 
-                        a12 = czero
-
-                        DO ie = 1, ne
-
-                           a12 = a12 + CONJG(cil1* &
-                                     (acof_flapw(ie, lm1)*usdus%us(l1, n, jsp) + bcof_flapw(ie, lm1)*usdus%uds(l1, n, jsp)))*cil2* &
-                                 (e1cof(ie, lm2, natrun)*usdus%us(l2, n, jsp) + e2cof(ie, lm2, natrun)*usdus%uds(l2, n, jsp))*we(ie)
-
-                        END DO
+                        a12 = a12mat(lm1+1, lm2+1)
 
                         aaa(1) = alpha(l1, m1)*krondel(l2, l1 - 1)*krondel(m2, m1 + 1)
                         aaa(2) = alpha(l2, m2)*krondel(l1, l2 - 1)*krondel(m1, m2 + 1)
@@ -213,6 +222,8 @@ CONTAINS
       END IF
 
       ! The result is written in force_a8.
+
+      DEALLOCATE(xmat, ymat, a12mat)
 
       CALL timestop("force_a12")
 

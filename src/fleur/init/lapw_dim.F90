@@ -1,22 +1,34 @@
 !--------------------------------------------------------------------------------
-! Copyright (c) 2016 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
 ! This file is part of FLEUR and available as free software under the conditions
 ! of the MIT license as expressed in the LICENSE file in more detail.
 !--------------------------------------------------------------------------------
 
 MODULE m_lapwdim
 
+   USE m_judft
+   USE m_types_forcetheo
+   USE m_types_lapw
+   USE m_types_nococonv
+   USE m_boxdim
+   USE m_types_forcetheo_extended
+   USE m_types_atoms
+   USE m_types_cell
+   USE m_types_dfpt
+   USE m_types_input
+   USE m_types_kpts
+   USE m_types_noco
+   implicit none
+   PRIVATE
+   PUBLIC :: lapw_dim
 CONTAINS
 
-   SUBROUTINE lapw_dim(kpts,cell,input,noco,nococonv,forcetheo,atoms,nbasfcn,juPhon)
+   SUBROUTINE lapw_dim(kpts,cell,input,noco,nococonv,forcetheo,atoms,nbasfcn,dfpt)
       !
       !*********************************************************************
       !     determines dimensions of the lapw basis set with |k+G|<rkmax.
       !  Generalization of the old apws_dim routine
       !*********************************************************************
-      USE m_boxdim
-      USE m_types_fleurinput
-      USE m_types_forcetheo_extended
       IMPLICIT NONE
       TYPE(t_kpts),INTENT(IN)      :: kpts
       TYPE(t_cell),INTENT(IN)      :: cell
@@ -28,7 +40,7 @@ CONTAINS
       TYPE(t_atoms),INTENT(IN)     :: atoms
       INTEGER, INTENT(OUT)         :: nbasfcn
 
-      TYPE(t_juPhon), INTENT(IN)   :: juPhon
+      TYPE(t_dfpt), INTENT(IN)   :: dfpt
 
       !local variable for init
       INTEGER               :: nvd,nv2d,addx,addy,addz
@@ -36,6 +48,7 @@ CONTAINS
 
       INTEGER j1,j2,j3,mk1,mk2,mk3,iofile,ksfft,q,nk,nv,nv2
       INTEGER ispin,nvh(2),nv2h(2)
+      INTEGER nq_phon,nq_efield,nq_bfield
 
       REAL arltv1,arltv2,arltv3,rkm,rk2,r2,s(3),gmaxp,qss(3)
       REAL,ALLOCATABLE:: q_vectors(:,:)
@@ -66,16 +79,17 @@ CONTAINS
       rk2 = rkm*rkm
 
       !Determine the q-vector(s) to use
-      IF (juPhon%l_dfpt) THEN
-         IF (juPhon%l_efield .OR. juPhon%l_borneffcharge) THEN
-            ALLOCATE(q_vectors(3,SIZE(juPhon%qvec_efield,2)+1))
-            q_vectors = 0.0
-            q_vectors(:,:size(juPhon%qvec_efield,2))=juPhon%qvec_efield
-         ElSE
-            ALLOCATE(q_vectors(3,SIZE(juPhon%qvec,2)+1))
-            q_vectors = 0.0 ! with this we force the gamma point to be within the dim search 
-            q_vectors(:,:size(juPhon%qvec,2))=juPhon%qvec
-         END IF
+      IF (dfpt%l_dfpt) THEN
+         ! Use the union of the q lists of all perturbations of this run
+         nq_phon = 0; nq_efield = 0; nq_bfield = 0
+         IF (ALLOCATED(dfpt%qvec%bk)) nq_phon = dfpt%qvec%nkpt !this is not ideal at the moment as it is always true even for postprocessing 
+         IF (dfpt%l_efield .OR. dfpt%l_borneffcharge) nq_efield = SIZE(dfpt%qvec_efield,2) !this will eventually also become a t_kpts
+         IF (dfpt%l_bfield) nq_bfield = SIZE(dfpt%qvec_bfield,2) 
+         ALLOCATE(q_vectors(3,nq_phon+nq_efield+nq_bfield+1))
+         q_vectors = 0.0 ! with this we force the gamma point to be within the dim search
+         IF (nq_phon > 0) q_vectors(:,1:nq_phon) = dfpt%qvec%bk(:,1:nq_phon)
+         IF (nq_efield > 0) q_vectors(:,nq_phon+1:nq_phon+nq_efield) = dfpt%qvec_efield
+         IF (nq_bfield > 0) q_vectors(:,nq_phon+nq_efield+1:nq_phon+nq_efield+nq_bfield) = dfpt%qvec_bfield
          q_vectors= 2*q_vectors ! To get right qvec in i.e. line 113 and bellow
       ELSE
          SELECT TYPE(forcetheo)
@@ -94,7 +108,7 @@ CONTAINS
          END SELECT
       END IF
 
-      if (.not. juPhon%l_dfpt .AND. any(abs(nococonv%qss-q_vectors(:,1))>1E-4)) CALL judft_warn("q-vector for self-consistency should be first in list for force-theorem")
+      if (.not. dfpt%l_dfpt .AND. any(abs(nococonv%qss-q_vectors(:,1))>1E-4)) CALL judft_warn("q-vector for self-consistency should be first in list for force-theorem")
 
 
       nvd = 0 ; nv2d = 0

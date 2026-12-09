@@ -1,16 +1,18 @@
 !--------------------------------------------------------------------------------
-! Copyright (c) 2017 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
 ! This file is part of FLEUR and available as free software under the conditions
 ! of the MIT license as expressed in the LICENSE file in more detail.
 !--------------------------------------------------------------------------------
 MODULE m_inpgen_help
+  USE m_compile_descr
+  USE m_constants
+  USE m_juDFT
+  USE m_check_arguments
   IMPLICIT NONE
+  PRIVATE
+  PUBLIC :: inpgen_help
 CONTAINS
   SUBROUTINE inpgen_help()
-    USE m_compile_descr
-    USE m_constants
-    USE m_juDFT
-    USE m_check_arguments
     IMPLICIT NONE
     CHARACTER(:), ALLOCATABLE:: infostring
 
@@ -22,6 +24,7 @@ CONTAINS
     CALL new_argument(0,"-kpts_gw","add alternative k point set for GW in all outputs for the XML input file","")
     CALL new_argument(0,"-noco","write out noco parameters into inp.xml","")
     CALL new_argument(0,"-greensf","write out green's function parameters into inp.xml","")
+    CALL new_argument(0,"-dfpt","write out dfpt input into inp.xml","")
     CALL new_argument(0,"-electronConfig","explicitely write the electron configuration into inp.xml","")
     CALL new_argument(0,"-fast_defaults","generate more aggressive (and less stable) input parameters for faster calculations","")
     CALL new_argument(0,"-inp.xml","modify existing inp.xml file","")
@@ -47,6 +50,8 @@ CONTAINS
     CALL new_argument(0,"-nosym","In general: Only use identity as symmetry operation","")
     CALL new_argument(0,"-noKsym","For the generation of the k-point set: Only use identity as symmetry operation","")
     CALL new_argument(0,"-noInpgenComment","Disable printing inpgen input as a comment to the inp.xml file","")
+
+    CALL new_argument(1,"-wann","Bands to wannierize, or a KEY:channels list writing a <wannierlib> block. KEY is an element or an atom label; channels s,p,d,f,sp1,sp2,sp3,sp3d,sp3d2. E.g. -wann Cu:spd,Ge:sp3+d[#nbands=48]","")
 
     CALL new_argument(0,"-precise","Short for '-profile precise'","")
     CALL new_argument(1,"-profile","Generate default parameters according to provided profile name. This can be one of 'fast','moderate', or 'precise'.","")
@@ -77,6 +82,7 @@ CONTAINS
     CALL print_argument("-overwrite")
     CALL print_argument("-noco")
     CALL print_argument("-greensf")
+    CALL print_argument("-dfpt")
     CALL print_argument("-warn_only")
     CALL print_argument("-kptsPath")
     CALL print_argument("-nosym")
@@ -85,6 +91,7 @@ CONTAINS
     CALL print_argument("-version")
     CALL print_argument("-dropXMLSchema")
     CALL print_argument("-profile")
+    CALL print_argument("-wann")
     WRITE(*,'(a)')""
     WRITE(*,'(a)')"Please check the documentation on www.flapw.de for more details"
 

@@ -1,5 +1,5 @@
 !--------------------------------------------------------------------------------
-! Copyright (c) 2016 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
 ! This file is part of FLEUR and available as free software under the conditions
 ! of the MIT license as expressed in the LICENSE file in more detail.
 !--------------------------------------------------------------------------------
@@ -7,11 +7,21 @@
 MODULE m_types_hybinp
    USE m_judft
    USE m_types_fleurinput_base
+   USE m_mpi_bc_tool
+   USE m_types_xml
+   USE m_dwigner
+   USE m_types_xcpot
+   USE m_types_sym
+   USE m_types_atoms
+   USE m_types_input
+   USE m_types_cell
+   USE m_map_to_unit
    IMPLICIT NONE
    PRIVATE
 
    TYPE, EXTENDS(t_fleurinput_base):: t_hybinp
       LOGICAL                ::  l_hybrid = .false.
+      LOGICAL                ::  l_hse = .false.
       INTEGER                ::  ewaldlambda = 3
       INTEGER                ::  lexp = 16
       INTEGER                ::  bands1 = -1 !Only read in
@@ -29,13 +39,14 @@ MODULE m_types_hybinp
       PROCEDURE :: mpi_bc => mpi_bc_hybinp
       PROCEDURE :: init => init_hybinp
       PROCEDURE :: gen_map => gen_map_hybinp
+      PROCEDURE :: gen_map_all
+      PROCEDURE :: gen_d_wgn2
    END TYPE t_hybinp
    PUBLIC t_hybinp
 
 CONTAINS
 
    SUBROUTINE mpi_bc_hybinp(this, mpi_comm, irank)
-      USE m_mpi_bc_tool
       CLASS(t_hybinp), INTENT(INOUT)::this
       INTEGER, INTENT(IN):: mpi_comm
       INTEGER, INTENT(IN), OPTIONAL::irank
@@ -45,6 +56,7 @@ CONTAINS
       ELSE
          rank = 0
       END IF
+      call mpi_bc(this%l_hse, rank, mpi_comm)
       CALL mpi_bc(this%l_hybrid, rank, mpi_comm)
       CALL mpi_bc(this%ewaldlambda, rank, mpi_comm)
       CALL mpi_bc(this%lexp, rank, mpi_comm)
@@ -59,7 +71,6 @@ CONTAINS
    END SUBROUTINE mpi_bc_hybinp
 
    SUBROUTINE read_xml_hybinp(this, xml)
-      USE m_types_xml
       CLASS(t_hybinp), INTENT(INout):: this
       TYPE(t_xml),INTENT(INOUT) ::xml
 
@@ -108,16 +119,11 @@ CONTAINS
       else
          this%l_hybrid = .False.
       endif
+      this%l_hse = (trim(xc_name) == "hse")
    END SUBROUTINE read_xml_hybinp
 
    SUBROUTINE init_hybinp(self, atoms, cell, input,   sym, xcpot)
-      USE m_dwigner
-      use m_types_xcpot
-      use m_types_sym
-      use m_types_atoms
        
-      use m_types_input
-      use m_types_cell
 
       implicit none
       class(t_hybinp), intent(inout) :: self
@@ -128,48 +134,92 @@ CONTAINS
       type(t_sym), intent(in)        :: sym
       class(t_xcpot), intent(in)     :: xcpot
 
-      integer :: isym, iisym, l, m2, m1
-
       IF (xcpot%is_hybrid() .OR. input%l_rdmft) THEN
-         IF (input%film ) THEN
-            CALL juDFT_error("2D film and 1D calculations not implemented for HF/EXX/PBE0/HSE", &
-                             calledby="fleur", hint="Use a supercell or a different functional")
-         END IF
-
-         !             IF( ANY( atoms%l_geo  ) )&
-         !                  &     CALL juDFT_error("Forces not implemented for HF/PBE0/HSE ",&
-         !                  &                    calledby ="fleur")
-
          CALL self%gen_map(atoms, sym)
-
-         ! calculate d_wgn
-         ALLOCATE (self%d_wgn2(-atoms%lmaxd:atoms%lmaxd, -atoms%lmaxd:atoms%lmaxd, 0:atoms%lmaxd, sym%nsym))
-         CALL d_wigner(sym%nop, sym%mrot, cell%bmat, atoms%lmaxd, self%d_wgn2(:, :, 1:, :sym%nop))
-         self%d_wgn2(:, :, 0, :) = 1
-
-         DO isym = sym%nop + 1, sym%nsym
-            iisym = isym - sym%nop
-            DO l = 0, atoms%lmaxd
-               DO m2 = -l, l
-                  DO m1 = -l, -1
-                     self%d_wgn2(m1, m2, l, isym)  = self%d_wgn2(-m1, m2, l, iisym)*(-1)**m1
-                     self%d_wgn2(-m1, m2, l, isym) = self%d_wgn2( m1, m2, l, iisym)*(-1)**m1
-                  END DO
-                  self%d_wgn2(0, m2, l, isym) = self%d_wgn2(0, m2, l, iisym)
-               END DO
-            END DO
-         END DO
+         CALL self%gen_d_wgn2(atoms, cell, sym)
       ELSE
          ALLOCATE (self%map(0, 0), self%tvec(0, 0, 0), self%d_wgn2(0, 0, 0, 0))
       ENDIF
    END SUBROUTINE init_hybinp
 
+   subroutine gen_d_wgn2(self, atoms, cell, sym)
+      !! Wigner d matrices of all operations for l = 0..lmaxd, incl. the time-reversal half (isym > nop).
+      class(t_hybinp), intent(inout) :: self
+      type(t_atoms),   intent(in)    :: atoms
+      type(t_cell),    intent(in)    :: cell
+      type(t_sym),     intent(in)    :: sym
+
+      integer :: isym, iisym, l, m2, m1
+
+      if (allocated(self%d_wgn2)) deallocate(self%d_wgn2)
+      allocate(self%d_wgn2(-atoms%lmaxd:atoms%lmaxd, -atoms%lmaxd:atoms%lmaxd, 0:atoms%lmaxd, sym%nsym))
+      call d_wigner(sym%nop, sym%mrot, cell%bmat, atoms%lmaxd, self%d_wgn2(:, :, 1:, :sym%nop))
+      self%d_wgn2(:, :, 0, :) = 1
+
+      do isym = sym%nop + 1, sym%nsym
+         iisym = isym - sym%nop
+         do l = 0, atoms%lmaxd
+            do m2 = -l, l
+               do m1 = -l, -1
+                  self%d_wgn2(m1, m2, l, isym)  = self%d_wgn2(-m1, m2, l, iisym)*(-1)**m1
+                  self%d_wgn2(-m1, m2, l, isym) = self%d_wgn2( m1, m2, l, iisym)*(-1)**m1
+               end do
+               self%d_wgn2(0, m2, l, isym) = self%d_wgn2(0, m2, l, iisym)
+            end do
+         end do
+      end do
+
+   end subroutine gen_d_wgn2
+
+   subroutine gen_map_all(self, atoms, sym, l_film)
+      !! Image atom and lattice vector of every atom under every operation, searching all atoms
+      !! (gen_map only searches the equivalent atoms of the same type).
+      class(t_hybinp), intent(inout) :: self
+      type(t_atoms),   intent(in)    :: atoms
+      type(t_sym),     intent(in)    :: sym
+      logical,         intent(in)    :: l_film
+
+      integer :: iatom, jatom, isym, iisym, ratom
+      real    :: rtaual(3), dvec(3), dist, minDist
+
+      if (allocated(self%map))  deallocate(self%map)
+      if (allocated(self%tvec)) deallocate(self%tvec)
+      allocate(self%map(atoms%nat, sym%nsym), source=0)
+      allocate(self%tvec(3, atoms%nat, sym%nsym), source=0)
+
+      do isym = 1, sym%nsym
+         iisym = isym
+         if (isym > sym%nop) iisym = isym - sym%nop
+
+         do iatom = 1, atoms%nat
+            rtaual = matmul(sym%mrot(:, :, iisym), atoms%taual(:, iatom)) + sym%tau(:, iisym)
+
+            ratom   = 0
+            minDist = 1e33
+            do jatom = 1, atoms%nat
+               dvec = map_to_unit(rtaual - atoms%taual(:, jatom))
+               ! a film is not periodic along z
+               if (l_film) dvec(3) = rtaual(3) - atoms%taual(3, jatom)
+               dist = norm2(dvec)
+               if (dist < minDist) then
+                  minDist = dist
+                  ratom   = jatom
+               end if
+            end do
+
+            if (minDist > 1e-6) call judft_error("No image atom for a symmetry operation.", calledby="gen_map_all")
+            if (atoms%nz(atoms%itype(ratom)) /= atoms%nz(atoms%itype(iatom))) &
+               call judft_error("Symmetry maps an atom onto a different element.", calledby="gen_map_all")
+
+            self%map(iatom, isym)     = ratom
+            self%tvec(:, iatom, isym) = nint(rtaual - atoms%taual(:, ratom))
+         end do
+      end do
+
+   end subroutine gen_map_all
+
    SUBROUTINE gen_map_hybinp(hybinp, atoms, sym)
-      use m_types_atoms
-      use m_types_sym
        
-      USE m_juDFT
-      use m_map_to_unit
       IMPLICIT NONE
       CLASS(t_hybinp), INTENT(INOUT) :: hybinp
       TYPE(t_atoms), INTENT(IN)      :: atoms

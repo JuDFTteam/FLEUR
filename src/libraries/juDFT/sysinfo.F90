@@ -1,32 +1,58 @@
 !--------------------------------------------------------------------------------
-! Copyright (c) 2025 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
 ! This file is part of FLEUR and available as free software under the conditions
 ! of the MIT license as expressed in the LICENSE file in more detail.
 !--------------------------------------------------------------------------------
 
 
-!To generate Memory usage info on LINUX we need to know the pagesize
-!a default of 4096 bytes is assumed
-#ifndef CPP_PAGESIZE
-#define CPP_PAGESIZE 4096
-#endif
-#define CPP_MEMINFO
 MODULE m_judft_sysinfo
+!$ use omp_lib
+  use iso_c_binding
+#ifdef _OPENACC
+  use openacc
+#endif
+#ifdef CPP_MPI
+  use mpi
+#endif
   IMPLICIT NONE
+  PRIVATE
+  PUBLIC :: fp_error_check, num_openmp, num_gpu, uname, print_memory_info, memory_usage_string, checkstack
 
 
 CONTAINS
-  
+
+subroutine fp_error_check(onoff)
+   LOGICAL,INTENT(IN) :: onoff
+   Integer::errorStatus
+#if defined(CPP_DEBUG)
+      interface
+         function startFPErrorDetection() bind(C, name="startFPErrorDetection")
+            use iso_c_binding
+            INTEGER(c_int) startFPErrorDetection
+         end function startFPErrorDetection
+      end interface
+
+      interface
+         function stopFPErrorDetection() bind(C, name="stopFPErrorDetection")
+            use iso_c_binding
+            INTEGER(c_int) stopFPErrorDetection
+         end function stopFPErrorDetection
+      end interface
+
+   if (onoff) then
+      errorStatus=startFPErrorDetection()
+   else
+      errorStatus=stopFPErrorDetection()
+   endif
+#endif
+end subroutine fp_error_check
+
 integer function num_openmp()
-!$  use omp_lib
 num_openmp=0
 !$ num_openmp=omp_get_max_threads()
 end function  
 
 integer function num_gpu()
-#ifdef _OPENACC
-   use openacc
-#endif
    num_gpu=0
 #ifdef _OPENACC
    num_gpu=acc_get_num_devices(acc_device_nvidia)
@@ -48,160 +74,185 @@ function uname()
    endif 
 end function   
   
-  !Dump status file into out file (should be done only at end of run)
-  SUBROUTINE print_memory_info(io,maxmem)
-#ifdef CPP_MPI
-    USE mpi
-#endif
+  !Print memory info to unit io. With maxmem=.TRUE. additionally report the
+  !peak resident set size (high-water mark) of this process.
+  !If l_par=.TRUE., the peak is in addition aggregated over all MPI ranks (max
+  !and sum), so that the worst-case rank (drives OOM) and the total job
+  !footprint are both visible.
+  !Be carefull not to set l_par=.TRUE. if you are calling only from one MPI
+  !rank: the reduction would then never be matched and would block forever.
+  !That is why it defaults to .FALSE. - a caller that forgets it loses a line
+  !of output, it does not hang.
+  SUBROUTINE print_memory_info(io,maxmem,l_par)
     IMPLICIT NONE
     INTEGER,INTENT(in)          :: io
     LOGICAL,INTENT(IN),OPTIONAL :: maxmem
-    CHARACTER(LEN=1024):: line
-    INTEGER            :: err,irank
-    LOGICAL :: l_mpi=.FALSE.
+    LOGICAL,INTENT(IN),OPTIONAL :: l_par
+    INTEGER            :: err,irank,isize
+    LOGICAL            :: l_mpi,l_par_local
+    REAL(c_double)     :: loc_peak,max_peak,sum_peak
+    REAL(c_double),PARAMETER :: gb=1024._c_double**3
+    CHARACTER(len=40)  :: l1,l2
+
+    INTERFACE
+       FUNCTION peak_rss_bytes() bind(c)
+          USE, INTRINSIC :: iso_c_binding
+          REAL(kind=c_double) :: peak_rss_bytes
+       END FUNCTION peak_rss_bytes
+    END INTERFACE
+
+    irank=0
+    isize=1
+    l_mpi=.FALSE.
+    l_par_local=.FALSE.
+    IF (PRESENT(l_par)) l_par_local=l_par
 #ifdef CPP_MPI
     CALL mpi_initialized(l_mpi,err)
     IF (l_mpi) THEN
        CALL MPI_COMM_RANK(MPI_COMM_WORLD,irank,err)
-    ELSE
-       irank=0
+       CALL MPI_COMM_SIZE(MPI_COMM_WORLD,isize,err)
     ENDIF
-#else
-    irank=0
 #endif
-    if(irank == 0) WRITE(io,"(a,i0,a,a)") "Rank:",irank," used ",TRIM(memory_usage_string(maxmem))
+
+    loc_peak=peak_rss_bytes()
+    max_peak=loc_peak
+    sum_peak=loc_peak
+#ifdef CPP_MPI
+    IF (l_mpi.AND.l_par_local) THEN
+       CALL MPI_REDUCE(loc_peak,max_peak,1,MPI_DOUBLE_PRECISION,MPI_MAX,0,MPI_COMM_WORLD,err)
+       CALL MPI_REDUCE(loc_peak,sum_peak,1,MPI_DOUBLE_PRECISION,MPI_SUM,0,MPI_COMM_WORLD,err)
+    ENDIF
+#endif
+
+    !With l_par all PEs are here and rank 0 reports for the whole job. Without
+    !it every PE that gets here reports its own numbers: on the error path the
+    !reporting PE is the first one with an error message, not necessarily rank 0.
+    IF (irank==0.OR..NOT.l_par_local) THEN
+       WRITE(io,"(a,i0,2a)") "Memory (rank ",irank,"): ",TRIM(memory_usage_string(maxmem))
+       IF (PRESENT(maxmem)) THEN
+          IF (maxmem.AND.l_par_local.AND.max_peak>0._c_double) THEN
+             WRITE(l1,"(f12.3)") max_peak/gb
+             WRITE(l2,"(f12.3)") sum_peak/gb
+             WRITE(io,"(a,i0,a,a,a,a,a)") "Peak resident set over ",isize, &
+                  " rank(s): max ",TRIM(ADJUSTL(l1))," GB, total ",TRIM(ADJUSTL(l2))," GB"
+          END IF
+       END IF
+    END IF
   END SUBROUTINE print_memory_info
   
-  !Read mstat to find out current memory usage
+  !Return a human-readable string with the current resident set size of this
+  !process and, with maxmem=.TRUE., the peak resident set size (high-water mark).
+  !Both come from the portable C helpers in mem_usage.c (getrusage / proc / mach),
+  !so a real value is produced on Linux, macOS and BSD rather than only on Linux.
   FUNCTION memory_usage_string(maxmem)
-   use iso_c_binding
     IMPLICIT NONE
     LOGICAL,INTENT(IN),OPTIONAL :: maxmem
     CHARACTER(len=100):: memory_usage_string
-    INTEGER:: fid=543
-    INTEGER*8:: idum,rss,found
-    LOGICAL:: firstcall=.TRUE.
-    LOGICAL:: available=.FALSE.
-    CHARACTER(len=40)::line
-   
+    REAL(c_double)    :: cur,pk
+    REAL(c_double),PARAMETER :: gb=1024._c_double**3
+    CHARACTER(len=40) :: line
+
+    INTERFACE
+       FUNCTION peak_rss_bytes() bind(c)
+          USE, INTRINSIC :: iso_c_binding
+          REAL(kind=c_double) :: peak_rss_bytes
+       END FUNCTION peak_rss_bytes
+       FUNCTION current_rss_bytes() bind(c)
+          USE, INTRINSIC :: iso_c_binding
+          REAL(kind=c_double) :: current_rss_bytes
+       END FUNCTION current_rss_bytes
+    END INTERFACE
 #if CPP_GPU_CUDA
    interface
    function gpu_mem_usage() bind(c)
       use, intrinsic :: iso_c_binding
       real(kind=c_double) :: gpu_mem_usage
    end function gpu_mem_usage
-   end interface    
+   end interface
 #endif
 
-    IF (firstcall) THEN
-       firstcall=.FALSE.
-#ifdef CPP_MEMINFO       
-       OPEN(fid,FILE="/proc/self/statm",status='old',action='read',iostat=idum)
-#else       
-       OPEN(fid,FILE="/proc/meminfo",status='old',action='read',iostat=idum)
-#endif       
-       available=(idum==0)
-       
-    ENDIF
-    IF (available) THEN
-#ifdef CPP_MEMINFO
-       !Read memory usage from /proc/meminfo
-       rewind(fid)
-       found=0
-       idum=0
-       memory_usage_string=""
-       DO while (found<3.and.idum==0)
-          READ(fid,'(a)',iostat=idum) line
-          IF (idum==0) THEN
-             !Find the line with "MemTotal:"
-             IF (INDEX(line,"MemTotal:")>0) THEN
-                memory_usage_string=TRIM(memory_usage_string)//" Total: "//TRIM(ADJUSTL(line(10:)))
-                found=found+1
-             ENDIF
-             !Find the line with "MemFree:"
-             IF (INDEX(line,"MemFree:")>0) THEN
-               memory_usage_string=TRIM(memory_usage_string)//" Free: "//TRIM(ADJUSTL(line(10:)))
-               found=found+1
-            ENDIF      
-            IF (INDEX(line,"MemAvailable:")>0) THEN
-               memory_usage_string=TRIM(memory_usage_string)//" Avail: "//TRIM(ADJUSTL(line(16:)))
-               found=found+1
-            ENDIF      
-          ENDIF
-         enddo
-#else
-       !Read memory usage from /proc/self/statm         
-       REWIND(fid)
-       READ(fid,*) idum,rss
-       WRITE(memory_usage_string,"(2f8.3,a)") (CPP_PAGESIZE/(1024.*1024.*1024.))*idum,(CPP_PAGESIZE/(1024.*1024.*1024.))*rss," GB"
-#endif
-    ELSE
-       memory_usage_string=""
+    cur=current_rss_bytes()
+    pk =peak_rss_bytes()
+
+    memory_usage_string=""
+    IF (cur>0._c_double) THEN
+       WRITE(line,"(f9.3,a)") cur/gb," GB"
+       memory_usage_string=TRIM(ADJUSTL(line))
+    ELSE IF (pk>0._c_double) THEN
+       !current RSS not available on this platform - report peak as best estimate
+       WRITE(line,"(f9.3,a)") pk/gb," GB"
+       memory_usage_string=TRIM(ADJUSTL(line))
     ENDIF
 
     IF (PRESENT(maxmem)) THEN
-       IF (maxmem) THEN
-          !Try to find maximal memory usage
-          OPEN(544,FILE="/proc/self/status",status='old',action='read',iostat=idum)
-          IF (idum==0) THEN
-             DO
-                READ(544,'(a)',iostat=idum) line
-                IF (idum.NE.0) EXIT
-                IF (INDEX(line,"VmPeak:")>0) THEN
-                   memory_usage_string=TRIM(memory_usage_string)//"/"//TRIM(ADJUSTL(line(8:)))
-                   CLOSE(544)
-                   RETURN
-                ENDIF
-             ENDDO
-             CLOSE(544)
-          END IF
-       END IF
-    END IF
+       IF (maxmem.AND.cur>0._c_double.AND.pk>0._c_double) THEN
+          WRITE(line,"(f9.3,a)") pk/gb," GB"
+          memory_usage_string=TRIM(memory_usage_string)//" (peak "//TRIM(ADJUSTL(line))//")"
+       ENDIF
+    ENDIF
 
 #ifdef CPP_GPU_CUDA
    write(line,"(f10.3)") gpu_mem_usage()
    memory_usage_string=TRIM(memory_usage_string)//" GPU: "//trim(line)//"GB"
-#endif      
+#endif
   END FUNCTION memory_usage_string
     
    
+  !Warn if the soft stack size limit (ulimit -s) is finite and below the hard
+  !limit, i.e. the user could raise it. Collective if MPI is initialized.
   SUBROUTINE checkstack()
+    REAL(c_double)    :: soft,hard,lim_min
+    INTEGER           :: irank,isize,n_low,l_low
+    CHARACTER(len=40) :: cmd
 #ifdef CPP_MPI
-    USE mpi
+    INTEGER :: ierr
+    LOGICAL :: l_mpi
 #endif
-    CHARACTER(LEN=10):: l1,l2,l3,l4
-    INTEGER          :: err
-    LOGICAL          :: unlimited,l_mpi
-#ifdef CPP_MPI
-    INTEGER:: ierr,irank
-#endif    
-    unlimited=.TRUE.  !set to true by default. 
-    !If /proc/self/limits does not exist
-    !or parsing fails no warning is issued
-    OPEN(99,FILE="/proc/self/limits",ERR=999)
-    DO
-       READ(99,*,ERR=999,END=999) l1,l2,l3,l4
-       IF (ALL((/INDEX(l1,"Max"),INDEX(l2,"stack"),INDEX(l3,"size")/)==1)) THEN
-          unlimited=INDEX(l4,"unlim")==1
-       ENDIF
-    ENDDO
-999 CLOSE(99,IOSTAT=err)
+    INTERFACE
+       FUNCTION stack_limit_bytes(soft,hard) bind(c)
+          USE, INTRINSIC :: iso_c_binding
+          IMPLICIT NONE
+          REAL(kind=c_double),INTENT(OUT) :: soft,hard
+          INTEGER(kind=c_int) :: stack_limit_bytes
+       END FUNCTION stack_limit_bytes
+    END INTERFACE
+
+    l_low=0
+    IF (stack_limit_bytes(soft,hard)==0) THEN
+       IF (soft>=0._c_double.AND.(hard<0._c_double.OR.soft<hard)) l_low=1
+    END IF
+    lim_min=HUGE(lim_min)
+    IF (l_low==1) lim_min=soft
+
+    irank=0
+    isize=1
+    n_low=l_low
 #ifdef CPP_MPI
     CALL mpi_initialized(l_mpi,ierr)
-    irank=0
-    if (l_mpi) CALL MPI_COMM_RANK(MPI_COMM_WORLD,irank,ierr)
-    IF (irank.NE.0) THEN
-       IF (.NOT.unlimited) WRITE(*,*)"Warning, stacksize limited at PE:",irank
-       RETURN
-    ENDIF
-#endif    
-    IF (.NOT.unlimited) THEN
-       WRITE(*,*) "*********** WARNING! ************"
-       WRITE(*,*) "Your stacksize seems to be small"
-       WRITE(*,*) "FLEUR might crash without further"
-       WRITE(*,*) "notice. Try 'ulimit -s unlimited'"
-       WRITE(*,*) "*********** WARNING! ************"
-    ENDIF
+    IF (l_mpi) THEN
+       CALL MPI_COMM_RANK(MPI_COMM_WORLD,irank,ierr)
+       CALL MPI_COMM_SIZE(MPI_COMM_WORLD,isize,ierr)
+       CALL MPI_ALLREDUCE(l_low,n_low,1,MPI_INTEGER,MPI_SUM,MPI_COMM_WORLD,ierr)
+       CALL MPI_ALLREDUCE(MPI_IN_PLACE,lim_min,1,MPI_DOUBLE_PRECISION,MPI_MIN,MPI_COMM_WORLD,ierr)
+    END IF
+#endif
+    IF (irank/=0.OR.n_low==0) RETURN
+
+    IF (hard<0._c_double) THEN
+       cmd="ulimit -s unlimited"
+    ELSE
+       WRITE(cmd,"(a,i0)") "ulimit -s ",NINT(hard/1024._c_double)
+    END IF
+    WRITE(*,*) "*********** WARNING! ************"
+    IF (isize>1) THEN
+       WRITE(*,"(a,f0.1,a,i0,a,i0,a)") " Stack size limit is ",lim_min/1024._c_double**2, &
+            " MB on ",n_low," of ",isize," MPI ranks"
+    ELSE
+       WRITE(*,"(a,f0.1,a)") " Stack size limit is ",lim_min/1024._c_double**2," MB"
+    END IF
+    WRITE(*,*) "FLEUR might crash without further"
+    WRITE(*,*) "notice. Try '"//TRIM(cmd)//"'"
+    WRITE(*,*) "*********** WARNING! ************"
   END SUBROUTINE checkstack
 END MODULE m_judft_sysinfo
 

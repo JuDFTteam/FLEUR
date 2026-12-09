@@ -1,0 +1,471 @@
+!--------------------------------------------------------------------------------
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! This file is part of FLEUR and available as free software under the conditions
+! of the MIT license as expressed in the LICENSE file in more detail.
+!--------------------------------------------------------------------------------
+MODULE m_dfpt_sternheimer
+   USE m_make_stars
+   USE m_vgen
+   USE m_dfpt_eigen
+   USE m_dfpt_cdngen
+   USE m_dfpt_vgen
+   USE m_dfpt_fermie
+   USE m_mix
+   USE m_mixing_history
+   USE m_constants
+   USE m_cdn_io
+   USE m_dfpt_cdn_io, ONLY: dfptArchiveType, isDfptDensityPresent, readDfptDensity
+   USE m_eig66_io
+   USE m_inv3
+   use m_npy
+   USE m_plot
+   USE m_checkdopall
+   use m_dfpt_vefield
+   use m_judft
+   use m_types_banddos
+   use m_types_dfpt
+   use m_types_enpara
+   use m_types_field
+   use m_types_fleurinput
+   use m_types_hybdat
+   use m_types_kpts
+   use m_types_mpi
+   use m_types_nococonv
+   use m_types_potden
+   use m_types_misc
+   use m_types_sliceplot
+   use m_types_sphhar
+   use m_types_stars
+   use m_types_sternheimerjob
+   use m_types_xcpot
+#ifdef CPP_MPI
+   use mpi
+#endif
+   
+
+
+
+IMPLICIT NONE
+   private
+   public :: dfpt_sternheimer
+
+CONTAINS
+   SUBROUTINE dfpt_sternheimer(sternheimerJob, fi, xcpot, sphhar, stars, starsq, nococonv, qpts, fmpi, results, resultsq, enpara, hybdat, dfpt, &
+                               rho, vTot, grRho, grVtot, grVext, iQ, iDType, iDir, dfpt_tag, eig_id, &
+                               l_real, results1, dfpt_eig_id, dfpt_eig_id2, q_eig_id, &
+                               denIn1, vTot1, vC1, &
+                               starsmq, resultsmq, dfpt_eigm_id, dfpt_eigm_id2, qm_eig_id, results1m, vTot1m)
+
+      TYPE(t_sternheimerJob), INTENT(IN) :: sternheimerJob
+      TYPE(t_fleurinput), INTENT(IN)     :: fi
+      CLASS(t_xcpot),     INTENT(IN)     :: xcpot
+      TYPE(t_sphhar),     INTENT(IN)     :: sphhar
+      TYPE(t_stars),      INTENT(IN)     :: stars
+      TYPE(t_stars),      INTENT(INOUT)  :: starsq
+      TYPE(t_nococonv),   INTENT(IN)     :: nococonv
+      TYPE(t_kpts),       INTENT(IN)     :: qpts
+      TYPE(t_mpi),        INTENT(IN)     :: fmpi
+      TYPE(t_results),    INTENT(INOUT)  :: results, resultsq, results1
+      TYPE(t_hybdat),     INTENT(INOUT)  :: hybdat
+      TYPE(t_enpara),     INTENT(INOUT)  :: enpara
+      TYPE(t_dfpt),     INTENT(IN)     :: dfpt
+      TYPE(t_potden),     INTENT(IN)     :: rho, vTot, grRho, grVtot, grVext
+
+      TYPE(t_potden),     INTENT(INOUT) :: denIn1, vTot1, vC1
+
+      INTEGER,            INTENT(IN)    :: iQ, iDtype, iDir, eig_id, q_eig_id
+      LOGICAL,            INTENT(IN)    :: l_real
+      CHARACTER(len=*),   INTENT(IN)    :: dfpt_tag
+
+      INTEGER,            INTENT(IN)    :: dfpt_eig_id, dfpt_eig_id2
+
+
+      TYPE(t_stars),   OPTIONAL, INTENT(INOUT) :: starsmq
+      TYPE(t_results), OPTIONAL, INTENT(INOUT) :: resultsmq, results1m
+      INTEGER,         OPTIONAL, INTENT(IN)    :: qm_eig_id
+      INTEGER,         OPTIONAL, INTENT(IN)    :: dfpt_eigm_id, dfpt_eigm_id2
+      TYPE(t_potden),  OPTIONAL, INTENT(INOUT) :: vTot1m
+
+#ifdef CPP_MPI
+      INTEGER :: ierr
+#endif
+
+      INTEGER :: archiveType, iter, killcont(6), realiter
+      REAL    :: bqpt(3), bmqpt(3)
+      LOGICAL :: l_cont, l_exist, l_lastIter, strho, onedone, final_SH_it, l_minusq, l_metal
+
+
+      TYPE(t_banddos)  :: banddosdummy
+      TYPE(t_field)    :: field2
+      TYPE(t_potden)  :: denOut1, rho_loc, rho_loc0
+      TYPE(t_potden)   :: denIn1m!, denOut1m
+
+      l_minusq = PRESENT(starsmq)
+      realiter = 0
+
+
+      ! killcont can be used to blot out certain contricutions to the
+      ! perturbed matrices.
+      ! In this order: V1_pw_pw, T1_pw, S1_pw, V1_MT, ikGH0_MT, ikGS0_MT
+      killcont = [1,1,1,1,1,1]
+
+      CALL rho_loc%copyPotDen(rho)
+      CALL rho_loc0%copyPotDen(rho)
+      CALL rho_loc0%resetPotDen()
+      
+      banddosdummy = fi%banddos
+      ! Calculate the q-shifted G-vectors and related quantities like the perturbed step function
+      CALL make_stars(starsq, fi%sym, fi%atoms, fi%vacuum, sphhar, fi%input, fi%cell, fi%noco, fmpi, qpts%bk(:,iQ), iDtype, iDir,sternheimerJob)
+      starsq%ufft = stars%ufft
+
+      ! Initialize the density perturbation; the imaginary MT part rides in denIn1%mtIm
+      CALL denIn1%init(starsq, fi%atoms, sphhar, fi%vacuum, fi%noco, fi%input%jspins, POTDEN_TYPE_DEN, l_dfpt=.TRUE.)
+      IF (l_minusq) THEN
+         CALL make_stars(starsmq, fi%sym, fi%atoms, fi%vacuum, sphhar, fi%input, fi%cell, fi%noco, fmpi, -qpts%bk(:,iQ), iDtype, iDir,sternheimerJob)
+         starsmq%ufft = stars%ufft
+
+         CALL denIn1m%init(starsmq, fi%atoms, sphhar, fi%vacuum, fi%noco, fi%input%jspins, POTDEN_TYPE_DEN, l_dfpt=.TRUE.)
+      END IF
+      archiveType = dfptArchiveType(fi%noco)
+      l_exist = .FALSE.
+      IF (fmpi%irank == 0) l_exist = isDfptDensityPresent(archiveType, dfpt_tag, qpts%bk(:,iQ))
+
+      
+      IF (fmpi%irank == 0) THEN
+         strho = .NOT.l_exist  ! There is no density perturbation file yet --> starting density perturbation
+         onedone = .NOT.strho  ! Was at least one iteration done yet?
+         final_SH_it = .FALSE. ! Is the density perturbation converged and the last SH run started?
+      END IF
+#ifdef CPP_MPI
+      CALL MPI_BCAST(strho,1,MPI_LOGICAL,0,fmpi%mpi_comm,ierr)
+      CALL MPI_BCAST(onedone,1,MPI_LOGICAL,0,fmpi%mpi_comm,ierr)
+      CALL MPI_BCAST(final_SH_it,1,MPI_LOGICAL,0,fmpi%mpi_comm,ierr)
+#endif
+
+      ! Set the iteration counters to 0 and optionally read in the density perturbation
+      iter = 0
+      l_cont = (iter < fi%input%itmax)
+      IF (fmpi%irank==0.AND.l_exist) CALL readDfptDensity(starsq, fi%noco, fi%vacuum, fi%atoms, fi%cell, sphhar, fi%input, fi%sym, archiveType, &
+                                                          dfpt_tag, qpts%bk(:,iQ), results1%ef, results1%last_distance, denIn1)
+
+      IF (fmpi%irank==0.AND..NOT.l_exist) denIn1%iter = 1
+      ! dfpt_cdn.hdf holds only the z(1) response of the density; add the gradient here.
+      IF (fmpi%irank==0 .AND. l_exist .and. sternheimerJob%l_IBScorrection) denIn1%mt(:,0:,iDtype,:) = denIn1%mt(:,0:,iDtype,:) - grRho%mt(:,0:,iDtype,:)
+      IF (fmpi%irank==0 .AND. l_exist .and. sternheimerJob%l_IBScorrection) denIn1%mtIm(:,0:,iDtype,:) = denIn1%mtIm(:,0:,iDtype,:) - grRho%mtIm(:,0:,iDtype,:)
+#ifdef CPP_MPI
+      CALL MPI_BCAST(denIn1%iter,1,MPI_INTEGER,0,fmpi%mpi_comm,ierr)
+#endif
+      
+      ! Initialize the potentials and save the q vector to a local variable
+      CALL vTot1%init(starsq, fi%atoms, sphhar, fi%vacuum, fi%noco, fi%input%jspins, POTDEN_TYPE_POTTOT, l_dfpt=.TRUE.)
+
+      CALL vC1%init(starsq, fi%atoms, sphhar, fi%vacuum, fi%noco, fi%input%jspins, POTDEN_TYPE_POTTOT, l_dfpt=.TRUE.)
+
+      bqpt = qpts%bk(:, iQ)
+
+      IF (l_minusq) THEN
+         CALL vTot1m%init(starsmq, fi%atoms, sphhar, fi%vacuum, fi%noco, fi%input%jspins, POTDEN_TYPE_POTTOT, l_dfpt=.TRUE.)
+         bmqpt = -qpts%bk(:, iQ)
+      END IF
+
+      l_lastIter = .FALSE.
+      scfloop: DO WHILE (l_cont)
+         IF (onedone) iter = iter + 1
+         l_lastIter = l_lastIter.OR.(iter.EQ.fi%input%itmax)
+
+         CALL timestart("Sternheimer Iteration")
+         IF (fmpi%irank==0.AND.onedone) THEN
+            WRITE (oUnit, FMT=8100) iter
+8100        FORMAT(/, 10x, '   iter=  ', i5)
+         END IF !fmpi%irank==0
+
+         CALL denIn1%distribute(fmpi%mpi_comm)
+
+         IF (l_minusq) CALL herm_den1(denIn1, starsq, starsmq, denIn1m)
+         ! Generate the potential perturbation:
+         ! Vext1 for the starting perturbation
+         ! Veff1 every other time
+         CALL timestart("Generation of potential perturbation")
+         IF (strho) THEN
+            if (fmpi%irank==0) write(oUnit, *) "vExt1", iDir
+            CALL dfpt_vgen(sternheimerJob,hybdat,fi%field,fi%input,xcpot,fi%atoms,sphhar,stars,fi%vacuum,fi%sym,&
+                           dfpt,fi%cell,fmpi,fi%noco,nococonv,rho_loc0,vTot,&
+                           starsq,vTot1,.FALSE.,denIn1,iDtype,iDir,[1,1])!-?
+                           ! Last variable: [m,n] dictates with [1/0, 1/0], whether or not we take
+                           ! V1*Theta and V*Theta1 into account respectively. For [1,1] all is
+                           ! contained.
+            IF (l_minusq) THEN
+               CALL dfpt_vgen(sternheimerJob,hybdat,fi%field,fi%input,xcpot,fi%atoms,sphhar,stars,fi%vacuum,fi%sym,&
+                              dfpt,fi%cell,fmpi,fi%noco,nococonv,rho_loc0,vTot,&
+                              starsmq,vTot1m,.FALSE.,denIn1m,iDtype,iDir,[1,1])!-?
+            END IF
+         ELSE
+            if (fmpi%irank==0) write(oUnit, *) "vEff1", iDir
+            CALL dfpt_vgen(sternheimerJob,hybdat,fi%field,fi%input,xcpot,fi%atoms,sphhar,stars,fi%vacuum,fi%sym,&
+                           dfpt,fi%cell,fmpi,fi%noco,nococonv,rho_loc,vTot,&
+                           starsq,vTot1,.TRUE.,denIn1,iDtype,iDir,[1,1])
+            IF (l_minusq) THEN
+               CALL dfpt_vgen(sternheimerJob,hybdat,fi%field,fi%input,xcpot,fi%atoms,sphhar,stars,fi%vacuum,fi%sym,&
+                              dfpt,fi%cell,fmpi,fi%noco,nococonv,rho_loc,vTot,&
+                              starsmq,vTot1m,.TRUE.,denIn1m,iDtype,iDir,[1,1])
+            END IF
+         END IF
+         ! For the calculation of the dynamical matrix, we need VC1 additionally
+         IF (final_SH_it) THEN
+            if (fmpi%irank==0) write(oUnit, *) "vC1", iDir
+            CALL dfpt_vgen(sternheimerJob,hybdat,fi%field,fi%input,xcpot,fi%atoms,sphhar,stars,fi%vacuum,fi%sym,&
+                           dfpt,fi%cell,fmpi,fi%noco,nococonv,rho_loc,vTot,&
+                           starsq,vC1,.FALSE.,denIn1,iDtype,iDir,[0,0])
+            
+         END IF
+
+         CALL timestop("Generation of potential perturbation")
+
+#ifdef CPP_MPI
+         CALL MPI_BARRIER(fmpi%mpi_comm, ierr)
+#endif
+
+         ! Add the potential gradient to the potential perturbation in the displaced MT
+         IF (strho.AND.sternheimerJob%l_IBScorrection) THEN
+            vTot1%mt(:,0:,iDtype,1) = vTot1%mt(:,0:,iDtype,1) + grVext%mt(:,0:,iDtype,1)
+            IF (fi%input%jspins==2) vTot1%mt(:,0:,iDtype,2) = vTot1%mt(:,0:,iDtype,2) + grVext%mt(:,0:,iDtype,1)
+            IF (l_minusq) THEN
+               vTot1m%mt(:,0:,iDtype,1) = vTot1m%mt(:,0:,iDtype,1) + grVext%mt(:,0:,iDtype,1)
+               IF (fi%input%jspins==2) vTot1m%mt(:,0:,iDtype,2) = vTot1m%mt(:,0:,iDtype,2) + grVext%mt(:,0:,iDtype,1)
+            END IF
+         ELSE
+            IF (sternheimerJob%l_IBScorrection) vTot1%mt(:,0:,iDtype,:) = vTot1%mt(:,0:,iDtype,:) + grVtot%mt(:,0:,iDtype,:)
+            IF (sternheimerJob%l_IBScorrection) vTot1%mtIm(:,0:,iDtype,:) = vTot1%mtIm(:,0:,iDtype,:) + grVtot%mtIm(:,0:,iDtype,:)
+            realiter = realiter + 1
+            IF (l_minusq) THEN
+               IF (sternheimerJob%l_IBScorrection) vTot1m%mt(:,0:,iDtype,:) = vTot1m%mt(:,0:,iDtype,:) + grVtot%mt(:,0:,iDtype,:)
+               IF (sternheimerJob%l_IBScorrection) vTot1m%mtIm(:,0:,iDtype,:) = vTot1m%mtIm(:,0:,iDtype,:) + grVtot%mtIm(:,0:,iDtype,:)
+            END IF
+         END IF
+
+         CALL vTot1%distribute(fmpi%mpi_comm)
+
+         IF (l_minusq) THEN
+            CALL vTot1m%distribute(fmpi%mpi_comm)
+         END IF
+
+#ifdef CPP_MPI
+         CALL MPI_BARRIER(fmpi%mpi_comm, ierr)
+#endif
+
+         ! Calculate the perturbed expansion coefficients z1 --> saved to results1
+         CALL timestart("dfpt eigen")
+         IF (.NOT.final_SH_it) THEN
+            CALL dfpt_eigen(sternheimerJob, fi, sphhar, results, resultsq, results1, fmpi, enpara, nococonv, starsq, vTot1, &
+                                vTot, rho, bqpt, eig_id, q_eig_id, dfpt_eig_id, iDir, iDtype, killcont, l_real, .TRUE.)
+         ELSE
+            CALL dfpt_eigen(sternheimerJob, fi, sphhar, results, resultsq, results1, fmpi, enpara, nococonv, starsq, vTot1, &
+                                vTot, rho, bqpt, eig_id, q_eig_id, dfpt_eig_id, iDir, iDtype, killcont, l_real, .FALSE., dfpt_eig_id2)
+         END IF
+         CALL timestop("dfpt eigen")
+
+         IF (l_minusq) THEN
+            CALL timestart("dfpt minus eigen")
+            IF (.NOT.final_SH_it) THEN
+               CALL dfpt_eigen(sternheimerJob, fi, sphhar, results, resultsmq, results1m, fmpi, enpara, nococonv, starsmq, vTot1m, &
+                                   vTot, rho, bmqpt, eig_id, qm_eig_id, dfpt_eigm_id, iDir, iDtype, killcont, l_real, .TRUE.)
+            ELSE
+               CALL dfpt_eigen(sternheimerJob, fi, sphhar, results, resultsmq, results1m, fmpi, enpara, nococonv, starsmq, vTot1m, &
+                                   vTot, rho, bmqpt, eig_id, qm_eig_id, dfpt_eigm_id, iDir, iDtype, killcont, l_real, .FALSE., dfpt_eigm_id2)
+            END IF
+            CALL timestop("dfpt minus eigen")
+         END IF
+
+#ifdef CPP_MPI
+         CALL MPI_BARRIER(fmpi%mpi_comm, ierr)
+#endif
+
+         ! If q=0, the eigenenergy perturbation is /=0 and if we do not
+         ! look at a semiconductor or an insulator, there will be a
+         ! perturbation of the occupation numbers as well.
+         IF (fi%input%bz_integration==BZINT_METHOD_TETRA) THEN
+            l_metal = ANY(results%w_iks*2.0/fi%input%jspins>1e-6.AND.results%w_iks*2.0/fi%input%jspins<1.0-1e-6)
+         ELSE
+            l_metal = ABS(results%tkb_loc)>1e-12
+         END IF
+
+         CALL timestart("Fermi energy and occupation derivative")
+         IF (norm2(bqpt)<1e-8.AND.l_metal) THEN
+            CALL dfpt_fermie(fmpi,fi%kpts,fi%input,fi%noco,results,results1)
+            IF (l_minusq) CALL dfpt_fermie(fmpi,fi%kpts,fi%input,fi%noco,results,results1m)
+         ELSE
+            results1%ef = 0.0
+            results1%w_iks = 0.0
+            IF (l_minusq) THEN
+               results1m%ef = 0.0
+               results1m%w_iks = 0.0
+            END IF 
+         END IF
+         CALL timestop("Fermi energy and occupation derivative")
+
+#ifdef CPP_MPI
+         CALL MPI_BCAST(results1%ef, 1, MPI_DOUBLE_PRECISION, 0, fmpi%mpi_comm, ierr)
+         CALL MPI_BCAST(results1%w_iks, SIZE(results1%w_iks), MPI_DOUBLE_PRECISION, 0, fmpi%mpi_comm, ierr)
+#endif
+
+         IF (l_minusq) THEN
+#ifdef CPP_MPI
+            CALL MPI_BCAST(results1m%ef, 1, MPI_DOUBLE_PRECISION, 0, fmpi%mpi_comm, ierr)
+            CALL MPI_BCAST(results1m%w_iks, SIZE(results1m%w_iks), MPI_DOUBLE_PRECISION, 0, fmpi%mpi_comm, ierr)
+#endif
+         END IF
+
+         ! Exit here after the new final eigenvalues have been generated
+         ! and before a new density perturbation is built
+         IF (final_SH_it) THEN
+            IF (sternheimerJob%l_IBScorrection) denIn1%mt(:,0:,iDtype,:) = denIn1%mt(:,0:,iDtype,:) + grRho%mt(:,0:,iDtype,:)
+            IF (sternheimerJob%l_IBScorrection) denIn1%mtIm(:,0:,iDtype,:) = denIn1%mtIm(:,0:,iDtype,:) + grRho%mtIm(:,0:,iDtype,:)
+            CALL denIn1%distribute(fmpi%mpi_comm)
+
+            l_cont = .FALSE.
+            IF (fmpi%irank==0) write(*,*) "Final Sternheimer iteration finished."
+            CALL timestop("Sternheimer Iteration")
+            CYCLE scfloop
+         END IF
+
+         ! Generate the new density perturbation
+         CALL timestart("generation of new charge density (total)")
+         CALL denOut1%init(starsq, fi%atoms, sphhar, fi%vacuum, fi%noco, fi%input%jspins, POTDEN_TYPE_DEN, l_dfpt=.TRUE.)
+         denOut1%iter = denIn1%iter
+         ! The -q arguments are optional and stay absent without l_minusq
+         CALL dfpt_cdngen(sternheimerJob,eig_id,dfpt_eig_id,fmpi,fi%input,banddosdummy,fi%vacuum,&
+                          fi%kpts,fi%atoms,sphhar,starsq,fi%sym,fi%gfinp,fi%hub1inp,&
+                          enpara,fi%cell,fi%noco,nococonv,vTot,results,results1,&
+                          archiveType,xcpot,denOut1,bqpt,iDtype,iDir,l_real,&
+                          qm_eig_id,dfpt_eigm_id)
+         CALL timestop("generation of new charge density (total)")
+
+         !IF (l_minusq) THEN
+         !   CALL timestart("generation of new charge density (total)")
+         !   CALL denOut1m%init(starsmq, fi%atoms, sphhar, fi%vacuum, fi%noco, fi%input%jspins, POTDEN_TYPE_DEN, l_dfpt=.TRUE.)
+         !   CALL dfpt_cdngen(sternheimerJob,eig_id,dfpt_eigm_id,fmpi,fi%input,banddosdummy,fi%vacuum,&
+         !                    fi%kpts,fi%atoms,sphhar,starsmq,fi%sym,fi%gfinp,fi%hub1inp,&
+         !                    enpara,fi%cell,fi%noco,nococonv,vTot,results,results1m,&
+         !                    archiveType,xcpot,denOut1m,-bqpt,iDtype,iDir,l_real,&
+         !                    q_eig_id,dfpt_eig_id)!,starsq,results1)
+         !   CALL timestop("generation of new charge density (total)")
+         !END IF
+
+         ! If a starting density perturbation was to be generated, subtract the density
+         ! gradient and exit here; no mixing yet!
+         IF (strho) THEN
+            strho = .FALSE.
+            denIn1 = denOut1
+
+
+            IF (sternheimerJob%l_IBScorrection) denIn1%mt(:,0:,iDtype,:) = denIn1%mt(:,0:,iDtype,:) - grRho%mt(:,0:,iDtype,:)
+            IF (sternheimerJob%l_IBScorrection) denIn1%mtIm(:,0:,iDtype,:) = denIn1%mtIm(:,0:,iDtype,:) - grRho%mtIm(:,0:,iDtype,:)
+            IF (fmpi%irank==0) write(*,*) "Starting perturbation generated."
+            CALL timestop("Sternheimer Iteration")
+
+            CYCLE scfloop
+         END IF
+
+         ! If a the first full density perturbation was to be generated, subtract the density
+         ! gradietn and exit here; no mixing yet!
+         IF (.NOT.onedone) THEN
+            !print*,"in one done"
+            onedone = .TRUE.
+            denIn1 = denOut1
+            IF (sternheimerJob%l_IBScorrection) denIn1%mt(:,0:,iDtype,:) = denIn1%mt(:,0:,iDtype,:) - grRho%mt(:,0:,iDtype,:)
+            IF (sternheimerJob%l_IBScorrection) denIn1%mtIm(:,0:,iDtype,:) = denIn1%mtIm(:,0:,iDtype,:) - grRho%mtIm(:,0:,iDtype,:)
+            IF (fmpi%irank==0) write(*,*) "1st 'real' density perturbation generated."
+            CALL timestop("Sternheimer Iteration")
+            CYCLE scfloop
+         END IF
+
+
+         CALL denIn1%distribute(fmpi%mpi_comm)
+
+
+
+#ifdef CPP_MPI
+         CALL MPI_BARRIER(fmpi%mpi_comm, ierr)
+#endif
+
+         field2 = fi%field
+
+         ! First mixing in the 2nd "real" iteration.
+         ! Remove the gradient from denIn as to not mix identical big numbers.
+         IF (sternheimerJob%l_IBScorrection) denIn1%mt(:,0:,iDtype,:) = denIn1%mt(:,0:,iDtype,:) + grRho%mt(:,0:,iDtype,:)
+         IF (sternheimerJob%l_IBScorrection) denIn1%mtIm(:,0:,iDtype,:) = denIn1%mtIm(:,0:,iDtype,:) + grRho%mtIm(:,0:,iDtype,:)
+         CALL denIn1%distribute(fmpi%mpi_comm)
+
+#ifdef CPP_MPI
+         CALL MPI_BARRIER(fmpi%mpi_comm, ierr)
+#endif
+
+
+         ! Mix input and output densities
+         CALL timestart("DFPT mixing")
+         CALL mix_charge(field2, fmpi, starsq, &
+                         fi%atoms, sphhar, fi%vacuum, fi%input, fi%sym, fi%cell, fi%noco, nococonv, &
+                         archiveType, xcpot, iter, denIn1, denOut1, results1,l_runhia=.false.,sliceplot=fi%sliceplot,&
+                         dfpt_tag=dfpt_tag, dfpt_qvec=qpts%bk(:,iQ))
+         IF (iter == fi%input%itmax .OR. judft_was_argument("-mix_io")) CALL mixing_history_close(fmpi, fi%input%imix, dfpt_history_basename(dfpt_tag))
+         CALL timestop("DFPT mixing")
+
+         IF (sternheimerJob%l_IBScorrection) denIn1%mt(:,0:,iDtype,:) = denIn1%mt(:,0:,iDtype,:) - grRho%mt(:,0:,iDtype,:)
+         IF (sternheimerJob%l_IBScorrection) denIn1%mtIm(:,0:,iDtype,:) = denIn1%mtIm(:,0:,iDtype,:) - grRho%mtIm(:,0:,iDtype,:)
+
+         CALL denIn1%distribute(fmpi%mpi_comm)
+
+#ifdef CPP_MPI
+         CALL MPI_BARRIER(fmpi%mpi_comm, ierr)
+#endif
+         !print*,"before printing iteration"
+         IF (fmpi%irank==0) THEN
+            WRITE (oUnit, FMT=8130) iter
+8130        FORMAT(/, 5x, '******* it=', i3, '  is completed********', /,/)
+            WRITE (*, *) "Iteration:", iter, " Distance:", results1%last_distance
+         END IF ! fmpi%irank==0
+         CALL timestop("Sternheimer Iteration")
+
+#ifdef CPP_MPI
+         CALL MPI_BCAST(results1%last_distance, 1, MPI_DOUBLE_PRECISION, 0, fmpi%mpi_comm, ierr)
+         CALL MPI_BARRIER(fmpi%mpi_comm, ierr)
+#endif
+
+         l_cont = l_cont .AND. (iter < fi%input%itmax)
+         l_cont = l_cont .AND. ((fi%input%mindistance <= results1%last_distance))
+
+         final_SH_it = (fi%input%mindistance > results1%last_distance) .OR. (iter == fi%input%itmax)
+         l_cont = l_cont .OR. final_SH_it ! DO one more iteration so V1, z1 and rho1 match
+
+      END DO scfloop ! DO WHILE (l_cont)
+
+      CALL add_usage_data("Iterations", iter)
+
+   END SUBROUTINE dfpt_sternheimer
+
+   SUBROUTINE herm_den1(den_p, starsq, starsmq, den_m)
+
+      !this rountine is WIP
+      ! -q density response as the Hermitian conjugate of the +q one,
+      ! n^-_{ss'}(r) = [n^+_{s's}(r)]^*.
+      TYPE(t_potden), INTENT(IN)    :: den_p
+      TYPE(t_stars),  INTENT(IN)    :: starsq, starsmq
+      TYPE(t_potden), INTENT(INOUT) :: den_m
+
+      INTEGER, PARAMETER :: swap(4) = [1, 2, 4, 3] ! 12 <-> 21
+      INTEGER :: iStar, iStarM, ns
+
+      ns = SIZE(den_p%pw, 2)
+      ! IR: go from (G+q) to -(G+q)
+      DO iStar = 1, starsmq%ng3
+         iStarM = starsq%ig(-starsmq%kv3(1,iStar), -starsmq%kv3(2,iStar), -starsmq%kv3(3,iStar))
+         IF (iStarM == 0) CALL juDFT_bug("-G of the -q star set missing in the +q set", calledby="herm_den1")
+         den_m%pw(iStar,:ns) = CONJG(den_p%pw(iStarM,swap(:ns)))
+      END DO
+
+      !MT:conjugation only flips the sign of the imaginary part
+      den_m%mt(:,:,:,:ns)   =  den_p%mt(:,:,:,swap(:ns))
+      den_m%mtIm(:,:,:,:ns) = -den_p%mtIm(:,:,:,swap(:ns))
+
+   END SUBROUTINE herm_den1
+END MODULE m_dfpt_sternheimer

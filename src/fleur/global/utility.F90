@@ -1,5 +1,5 @@
 !--------------------------------------------------------------------------------
-! Copyright (c) 2016 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
 ! This file is part of FLEUR and available as free software under the conditions
 ! of the MIT license as expressed in the LICENSE file in more detail.
 !--------------------------------------------------------------------------------
@@ -7,6 +7,8 @@
 MODULE m_utility
   USE m_juDFT
    IMPLICIT NONE
+  PRIVATE
+  PUBLIC :: getcomputerarchitectures, getprecision, gettargetstructureproperties, getadditionalcompilationflags
 
    CONTAINS
 
@@ -67,9 +69,29 @@ MODULE m_utility
       numFlags = numFlags + 1
       flags(numFlags) = 'CPP_HDF'
 #endif
-#ifdef CPP_WANN
+#ifdef CPP_LIBXC
       numFlags = numFlags + 1
-      flags(numFlags) = 'CPP_WANN'
+      flags(numFlags) = 'CPP_LIBXC'
+#endif
+#ifdef CPP_WANNLIB_API
+      numFlags = numFlags + 1
+      flags(numFlags) = 'CPP_WANNLIB_API'
+#endif
+#ifdef CPP_EDSOLVER
+      numFlags = numFlags + 1
+      flags(numFlags) = 'CPP_EDSOLVER'
+#endif
+#ifdef CPP_SCALAPACK
+      numFlags = numFlags + 1
+      flags(numFlags) = 'CPP_SCALAPACK'
+#endif
+#ifdef CPP_ELPA
+      numFlags = numFlags + 1
+      flags(numFlags) = 'CPP_ELPA'
+#endif
+#ifdef CPP_CHASE
+      numFlags = numFlags + 1
+      flags(numFlags) = 'CPP_CHASE'
 #endif
 #ifdef CPP_NOSPMVEC
       numFlags = numFlags + 1

@@ -1,3 +1,8 @@
+!--------------------------------------------------------------------------------
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! This file is part of FLEUR and available as free software under the conditions 
+! of the MIT license as expressed in the LICENSE file in more detail.
+!--------------------------------------------------------------------------------
 module m_vvacxy
   !     **********************************************************
   !     g/=0 coefficient of vacuum coulomb potential           *
@@ -8,20 +13,24 @@ module m_vvacxy
   !---------------------------------------------------------------
 
    use m_judft
+   use m_constants
+   use m_intgr, only: intgz1
+   use m_qsf
+   use m_types_cell
+   use m_types_field
+   use m_types_stars
+   use m_types_vacuum
+   implicit none
+   private
+   public :: vvacxy, exp_safe
 
 contains
-   subroutine vvacxy( stars, vacuum, cell, sym, input, field, rhtxy, vxy, alphm, l_dfptvgen )
-      use m_types
-      use m_constants
-      use m_intgr, only: intgz1
-      use m_qsf
+   subroutine vvacxy( stars, vacuum, cell, field, rhtxy, vxy, alphm, l_dfptvgen )
 
       implicit none
 
-      type(t_input),  intent(in)     :: input
       type(t_field),  intent(in)     :: field
       type(t_vacuum), intent(in)     :: vacuum
-      type(t_sym),    intent(in)     :: sym
       type(t_stars),  intent(in)     :: stars
       type(t_cell),   intent(in)     :: cell
 
@@ -31,7 +40,7 @@ contains
       logical,        intent(in)     :: l_dfptvgen
 
       complex                        :: alph0, alphaz, betaz, test, phas
-      real                           :: g, vcons, z, e_m, e_p,arg
+      real                           :: g, vcons, z, e_m, e_p
       integer                        :: imz, ip, irec2, ivac, ncsh,irec2r, start_star
       real                           :: fra(vacuum%nmzxyd), frb(vacuum%nmzxyd), fia(vacuum%nmzxyd), fib(vacuum%nmzxyd)
       real                           :: alpha(vacuum%nmzxyd,2,2,stars%ng2), beta(vacuum%nmzxyd,2,2,stars%ng2)
@@ -58,9 +67,6 @@ contains
       end if
       ! 2-dim star loop g/=0
       ip = vacuum%nmzxy + 1
-      !    irec2_loop: do irec2 = 2, stars%ng2
-      !      g = stars%sk2(irec2)
-      !      vcons = tpi_const / g
       if ( field%efield%dirichlet ) then ! Dirichlet
          do irec2 = start_star, stars%ng2
             g = stars%sk2(irec2)
@@ -105,7 +111,7 @@ contains
             alphm(irec2,1) = cmplx( alpha(vacuum%nmzxy,1,1,irec2), alpha(vacuum%nmzxy,1,2,irec2) )
             if ( vacuum%nvac == 1 ) then
                call stars%map_2nd_vac(vacuum,irec2,irec2r,phas)
-               alphm(irec2r,2) = phas * cmplx(alpha(vacuum%nmzxy,1,1,irec2),alpha(vacuum%nmzxy,1,2,irec2))
+               alphm(irec2,2) = phas * cmplx(alpha(vacuum%nmzxy,1,1,irec2r),alpha(vacuum%nmzxy,1,2,irec2r))
             else
                alphm(irec2,2) = cmplx( alpha(vacuum%nmzxy,2,1,irec2), alpha(vacuum%nmzxy,2,2,irec2) )
             end if
@@ -174,7 +180,7 @@ contains
             alphm(irec2,1) = cmplx( alpha(vacuum%nmzxy,1,1,irec2), alpha(vacuum%nmzxy,1,2,irec2) )
             if ( vacuum%nvac == 1 ) then
                call stars%map_2nd_vac(vacuum,irec2,irec2r,phas)
-               alphm(irec2r,2) = phas * cmplx(alpha(vacuum%nmzxy,1,1,irec2),alpha(vacuum%nmzxy,1,2,irec2))
+               alphm(irec2,2) = phas * cmplx(alpha(vacuum%nmzxy,1,1,irec2r),alpha(vacuum%nmzxy,1,2,irec2r))
             else
                alphm(irec2,2) = cmplx( alpha(vacuum%nmzxy,2,1,irec2), alpha(vacuum%nmzxy,2,2,irec2) )
             end if

@@ -27,8 +27,10 @@ do
 	  -gpu) shift; CLI_USE_GPU=$1;;
 	  -chase) shift; CLI_USE_CHASE=$1;;
     -libxc) shift; CLI_USE_LIBXC=$1;;
+    -gfleur) shift; CLI_USE_GFLEUR=$1;;
 	  -link) shift; CLI_LIBRARIES=$1;;
     -libdir) shift; CLI_LIBDIR="$CLI_LIBDIR $1";;
+    -rpath) shift; CLI_USE_RPATH=$1;;
     -flags) shift; CLI_FLAGS=$1;;
     -includedir) shift; CLI_INCLUDEDIR="$CLI_INCLUDEDIR $1";;
     -elpa) shift;CLI_ELPA=$1;;
@@ -38,6 +40,7 @@ do
     -warn_only) CLI_WARN_ONLY=1;;
     -d) debug=1;;
     -amd) CLI_PATCH_INTEL=1;;
+    -native) CLI_NATIVE_ARCH=1;;
     -spack) conf_spack=1;;
     -*) error="Unknown argument";;
     *)  break;;	# terminate while loop
@@ -80,6 +83,8 @@ General options:
   -cmake #      : cmake executable to use
   -cmake_opts # : additional options for cmake can be specified here directly
   -amd          : apply some patches to the Intel MKL to run on AMD (very experiemental)
+  -native       : optimize for the CPU of the build machine (gfortran: -march=native), the binary
+                  might not run on other CPUs
   -ninja        : use Ninja bild system instead of GNU make
 
 Command line options to disable recommended libraries:
@@ -99,7 +104,8 @@ Diagonalization libraries:
 Additional features:
   -libxc    [TRUE|FALSE] : use libxc library
   -libxml2   true        : try to download libxml2 and compile it (experimental). No 'false' option exists here as the libxml2 is required.
-  -wannier  [TRUE|FALSE] : use Wannier90 library
+  -wannier  [TRUE|FALSE] : use Wannier90 module API (wannierlib)
+  -gfleur   [TRUE|FALSE] : build the Green's-function embedding executables gfleur and gfprep (requires HDF5, default: FALSE)
   
 
 Command line options to switch on/off features. These options overwrite the results of
@@ -114,10 +120,15 @@ given below.
   -libdir #     : Directory to find libraries in (can be specified multiple times)
   -flags #      : String to add while compiling (e.g. '-g')
   -includedir # : Directory to find include files (can be specified multiple times)
+  -rpath true   : add the library directories to the RPATH of the executables, i.e.
+                  the -L directories and the directories of all linked shared libraries
+                  (given by full path or as -lfoo, searched in the -L directories and
+                  LIBRARY_PATH). Default is false, which keeps the cmake defaults
 
 Special options:
   -gpu # : Compile for GPU. Currently you should specify something like acc:cc80 to use OpenACC
-           and NVIDIA compute capability 80. Currently this works only using the NVHPC compilers.
+           and NVIDIA compute capability 80. Currently this works only using the NVHPC compilers;
+           GPU builds with LLVM flang are rejected.
 
 
 To help the script finding a proper configuration you should provide some information on your compiler toolchain.
@@ -135,6 +146,7 @@ Alternatively, you can try to specify the compiler toolchain using the -c option
   intel-mpi  -- use mpi compiler wrappers with intel compilers (mpiifx,mpiicx,mpiicpx)
   nvidia     -- use the NVHPC compilers
   gfortran   -- use the compilers from the GNU collection
+  flang      -- use the LLVM compilers (flang or flang-new, clang, clang++)
 
   auto       -- let cmake determine the compilers (will usually use the 'first' compiler found if multiple are available)
   interactive-- search for compilers on you machine and offer a choice. This will also be offered if you specify no

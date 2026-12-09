@@ -1,5 +1,5 @@
 !--------------------------------------------------------------------------------
-! Copyright (c) 2019 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
 ! This file is part of FLEUR and available as free software under the conditions
 ! of the MIT license as expressed in the LICENSE file in more detail.
 !--------------------------------------------------------------------------------
@@ -11,14 +11,24 @@ MODULE m_forcew
 #ifdef CPP_MPI
    USE mpi 
 #endif
+   USE m_constants
+   USE m_xmlOutput
+   USE m_relaxation
+   USE m_rotate_forces
+   USE m_judft
+   USE m_types_atoms
+   USE m_types_cell
+   USE m_types_input
+   USE m_types_mpi
+   USE m_types_misc
+   USE m_types_sym
+   USE m_types_vacuum
+   IMPLICIT NONE
+   PRIVATE
+   PUBLIC :: force_w
 
 CONTAINS
    SUBROUTINE force_w(fmpi,input,atoms,sym,results,cell ,vacuum)
-      USE m_types
-      USE m_constants
-      USE m_xmlOutput
-      USE m_relaxation
-      USE m_rotate_forces
       IMPLICIT NONE
 
       TYPE(t_mpi),     INTENT(IN)    :: fmpi
@@ -40,6 +50,7 @@ CONTAINS
       ! Write spin-dependent forces
       l_problem = .FALSE. 
 
+      CALL timestart("force_w: output and convergence check")
       IF (fmpi%irank==0) THEN
          DO n = 1, atoms%ntype
             nat1 = atoms%firstAtom(n)
@@ -117,9 +128,13 @@ CONTAINS
          END IF
       END IF
 
+      CALL timestop("force_w: output and convergence check")
+
+      CALL timestart("force_w: bcast")
 #ifdef CPP_MPI
       CALL MPI_BCAST(l_forceConverged,1,MPI_LOGICAL,0,fmpi%mpi_comm,ierr)
 #endif
+      CALL timestop("force_w: bcast")
 
       IF (l_forceConverged.AND.input%l_f.AND.(input%f_level.GE.0).AND.(fmpi%irank==0)) THEN
          CALL rotate_forces(atoms%ntype,atoms%ntype,atoms%nat,sym%nop,results%tote,&

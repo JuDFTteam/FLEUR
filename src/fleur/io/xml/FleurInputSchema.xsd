@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" version="0.39">
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" version="0.40">
 
    <xsd:element name="fleurInput" type="FleurInputType">
       <xsd:annotation>
@@ -106,7 +106,7 @@
 
    <xsd:simpleType name="FleurVersionType">
       <xsd:restriction base="xsd:string">
-         <xsd:enumeration value="0.39"/>
+         <xsd:enumeration value="0.40"/>
       </xsd:restriction>
    </xsd:simpleType>
 
@@ -177,7 +177,7 @@
          </xsd:element>
          <xsd:element maxOccurs="1" minOccurs="0" name="prodBasis" type="ProdBasisIRType">
             <xsd:annotation>
-               <xsd:documentation>Product basis parameters for hybrid functional calculations.</xsd:documentation>
+               <xsd:documentation>Parameters of the mixed product basis for hybrid functional calculations (xcFunctional pbe0 or hse). Required for these functionals; inpgen writes it if hybinp=t.</xsd:documentation>
             </xsd:annotation>
          </xsd:element>
          <xsd:element maxOccurs="1" minOccurs="0" name="soc" type="SOCType">
@@ -274,7 +274,23 @@
          <xsd:annotation>
             <xsd:documentation>
                Magnetic field applied to whole unit cell (simple Zeeman term).
-               Note: Only affects MT spheres, not included in total energy integrals.
+               Note: Not included in total energy integrals.
+            </xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="0.0" name="b_theta" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>
+               Polar angle (in radians) of the direction of b_field (same convention as soc/@theta).
+               Arbitrary directions require l_noco=T; in collinear SOC calculations the field
+               must be parallel to the spin quantization axis.
+            </xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="0.0" name="b_phi" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>
+               Azimuthal angle (in radians) of the direction of b_field (same convention as soc/@phi).
             </xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
@@ -302,8 +318,16 @@
             </xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute default="F" name="plot_charge" type="FleurBool" use="optional"/>
-      <xsd:attribute default="F" name="plot_rho" type="FleurBool" use="optional"/>
+      <xsd:attribute default="F" name="plot_charge" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Write total charge density to output file for visualization. Useful for analyzing charge distribution in structures.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="plot_rho" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Write exchange-correlation density to output file for visualization. Shows density used in XC functional evaluation.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
       <xsd:attribute default="T" name="autocomp" type="FleurBool" use="optional">
          <xsd:annotation>
             <xsd:documentation>
@@ -465,7 +489,11 @@
             <xsd:documentation>Cutoff for the expansion of the core-tail into other MT spheres. Also relevant for initial charge generation.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute default="T" name="l_core_confpot" type="FleurBool" use="optional"/>
+      <xsd:attribute default="T" name="l_core_confpot" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Use confinement potential for core (more stable but could be less accurate). Default is True.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="CellType">
@@ -585,7 +613,11 @@
             <xsd:documentation>Enable spin spiral calculation.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute default="F" name="l_J" type="FleurBool" use="optional"/>
+      <xsd:attribute default="F" name="l_J" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED, switch not used anymore.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
       <xsd:attribute default="F" name="swsp" type="FleurBool" use="optional">
          <xsd:annotation>
             <xsd:documentation>Generate spin-polarized density from unpolarized density.</xsd:documentation>
@@ -596,7 +628,11 @@
             <xsd:documentation>Flip spin directions for atoms with flipSpin flag set.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute default="F" name="l_onlyMtStDen" type="FleurBool" use="optional"/>
+      <xsd:attribute default="F" name="l_onlyMtStDen" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Calculate only muffin-tin starting density, excluding interstitial contributions (DEPRECATED).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
       <xsd:attribute name="fixed_moment" type="FleurDouble" use="optional">
          <xsd:annotation>
             <xsd:documentation>Constrain the total magnetic moment to this value.</xsd:documentation>
@@ -665,9 +701,21 @@
 
 
    <xsd:complexType name="VacuumEnergyParameterType">
-      <xsd:attribute name="vacuum" type="xsd:integer" use="required"/>
-      <xsd:attribute name="spinUp" type="FleurDouble" use="required"/>
-      <xsd:attribute name="spinDown" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="vacuum" type="xsd:integer" use="required">
+         <xsd:annotation>
+            <xsd:documentation>Vacuum region index for energy parameters (1 or 2 for films with two vacuum regions).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="spinUp" type="FleurDouble" use="required">
+         <xsd:annotation>
+            <xsd:documentation>Energy parameter for spin-up valence states in the vacuum region.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="spinDown" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Energy parameter for spin-down valence states in the vacuum region. Only used in spin-polarized calculations.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="Matrix3Type">
@@ -782,10 +830,26 @@
    </xsd:complexType>
 
    <xsd:complexType name="GFElementChoiceDiagType">
-      <xsd:attribute name="s" type="FleurBool"/>
-      <xsd:attribute name="p" type="FleurBool"/>
-      <xsd:attribute name="d" type="FleurBool"/>
-      <xsd:attribute name="f" type="FleurBool"/>
+      <xsd:attribute name="s" type="FleurBool">
+         <xsd:annotation>
+            <xsd:documentation>Include s-orbital contributions in the Green's function calculation.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="p" type="FleurBool">
+         <xsd:annotation>
+            <xsd:documentation>Include p-orbital contributions in the Green's function calculation.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="d" type="FleurBool">
+         <xsd:annotation>
+            <xsd:documentation>Include d-orbital contributions in the Green's function calculation.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="f" type="FleurBool">
+         <xsd:annotation>
+            <xsd:documentation>Include f-orbital contributions in the Green's function calculation.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="SymOpMatrixType">
@@ -821,10 +885,15 @@
                <xsd:documentation>Settings for printing GGA-related quantities.</xsd:documentation>
             </xsd:annotation>
          </xsd:element>
+         <xsd:element maxOccurs="1" minOccurs="0" name="AuxGGA" type="AuxGGAType">
+            <xsd:annotation>
+               <xsd:documentation>Auxiliary GGA functional for computing radial basis functions in MetaGGA calculations. Specify LibXC IDs for the GGA exchange and correlation. Recommended for SCAN: RPBE exchange with PBE correlation, i.e. exchange=117 (XC_GGA_X_RPBE) correlation=130 (XC_GGA_C_PBE).</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
       </xsd:sequence>
       <xsd:attribute name="name" type="XCFunctionalEnum" use="required">
          <xsd:annotation>
-            <xsd:documentation>Functional name. LDA: x-a, mjw, pz, bh, wign, hl, vwn. GGA: l91, pw91, pbe, rpbe, Rpbe, wc, PBEs. Hybrid: pbe0, hse, vhse, lhse, hf. Or LibXC for custom functionals.</xsd:documentation>
+            <xsd:documentation>Functional name. LDA: x-a, mjw, pz, bh, wign, hl, vwn. GGA: l91, pw91, pbe, rpbe, Rpbe, wc, PBEs. Hybrid: pbe0, hse, vhse, lhse, hf. Or LibXC for custom functionals. Only pbe0 and hse switch on the hybrid functional scheme (25% exact exchange; HSE with range separation 0.11/bohr). It needs the prodBasis elements in calculationSetup and in every species, and a k-point mesh that contains Gamma as first point.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
       <xsd:attribute default="F" name="relativisticCorrections" type="FleurBool" use="optional">
@@ -832,40 +901,45 @@
             <xsd:documentation>Enable relativistic corrections to the XC functional.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
+      <xsd:attribute default="F" name="BeckeJohnson" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Use Becke-Johnson exchange potential (Eq. 2, Tran et al., J. Phys.: Condens. Matter 19, 196208, 2007). Replaces the standard MetaGGA exchange with v_x^BJ = v_x^BR89 + (1/pi)*sqrt(5/12)*sqrt(2*tau/rho).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="ProdBasisIRType">
       <xsd:annotation>
-         <xsd:documentation>Product basis for GW/hybrid calculations in intermediate representation.</xsd:documentation>
+         <xsd:documentation>Mixed product basis for hybrid functional calculations. The products of Kohn-Sham states are expanded in products of radial functions in the muffin-tin spheres and in plane waves in the interstitial region.</xsd:documentation>
       </xsd:annotation>
      <xsd:attribute name="gcutm" type="xsd:double" use="required">
         <xsd:annotation>
-           <xsd:documentation>G-vector cutoff for mixed product basis (in atomic units).</xsd:documentation>
+           <xsd:documentation>Cutoff of the plane waves of the mixed basis in the interstitial region, |q+G| &lt;= gcutm, in 1/bohr. inpgen writes Kmax-0.5, rounded to one decimal. Gmax should be at least 2*Kmax+gcutm, otherwise Fleur stops with a warning.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="bands" type="xsd:integer" use="required">
         <xsd:annotation>
-           <xsd:documentation>Number of bands to include in the calculation.</xsd:documentation>
+           <xsd:documentation>Number of Kohn-Sham states per k-point in which the non-local exchange matrix is evaluated. The number is adjusted at every k-point so that no degenerate multiplet is split. Larger values are reduced to cutoffs/@numbands. inpgen writes 0.75*numbands. This is the main convergence parameter of a hybrid functional calculation.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="tolerance" type="xsd:double" use="optional" default="0.00001">
         <xsd:annotation>
-           <xsd:documentation>Tolerance for linear dependence in product basis.</xsd:documentation>
+           <xsd:documentation>Threshold for linear dependencies of the product basis functions in the muffin-tin spheres; functions below it are dropped. inpgen writes 0.0001.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="lexp" type="xsd:integer" use="optional" default="16">
         <xsd:annotation>
-           <xsd:documentation>Maximum angular momentum for product basis expansion.</xsd:documentation>
+           <xsd:documentation>Maximum angular momentum of the expansion of plane waves in the muffin-tin spheres, used for the Coulomb matrix.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="ewaldlambda" type="xsd:integer" use="optional" default="3">
         <xsd:annotation>
-           <xsd:documentation>Ewald lambda parameter for long-range treatment.</xsd:documentation>
+           <xsd:documentation>Parameter of the Ewald summation of the structure constants in the Coulomb matrix.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="fftcut" type="xsd:double" use="optional" default="1.0">
         <xsd:annotation>
-           <xsd:documentation>FFT cutoff factor.</xsd:documentation>
+           <xsd:documentation>Factor for the cutoff of the FFT grid on which the interstitial part of the products of wavefunctions is calculated. The cutoff is fftcut*(2*Kmax+gcutm). 1.0 is exact, smaller values are faster but less stable.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
    </xsd:complexType>
@@ -899,31 +973,110 @@
       </xsd:restriction>
    </xsd:simpleType>
    <xsd:complexType name="XCLibXCIDType">
-      <xsd:attribute name="exchange"         type="xsd:integer" use="required"/>
-      <xsd:attribute name="correlation"      type="xsd:integer" use="required"/>
-      <xsd:attribute name="etot_exchange"    type="xsd:integer" use="optional"/>
-      <xsd:attribute name="etot_correlation" type="xsd:integer" use="optional"/>
+      <xsd:attribute name="exchange"         type="xsd:integer" use="required">
+         <xsd:annotation>
+            <xsd:documentation>LibXC functional ID for exchange energy. Integer index for available LibXC exchange functionals.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="correlation"      type="xsd:integer" use="required">
+         <xsd:annotation>
+            <xsd:documentation>LibXC functional ID for correlation energy. Integer index for available LibXC correlation functionals.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="etot_exchange"    type="xsd:integer" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>LibXC functional ID for exchange contribution to total energy. If not specified, uses the same as exchange.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="etot_correlation" type="xsd:integer" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>LibXC functional ID for correlation contribution to total energy. If not specified, uses the same as correlation.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
    <xsd:complexType name="XCLibXCNameType">
-      <xsd:attribute name="exchange"         type="xsd:string" use="required"/>
-      <xsd:attribute name="correlation"      type="xsd:string" use="required"/>
-      <xsd:attribute name="etot_exchange"    type="xsd:string" use="optional"/>
-      <xsd:attribute name="etot_correlation" type="xsd:string" use="optional"/>
+      <xsd:attribute name="exchange"         type="xsd:string" use="required">
+         <xsd:annotation>
+            <xsd:documentation>LibXC exchange functional name (e.g., 'lda_x_pz' for Perdew-Zunger LDA exchange).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="correlation"      type="xsd:string" use="required">
+         <xsd:annotation>
+            <xsd:documentation>LibXC correlation functional name (e.g., 'lda_c_vwn' for VWN correlation).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="etot_exchange"    type="xsd:string" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>LibXC exchange functional name for total energy evaluation. If not specified, uses the same as exchange.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="etot_correlation" type="xsd:string" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>LibXC correlation functional name for total energy evaluation. If not specified, uses the same as correlation.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+   </xsd:complexType>
+   <xsd:complexType name="AuxGGAType">
+      <xsd:annotation>
+         <xsd:documentation>Auxiliary GGA functional (LibXC IDs) for radial basis functions in MetaGGA calculations.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute name="exchange"    type="xsd:integer" use="required"/>
+      <xsd:attribute name="correlation" type="xsd:integer" use="required"/>
    </xsd:complexType>
    <xsd:complexType name="XCParamsType">
-      <xsd:attribute name="igrd" type="xsd:integer" use="required"/>
-      <xsd:attribute name="lwb" type="FleurBool" use="required"/>
-      <xsd:attribute name="ndvgrd" type="xsd:integer" use="required"/>
-      <xsd:attribute name="idsprs" type="xsd:integer" use="required"/>
-      <xsd:attribute name="chng" type="xsd:double" use="required"/>
+      <xsd:attribute name="igrd" type="xsd:integer" use="required">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED, do not use anymore.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="lwb" type="FleurBool" use="required">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED, do not use anymore.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="ndvgrd" type="xsd:integer" use="required">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED, do not use anymore.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="idsprs" type="xsd:integer" use="required">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED, do not use anymore.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="chng" type="xsd:double" use="required">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED, do not use anymore.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="GGAPrintingType">
-      <xsd:attribute name="iggachk" type="xsd:integer" use="required"/>
-      <xsd:attribute name="idsprs0" type="xsd:integer" use="required"/>
-      <xsd:attribute name="idsprsl" type="xsd:integer" use="required"/>
-      <xsd:attribute name="idsprsi" type="xsd:integer" use="required"/>
-      <xsd:attribute name="idsprsv" type="xsd:double" use="required"/>
+      <xsd:attribute name="iggachk" type="xsd:integer" use="required">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED, do not use anymore.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="idsprs0" type="xsd:integer" use="required">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED, do not use anymore.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="idsprsl" type="xsd:integer" use="required">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED, do not use anymore.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="idsprsi" type="xsd:integer" use="required">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED, do not use anymore.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="idsprsv" type="xsd:double" use="required">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED, do not use anymore.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="AtomSpeciesType">
@@ -939,9 +1092,24 @@
    </xsd:complexType>
 
    <xsd:complexType name="ProdBasisMTType">
-     <xsd:attribute name="lcutm" type="xsd:integer" use="required"/>
-     <xsd:attribute name="lcutwf" type="xsd:integer" use="required"/>
-     <xsd:attribute name="select" type="xsd:string" use="optional" default="4 0 4 2"/>
+     <xsd:annotation>
+        <xsd:documentation>Mixed product basis in the muffin-tin sphere of this species, for hybrid functional calculations.</xsd:documentation>
+     </xsd:annotation>
+     <xsd:attribute name="lcutm" type="xsd:integer" use="required">
+        <xsd:annotation>
+           <xsd:documentation>Maximum angular momentum L of the product basis functions in the muffin-tin sphere. inpgen writes 4.</xsd:documentation>
+        </xsd:annotation>
+     </xsd:attribute>
+     <xsd:attribute name="lcutwf" type="xsd:integer" use="required">
+        <xsd:annotation>
+           <xsd:documentation>Maximum angular momentum l of the wavefunction components that are projected onto the product basis in the muffin-tin sphere. inpgen writes lmax-lmax/10.</xsd:documentation>
+        </xsd:annotation>
+     </xsd:attribute>
+     <xsd:attribute name="select" type="xsd:string" use="optional" default="4 0 4 2">
+        <xsd:annotation>
+           <xsd:documentation>Four integers: the maximum l of the radial functions u and udot in the first factor of the products and the maximum l of u and udot in the second factor. Local orbitals are always included. Default: '4 0 4 2'.</xsd:documentation>
+         </xsd:annotation>
+     </xsd:attribute>
    </xsd:complexType>
 
    <xsd:simpleType name="ZeroToOneNumberType">
@@ -952,9 +1120,21 @@
    </xsd:simpleType>
 
    <xsd:complexType name="SpecialType">
-     <xsd:attribute name="lda" type="FleurBool" use="optional" default="F"/>
-     <xsd:attribute name="socscale" type="FleurDouble" use="optional" default="1.0"/>
-     <xsd:attribute name="nonSpinPolBasis" type="FleurBool" use="optional" default="F"/> 
+     <xsd:attribute name="lda" type="FleurBool" use="optional" default="F">
+        <xsd:annotation>
+           <xsd:documentation>Use LDA exchange-correlation for this species (overrides global XC functional selection). Useful for mixing functionals in calculations.</xsd:documentation>
+        </xsd:annotation>
+     </xsd:attribute>
+     <xsd:attribute name="socscale" type="FleurDouble" use="optional" default="1.0">
+        <xsd:annotation>
+           <xsd:documentation>Scaling factor for spin-orbit coupling strength in this species (1.0 = full coupling, 0.0 = no coupling). Default: 1.0.</xsd:documentation>
+        </xsd:annotation>
+     </xsd:attribute>
+     <xsd:attribute name="nonSpinPolBasis" type="FleurBool" use="optional" default="F">
+        <xsd:annotation>
+           <xsd:documentation>Use non-spin-polarized basis for this species even in spin-polarized calculations.</xsd:documentation>
+        </xsd:annotation>
+     </xsd:attribute>
      <xsd:attribute name="b_field_mt" type="FleurDouble" use="optional" default="0.0">
         <xsd:annotation>
            <xsd:documentation>
@@ -965,7 +1145,34 @@
            </xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
-     <xsd:attribute name="vca_charge" type="FleurDouble" use="optional" default="0.0"/>
+     <xsd:attribute name="vca_charge" type="FleurDouble" use="optional" default="0.0">
+        <xsd:annotation>
+           <xsd:documentation>Charge correction for virtual crystal approximation (VCA) for this species. Adjusts effective charge in disordered systems.</xsd:documentation>
+        </xsd:annotation>
+     </xsd:attribute>
+   </xsd:complexType>
+
+   <xsd:complexType name="WannierProjType">
+      <xsd:annotation>
+         <xsd:documentation>Wannier projection descriptor attached to a species.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute name="l" type="xsd:integer" use="required"/>
+      <xsd:attribute name="m" type="xsd:integer" use="required"/>
+      <xsd:attribute name="spin" type="xsd:string" use="optional"/>
+      <xsd:attribute name="theta" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="phi" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="alpha" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="beta" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="gamma" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="rwf" type="xsd:integer" use="optional"/>
+      <xsd:attribute name="zona" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="regio" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="j" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="mj" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="weight" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="shiftX" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="shiftY" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="shiftZ" type="FleurDouble" use="optional"/>
    </xsd:complexType>
 
 
@@ -1024,6 +1231,11 @@
          <xsd:element maxOccurs="unbounded" minOccurs="0" name="lo" type="LOType">
             <xsd:annotation>
                <xsd:documentation>Local orbital definitions for this species.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
+         <xsd:element maxOccurs="unbounded" minOccurs="0" name="wannierproj" type="WannierProjType">
+            <xsd:annotation>
+               <xsd:documentation>Wannier projections used by wannierlib in library mode.</xsd:documentation>
             </xsd:annotation>
          </xsd:element>
       </xsd:sequence>
@@ -1108,19 +1320,55 @@
             <xsd:documentation>Name of the species this atom group belongs to.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute name="magField" type="xsd:double" use="optional"/>
-      <xsd:attribute name="vcaAddCharge" type="xsd:double" use="optional"/>
+      <xsd:attribute name="magField" type="xsd:double" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Magnetic field applied to this atom group (in Tesla or atomic units depending on context).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="vcaAddCharge" type="xsd:double" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Charge correction for virtual crystal approximation in this atom group.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="AtomPosType">
       <xsd:simpleContent>
          <xsd:extension base="FleurDouble3DVecType">
-            <xsd:attribute default=" " name="label" type="xsd:string" use="optional"/>
-            <xsd:attribute default="F" name="wannier" type="FleurBool" use="optional"/>
-            <xsd:attribute name="banddos" type="FleurBool" use="optional"/>
-            <xsd:attribute name="alpha" type="FleurDouble" use="optional"/>
-            <xsd:attribute name="beta"  type="FleurDouble" use="optional"/>
-            <xsd:attribute name="gamma" type="FleurDouble" use="optional"/>
+            <xsd:attribute default=" " name="label" type="xsd:string" use="optional">
+               <xsd:annotation>
+                  <xsd:documentation>Custom label for this atom (for identification in output). Default is blank space.</xsd:documentation>
+               </xsd:annotation>
+            </xsd:attribute>
+            <xsd:attribute name="banddos" type="FleurBool" use="optional">
+               <xsd:annotation>
+                  <xsd:documentation>Compute density of states weights (DOS) projected onto this atom.</xsd:documentation>
+               </xsd:annotation>
+            </xsd:attribute>
+            <xsd:attribute name="alpha" type="FleurDouble" use="optional">
+               <xsd:annotation>
+                  <xsd:documentation>First Euler angle (alpha) for orbital projection frame at this atom (in radians).</xsd:documentation>
+               </xsd:annotation>
+            </xsd:attribute>
+            <xsd:attribute name="beta"  type="FleurDouble" use="optional">
+               <xsd:annotation>
+                  <xsd:documentation>Second Euler angle (beta) for orbital projection frame at this atom (in radians).</xsd:documentation>
+               </xsd:annotation>
+            </xsd:attribute>
+            <xsd:attribute name="gamma" type="FleurDouble" use="optional">
+               <xsd:annotation>
+                  <xsd:documentation>Third Euler angle (gamma) for orbital projection frame at this atom (in radians).</xsd:documentation>
+               </xsd:annotation>
+            </xsd:attribute>
+            <xsd:attribute default="F" name="alignToSpin" type="FleurBool" use="optional">
+               <xsd:annotation>
+                  <xsd:documentation>
+                     If true, aligns the orbital quantisation frame used in jDOS to the local spin quantisation axis
+                     defined by nococonv angles for this atom type. If false, manually provided alpha/beta/gamma
+                     angles are used.
+                  </xsd:documentation>
+               </xsd:annotation>
+            </xsd:attribute>
          </xsd:extension>
       </xsd:simpleContent>
    </xsd:complexType>
@@ -1280,7 +1528,7 @@
       </xsd:attribute>
       <xsd:attribute name="lmaxAPW" type="xsd:nonNegativeInteger" use="optional">
          <xsd:annotation>
-            <xsd:documentation>If present, enables APW+lo approach. Cutoff defining lmax up to which LAPWs are used if no APW+lo LO is defined.</xsd:documentation>
+            <xsd:documentation>If present, all l above lmaxAPW use APW basis functions (matched in value only). Up to lmaxAPW LAPWs are used, except for l with an APW local orbital.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
    </xsd:complexType>
@@ -1360,8 +1608,16 @@
             </xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute name="phi" type="FleurDouble" use="optional" default="0.0"/>
-      <xsd:attribute name="theta" type="FleurDouble" use="optional" default="0.0"/>
+      <xsd:attribute name="phi" type="FleurDouble" use="optional" default="0.0">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED: Azimuthal angle (phi) for quantization axis of U term (in radians). Default: 0.0.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="theta" type="FleurDouble" use="optional" default="0.0">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED: Polar angle (theta) for quantization axis of U term (in radians). Default: 0.0.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
       <xsd:attribute name="l_amf" type="FleurBool" use="required">
          <xsd:annotation>
             <xsd:documentation>
@@ -1383,22 +1639,62 @@
       <xsd:sequence>
          <xsd:element maxOccurs="unbounded" minOccurs="0" name="ldaVPair" type="LdaVPairType"/>
       </xsd:sequence>
-      <xsd:attribute name="V" type="FleurDouble" use="required"/>
-      <xsd:attribute name="refAtom" type="xsd:positiveInteger" use="required"/>
-      <xsd:attribute name="refAtomL" type="xsd:nonNegativeInteger" use="required"/>
-      <xsd:attribute name="otherAtomL" type="xsd:nonNegativeInteger" use="required"/>
+      <xsd:attribute name="V" type="FleurDouble" use="required">
+         <xsd:annotation>
+            <xsd:documentation>Potential parameter value for inter-site interaction (in eV).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="refAtom" type="xsd:positiveInteger" use="required">
+         <xsd:annotation>
+            <xsd:documentation>Reference atom index (1-based) for the LDAv interaction.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="refAtomL" type="xsd:nonNegativeInteger" use="required">
+         <xsd:annotation>
+            <xsd:documentation>Angular momentum quantum number (0=s, 1=p, 2=d, 3=f) of reference atom orbital.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="otherAtomL" type="xsd:nonNegativeInteger" use="required">
+         <xsd:annotation>
+            <xsd:documentation>Angular momentum quantum number of other atom orbital in the pair interaction.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="LdaVPairType">
-      <xsd:attribute name="otherAtom" type="xsd:positiveInteger" use="required"/>
-      <xsd:attribute name="shiftX" type="xsd:integer" use="required"/>
-      <xsd:attribute name="shiftY" type="xsd:integer" use="required"/>
-      <xsd:attribute name="shiftZ" type="xsd:integer" use="required"/>
+      <xsd:attribute name="otherAtom" type="xsd:positiveInteger" use="required">
+         <xsd:annotation>
+            <xsd:documentation>Index (1-based) of the other atom in the pair interaction.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="shiftX" type="xsd:integer" use="required">
+         <xsd:annotation>
+            <xsd:documentation>Lattice vector shift in X direction (in units of lattice vectors) to other atom.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="shiftY" type="xsd:integer" use="required">
+         <xsd:annotation>
+            <xsd:documentation>Lattice vector shift in Y direction (in units of lattice vectors) to other atom.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="shiftZ" type="xsd:integer" use="required">
+         <xsd:annotation>
+            <xsd:documentation>Lattice vector shift in Z direction (in units of lattice vectors) to other atom.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="LdaOPCType">
-      <xsd:attribute name="l" type="xsd:nonNegativeInteger" use="required"/>
-      <xsd:attribute name="n" type="xsd:nonNegativeInteger" use="required"/>
+      <xsd:attribute name="l" type="xsd:nonNegativeInteger" use="required">
+         <xsd:annotation>
+            <xsd:documentation>Angular momentum quantum number (0=s, 1=p, 2=d, 3=f) for orbital potential correction.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="n" type="xsd:nonNegativeInteger" use="required">
+         <xsd:annotation>
+            <xsd:documentation>Principal quantum number for orbital potential correction.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="LdaHubbard1Type">
@@ -1410,18 +1706,42 @@
       <xsd:attribute name="l" type="xsd:nonNegativeInteger" use="required"/>
       <xsd:attribute name="U" type="FleurDouble" use="required"/>
       <xsd:attribute name="J" type="FleurDouble" use="required"/>
-      <xsd:attribute name="phi" type="FleurDouble" use="optional" default="0.0"/>
-      <xsd:attribute name="theta" type="FleurDouble" use="optional" default="0.0"/>
+      <xsd:attribute name="phi" type="FleurDouble" use="optional" default="0.0">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED: Azimuthal angle (phi) for LDAp quantization axis (in radians). Default: 0.0.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="theta" type="FleurDouble" use="optional" default="0.0">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED: Polar angle (theta) for LDAp quantization axis (in radians). Default: 0.0.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
       <xsd:attribute name="l_amf" type="FleurBool" use="required"/>
-      <xsd:attribute default="calc" name="init_occ"      type="ManualCutoffType" use="optional"/>
-      <xsd:attribute default="calc" name="kkintgrCutoff" type="ManualKKintgrCutoffType" use="optional"/>
-      <xsd:attribute default="default" name="label" type="xsd:string" use="optional"/>
+      <xsd:attribute default="calc" name="init_occ"      type="ManualCutoffType" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Initial occupation of the LDAp orbital. 'calc' means auto-calculate, or specify manually.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="calc" name="kkintgrCutoff" type="ManualKKintgrCutoffType" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Cutoff for Kramers-Kronig integration in LDAp. 'calc' means auto-calculate.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="default" name="label" type="xsd:string" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Label for this LDAp type (for identification in output). Default: 'default'.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="ExcType">
       <xsd:attribute name="l" type="xsd:nonNegativeInteger" use="required"/>
       <xsd:attribute name="J" type="FleurDouble" use="required"/>
-      <xsd:attribute default="calc" name="init_mom" type="ManualCutoffType" use="optional"/>
+      <xsd:attribute default="calc" name="init_mom" type="ManualCutoffType" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Initial magnetic moment for excitation. 'calc' means auto-calculate.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="cFCoeffInputType">
@@ -1516,22 +1836,62 @@
          <xsd:element name="matrixElements" type="GFElementChoiceType"/>
          <xsd:element name="diagElements" type="GFElementChoiceDiagType"/>
       </xsd:choice>
-      <xsd:attribute default="T"       name="l_sphavg" type="FleurBool"/>
-      <xsd:attribute default="0"       name="nshells" type="xsd:nonNegativeInteger" use="optional"/>
-      <xsd:attribute default="calc"    name="kkintgrCutoff" type="ManualKKintgrCutoffType" use="optional"/>
-      <xsd:attribute default="default" name="label" type="xsd:string" use="optional"/>
-      <xsd:attribute default="F"       name="k_resolved" type="FleurBool" use="optional"/>
-      <xsd:attribute default="all"     name="shellElement" type="xsd:string" use="optional"/>
-      <xsd:attribute default="T"       name="magneticShells" type="FleurBool" use="optional"/>
-      <xsd:attribute default="0"       name="startFromShell" type="xsd:nonNegativeInteger" use="optional"/>
+      <xsd:attribute default="T"       name="l_sphavg" type="FleurBool">
+         <xsd:annotation>
+            <xsd:documentation>Perform spherical averaging of Green's function in muffin-tin spheres (default=T). Set to F for full angular momentum resolution.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="0"       name="nshells" type="xsd:nonNegativeInteger" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Number of neighbor shells to include in Green's function calculation (default=0 for automatic).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="calc"    name="kkintgrCutoff" type="ManualKKintgrCutoffType" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Cutoff for KKR integration in Green's function calculation (default="calc" for automatic).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="default" name="label" type="xsd:string" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Label for this Green's function calculation (for identification in output, default="default").</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F"       name="k_resolved" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Calculate k-point resolved Green's functions (default=F). Set to T for band structure analysis.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="all"     name="shellElement" type="xsd:string" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Select specific elements for shell-resolved Green's function output (default="all" for all elements, or specify element symbols).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="T"       name="magneticShells" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Include magnetic character in shell-resolved Green's function output (default=T). Distinguishes spin contributions.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="0"       name="startFromShell" type="xsd:nonNegativeInteger" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Skip first N shells in Green's function calculation to focus on distant interactions (default=0).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="TorqueGFType">
       <xsd:sequence>
          <xsd:element name="greensfElements" type="GFElementChoiceType"/>
       </xsd:sequence>
-      <xsd:attribute default="calc"    name="kkintgrCutoff" type="ManualKKintgrCutoffType" use="optional"/>
-      <xsd:attribute default="default" name="label" type="xsd:string" use="optional"/>
+      <xsd:attribute default="calc"    name="kkintgrCutoff" type="ManualKKintgrCutoffType" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Cutoff for KKR integration in torque Green's function calculation (default="calc" for automatic).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="default" name="label" type="xsd:string" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Label for this torque Green's function calculation (for identification in output, default="default").</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:simpleType name="ManualCutoffType">
@@ -1609,7 +1969,7 @@
       </xsd:annotation>
       <xsd:attribute name="type" type="EParamSelectionEnum" use="required">
          <xsd:annotation>
-            <xsd:documentation>Type of local orbital: SCLO for semicore, HELO for high-energy.</xsd:documentation>
+            <xsd:documentation>Type of local orbital: SCLO for semicore, HELO for high-energy, relLO for a relativistic local orbital (j=l-1/2 branch, requires l=1,2 or 3 and eDeriv=0), APW for the local orbital of APW+lo (a*u+b*udot at the energy parameter of l, zero at the sphere boundary; switches this l to APW, requires eDeriv=0, at most one per l).</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
       <xsd:attribute name="l" type="AngularMomentumNumberType" use="required">
@@ -1645,6 +2005,8 @@
       <xsd:restriction base="xsd:string">
          <xsd:enumeration value="SCLO"/>
          <xsd:enumeration value="HELO"/>
+         <xsd:enumeration value="relLO"/>
+         <xsd:enumeration value="APW"/>
       </xsd:restriction>
    </xsd:simpleType>
 
@@ -1667,7 +2029,11 @@
             <xsd:documentation>Cutoff for the potential when calculating the XC functional. If 0, Gmax is used.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute default="0.0" name="Gmaxz" type="FleurDouble" use="optional"/>
+      <xsd:attribute default="0.0" name="Gmaxz" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Cutoff for G-vectors in the z-direction (perpendicular to film planes). Default 0.0 means use Gmax. Useful for film calculations to optimize z-direction resolution.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
       <xsd:attribute default="0" name="numbands" type="NumBandsType" use="optional">
          <xsd:annotation>
             <xsd:documentation>Number of eigenvalues to calculate at each k-point. 0 means use default value.</xsd:documentation>
@@ -1766,8 +2132,16 @@
             <xsd:documentation>Construct spin-orbit operator from spin-averaged potential.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute default="F" name="off" type="FleurBool" use="optional"/>
-      <xsd:attribute default="T" name="soc66" type="FleurBool" use="optional"/>
+      <xsd:attribute default="F" name="off" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED: not read in anymore</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="T" name="soc66" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED: not read in anymore</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="SCFLoopType">
@@ -1776,7 +2150,7 @@
       </xsd:annotation>
       <xsd:attribute name="itmax" type="xsd:nonNegativeInteger" use="required">
          <xsd:annotation>
-            <xsd:documentation>Maximum number of SCF iterations to perform.</xsd:documentation>
+            <xsd:documentation>Maximum number of SCF iterations to perform. For hybrid functionals: maximum number of evaluations of the non-local exchange operator.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
       <xsd:attribute default="99" name="maxIterBroyd" type="xsd:nonNegativeInteger" use="optional">
@@ -1806,10 +2180,19 @@
       </xsd:attribute>
       <xsd:attribute default="0.0" name="minDistance" type="FleurDouble" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Convergence criterion: stop if density distance falls below this value.</xsd:documentation>
+            <xsd:documentation>Convergence criterion: stop if density distance falls below this value. For hybrid functionals the exchange operator is updated each time the distance falls below it. inpgen writes 1e-5 for these functionals.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute name="maxTimeToStartIter" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="maxTimeToStartIter" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Maximum wall-clock time (in seconds) allowed before starting an SCF iteration. Used to manage computational resources.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="sdNocoIR" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Allow the starting density to be non-collinear in the interstitial region: the spin-polarized tails of the atomic densities are rotated from the local spin frames of the atoms into the global frame instead of being averaged over the spins. Only relevant for l_noco=T. If the attribute is not present it is assumed to be F.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="VacDOSType">
@@ -2037,8 +2420,16 @@
             </xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute name="f_level" type="xsd:integer" use="optional" default="-1"/>
-      <xsd:attribute name="l_driftForce" type="FleurBool" use="optional" default="F"/>
+      <xsd:attribute name="f_level" type="xsd:integer" use="optional" default="-1">
+         <xsd:annotation>
+            <xsd:documentation>Force calculation level/depth: -1 (automatic), 0 (none), 1-3 (increasing detail).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="l_driftForce" type="FleurBool" use="optional" default="F">
+         <xsd:annotation>
+            <xsd:documentation>Include drift correction in force calculation. Default: false.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
       <xsd:attribute name="forcealpha" type="FleurDouble" use="optional" default="0">
          <xsd:annotation>
             <xsd:documentation>
@@ -2076,8 +2467,16 @@
             </xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute name="qfix" type="xsd:integer" use="optional" default="0"/>
-      <xsd:attribute name="force_converged" type="FleurDouble" use="optional" default="0.00001"/>
+      <xsd:attribute name="qfix" type="xsd:integer" use="optional" default="0">
+         <xsd:annotation>
+            <xsd:documentation>Different strategies for fixing the density (second number only after relaxation). 0/1: fix by scaling all density, 2/3: fix by scaling only PW part 4/5: try to do a gaussian interpolation. Default: 0 .</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="force_converged" type="FleurDouble" use="optional" default="0.00001">
+         <xsd:annotation>
+            <xsd:documentation>Force convergence criterion (Hartree/bohr) for declaring relaxation converged. Default: 0.00001.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="LdaUGeneralType">
@@ -2115,29 +2514,93 @@
             </xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute default="F" name="l_adjEnpara" type="FleurBool" use="optional"/>
-      <xsd:attribute default="F" name="l_spinoffd" type="FleurBool" use="optional"/>
-      <xsd:attribute default="F" name="l_nonsphDC" type="FleurBool" use="optional"/>
-      <xsd:attribute default="F" name="l_initialGuess" type="FleurBool" use="optional"/>
+      <xsd:attribute default="F" name="l_adjEnpara" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>DEPRECATED: not used anymore</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="l_spinoffd" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Include spin-off-diagonal elements in density matrix. Default: false.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="l_nonsphDC" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Use non-spherical double-counting correction. Default: false (use spherical).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="l_initialGuess" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Provide initial guess for density matrix for starting density from occupations. Default: false.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="LdaHIAGeneralType">
       <xsd:attribute name="itmaxHubbard1" type="xsd:nonNegativeInteger" use="required"/>
-      <xsd:attribute default="100.0" name="beta" type="xsd:double" use="optional"/>
-      <xsd:attribute default="0.01" name="minoccDistance" type="xsd:double" use="optional"/>
-      <xsd:attribute default="0.001" name="minmatDistance" type="xsd:double" use="optional"/>
-      <xsd:attribute default="2" name="n_occpm" type="xsd:nonNegativeInteger" use="optional"/>
-      <xsd:attribute default="F" name="dftspinpol" type="FleurBool" use="optional"/>
-      <xsd:attribute default="T" name="fullMatch" type="FleurBool" use="optional"/>
-      <xsd:attribute default="T" name="l_nonsphDC" type="FleurBool" use="optional"/>
-      <xsd:attribute default="T" name="l_correctEtot" type="FleurBool" use="optional"/>
-      <xsd:attribute default="F" name="l_forceHIAiteration" type="FleurBool" use="optional"/>
+      <xsd:attribute default="100.0" name="beta" type="xsd:double" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Inverse temperature parameter (1/kT) for HIA calculations. Default: 100.0 K⁻¹.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="0.01" name="minoccDistance" type="xsd:double" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Minimum distance threshold for occupation matrix elements in HIA. Default: 0.01.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="0.001" name="minmatDistance" type="xsd:double" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Minimum distance threshold for density matrix elements in HIA. Default: 0.001.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="2" name="n_occpm" type="xsd:nonNegativeInteger" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Number of occupation parameters to track in HIA. Default: 2.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="dftspinpol" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Use DFT spin-polarized density for HIA. Default: false (use paramagnetic density).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="T" name="fullMatch" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Perform full matching of orbital angular momentum in HIA. Default: true.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="T" name="l_nonsphDC" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Use non-spherical double-counting correction in HIA. Default: true.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="T" name="l_correctEtot" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Correct total energy for HIA contributions. Default: true.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="l_forceHIAiteration" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Force HIA iteration even when density matrix is converged. Default: false.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="cFCoeffsOutputType">
-      <xsd:attribute name="chargeDensity" type="FleurBool" use="required"/>
-      <xsd:attribute name="potential" type="FleurBool" use="required"/>
-      <xsd:attribute default="F" name="remove4f" type="FleurBool" use="optional"/>
+      <xsd:attribute name="chargeDensity" type="FleurBool" use="required">
+         <xsd:annotation>
+            <xsd:documentation>Write charge density coefficients to output. Required for charge density analysis.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="potential" type="FleurBool" use="required">
+         <xsd:annotation>
+            <xsd:documentation>Write potential coefficients to output. Required for potential analysis and debugging.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="remove4f" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Remove f-orbital (l=3) contributions from output. Default: false (keep all l-channels).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="GFGeneralType">
@@ -2212,46 +2675,158 @@
             </xsd:choice>
          </xsd:sequence>
       </xsd:sequence>
-      <xsd:attribute default="F"    name="l_mperp" type="FleurBool" use="optional"/>
-      <xsd:attribute default="-1.0" name="minCalcDistance" type="xsd:double" use="optional"/>
-      <xsd:attribute default="F"    name="outputSphavg" type="FleurBool" use="optional"/>
-      <xsd:attribute default="F"    name="intFullRadial" type="FleurBool" use="optional"/>
+      <xsd:attribute default="F"    name="l_mperp" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Include perpendicular magnetization components in Green's function calculation. Default: false.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="-1.0" name="minCalcDistance" type="xsd:double" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Minimum distance cutoff for Green's function calculation (-1.0 = auto). Default: -1.0.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F"    name="outputSphavg" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Output spherically averaged Green's function. Default: false.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F"    name="intFullRadial" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Integrate over full radial grid in Green's function calculation. Default: false.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="ERealAxisType">
-      <xsd:attribute default="1300" name="ne" type="xsd:nonNegativeInteger"/>
-      <xsd:attribute default="-2.0" name="ellow" type="xsd:double"/>
-      <xsd:attribute default="2.0" name="elup" type="xsd:double"/>
-      <xsd:attribute default="0.0" name="smearingEnergy" type="xsd:double"/>
-      <xsd:attribute default="0.0" name="smearingTemperature" type="xsd:double"/>
+      <xsd:attribute default="1300" name="ne" type="xsd:nonNegativeInteger">
+         <xsd:annotation>
+            <xsd:documentation>Number of energy points on the real axis. Default: 1300.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="-2.0" name="ellow" type="xsd:double">
+         <xsd:annotation>
+            <xsd:documentation>Lower energy bound (in eV) for real axis integration. Default: -2.0.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="2.0" name="elup" type="xsd:double">
+         <xsd:annotation>
+            <xsd:documentation>Upper energy bound (in eV) for real axis integration. Default: 2.0.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="0.0" name="smearingEnergy" type="xsd:double">
+         <xsd:annotation>
+            <xsd:documentation>Broadening parameter (in eV) for Lorentzian or Gaussian smearing. Default: 0.0 (no broadening).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="0.0" name="smearingTemperature" type="xsd:double">
+         <xsd:annotation>
+            <xsd:documentation>Smearing temperature parameter (in K). Used for Fermi-Dirac smearing. Default: 0.0 K.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="EContourRectangleType">
-      <xsd:attribute default="5" name="n1" type="xsd:nonNegativeInteger"/>
-      <xsd:attribute default="128" name="n2" type="xsd:nonNegativeInteger"/>
-      <xsd:attribute default="5" name="n3" type="xsd:nonNegativeInteger"/>
-      <xsd:attribute default="5" name="nmatsub" type="xsd:nonNegativeInteger"/>
-      <xsd:attribute default="0.005" name="sigma" type="xsd:double"/>
-      <xsd:attribute default="-1.0" name="eb" type="xsd:double"/>
-      <xsd:attribute default="default" name="label" type="xsd:string" use="optional"/>
+      <xsd:attribute default="5" name="n1" type="xsd:nonNegativeInteger">
+         <xsd:annotation>
+            <xsd:documentation>Number of points on first segment of contour rectangle. Default: 5.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="128" name="n2" type="xsd:nonNegativeInteger">
+         <xsd:annotation>
+            <xsd:documentation>Number of points on second (longest) segment of contour rectangle. Default: 128.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="5" name="n3" type="xsd:nonNegativeInteger">
+         <xsd:annotation>
+            <xsd:documentation>Number of points on third segment of contour rectangle. Default: 5.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="5" name="nmatsub" type="xsd:nonNegativeInteger">
+         <xsd:annotation>
+            <xsd:documentation>Number of matsubara frequencies for contour rectangle. Default: 5.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="0.005" name="sigma" type="xsd:double">
+         <xsd:annotation>
+            <xsd:documentation>Broadening width for contour rectangle integration. Default: 0.005 eV.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="-1.0" name="eb" type="xsd:double">
+         <xsd:annotation>
+            <xsd:documentation>Bottom energy of rectangle contour (-1.0 = auto). Default: -1.0.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="default" name="label" type="xsd:string" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Label for this contour rectangle (for identification). Default: "default".</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="EContourSemicircleType">
-      <xsd:attribute default="128" name="n" type="xsd:nonNegativeInteger"/>
-      <xsd:attribute default="-1.0" name="eb" type="xsd:double"/>
-      <xsd:attribute default="0.0" name="et" type="xsd:double"/>
-      <xsd:attribute default="1.0" name="alpha" type="xsd:double"/>
-      <xsd:attribute default="default" name="label" type="xsd:string" use="optional"/>
+      <xsd:attribute default="128" name="n" type="xsd:nonNegativeInteger">
+         <xsd:annotation>
+            <xsd:documentation>Number of points on the semicircle contour. Default: 128.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="-1.0" name="eb" type="xsd:double">
+         <xsd:annotation>
+            <xsd:documentation>Bottom energy of semicircle contour (-1.0 = auto). Default: -1.0.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="0.0" name="et" type="xsd:double">
+         <xsd:annotation>
+            <xsd:documentation>Top energy of semicircle contour. Default: 0.0.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="1.0" name="alpha" type="xsd:double">
+         <xsd:annotation>
+            <xsd:documentation>Ellipticity parameter for semicircle contour. Default: 1.0 (circle).</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="default" name="label" type="xsd:string" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Label for this semicircle contour (for identification). Default: "default".</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="EContourDOSType">
-      <xsd:attribute default="1300" name="n" type="xsd:nonNegativeInteger"/>
-      <xsd:attribute default="0.0314" name="sigma" type="xsd:double"/>
-      <xsd:attribute default="-1.0" name="eb" type="xsd:double"/>
-      <xsd:attribute default="0.0" name="et" type="xsd:double"/>
-      <xsd:attribute default="T" name="analytical_cont" type="FleurBool"/>
-      <xsd:attribute default="T" name="l_fermi" type="FleurBool"/>
-      <xsd:attribute default="default" name="label" type="xsd:string" use="optional"/>
+      <xsd:attribute default="1300" name="n" type="xsd:nonNegativeInteger">
+         <xsd:annotation>
+            <xsd:documentation>Number of points on DOS contour. Default: 1300.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="0.0314" name="sigma" type="xsd:double">
+         <xsd:annotation>
+            <xsd:documentation>Broadening width for DOS calculation. Default: 0.0314 eV.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="-1.0" name="eb" type="xsd:double">
+         <xsd:annotation>
+            <xsd:documentation>Bottom energy of DOS contour (-1.0 = auto). Default: -1.0.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="0.0" name="et" type="xsd:double">
+         <xsd:annotation>
+            <xsd:documentation>Top energy of DOS contour. Default: 0.0.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="T" name="analytical_cont" type="FleurBool">
+         <xsd:annotation>
+            <xsd:documentation>Use analytical continuation for DOS calculation. Default: true.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="T" name="l_fermi" type="FleurBool">
+         <xsd:annotation>
+            <xsd:documentation>Include Fermi level in DOS calculation. Default: true.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="default" name="label" type="xsd:string" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Label for this DOS contour (for identification). Default: "default".</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="RDMFTType">
@@ -2297,6 +2872,13 @@
             - Unoccupied bands typically need higher k-density for convergence
          </xsd:documentation>
       </xsd:annotation>
+      <xsd:sequence>
+         <xsd:element maxOccurs="1" minOccurs="0" name="densityMatrix" type="DensityMatrixOutputType">
+            <xsd:annotation>
+               <xsd:documentation>Band- and k-resolved local density matrix of the DOS atoms, written to banddos.hdf.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
+      </xsd:sequence>
       <xsd:attribute name="storeEVData" type="FleurBool" use="optional" default="T">
          <xsd:annotation>
             <xsd:documentation>Store eigenvalue data for DOS post-processing.</xsd:documentation>
@@ -2366,6 +2948,55 @@
       </xsd:attribute>
    </xsd:complexType>
 
+   <xsd:complexType name="DensityMatrixOutputType">
+      <xsd:annotation>
+         <xsd:documentation>
+            Band-resolved local density matrix output (group "DensityMatrix" in banddos.hdf).
+            For every eigenstate, k-point and selected atom (bandDOS atom selection) the matrix
+            n(m,m') = &lt;l' m' s|rho|l m s'&gt; in the basis of the muffin-tin functions u_l Y_lm is stored,
+            including all radial functions (u, udot, LOs). Traces are also available as
+            ordinary DOS/band weights. See docs/densityMatrixDOS.md.
+         </xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute name="l" type="DensityMatrixLChannelsType" use="optional" default="spd">
+         <xsd:annotation>
+            <xsd:documentation>l channels to store, any subset of "spdf".</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="lCross" type="xsd:string" use="optional" default="none">
+         <xsd:annotation>
+            <xsd:documentation>
+               Blocks between different l: "none", "all" (all pairs of the selected l),
+               or a list of pairs such as "sd pd". Only l &lt; l' is stored, the partner block is its hermitian conjugate.
+            </xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="symmetrize" type="DensityMatrixSymmetrizeEnum" use="optional" default="auto">
+         <xsd:annotation>
+            <xsd:documentation>
+               Symmetrize the matrices with the site symmetry and average over equivalent atoms (one matrix per atom type).
+               "auto": symmetrize unless the k-points form a path. "F": store every selected atom unsymmetrized.
+            </xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+   </xsd:complexType>
+
+   <xsd:simpleType name="DensityMatrixLChannelsType">
+      <xsd:restriction base="xsd:string">
+         <xsd:pattern value="[spdf]{1,4}"/>
+      </xsd:restriction>
+   </xsd:simpleType>
+
+   <xsd:simpleType name="DensityMatrixSymmetrizeEnum">
+      <xsd:restriction base="xsd:string">
+         <xsd:enumeration value="auto"/>
+         <xsd:enumeration value="T"/>
+         <xsd:enumeration value="t"/>
+         <xsd:enumeration value="F"/>
+         <xsd:enumeration value="f"/>
+      </xsd:restriction>
+   </xsd:simpleType>
+
    <xsd:complexType name="KPointListsType">
       <xsd:annotation>
          <xsd:documentation>Container for multiple k-point list definitions.</xsd:documentation>
@@ -2422,7 +3053,7 @@
       </xsd:attribute>
       <xsd:attribute name="nkq_pairs" type="xsd:nonNegativeInteger" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Number of k-q pairs for response calculations.</xsd:documentation>
+            <xsd:documentation>Number of (k,q) pairs of the k-point set for hybrid functional calculations. Written by inpgen.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
    </xsd:complexType>
@@ -2461,6 +3092,7 @@
       <xsd:restriction base="xsd:string">
          <xsd:enumeration value="mesh"/>
          <xsd:enumeration value="path"/>
+         <xsd:enumeration value="plane"/>
          <xsd:enumeration value="tria-bulk"/>
          <xsd:enumeration value="tria"/>
          <xsd:enumeration value="SPEX-mesh"/> <!-- This is deprecated. Use 'spex-mesh' -->
@@ -2645,7 +3277,11 @@
       </xsd:attribute>
       <xsd:attribute default="1.0" name="warp_factor" type="FleurDouble" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Warp factor for potential/density mixing in warped cell calculations.</xsd:documentation>
+            <xsd:documentation>
+               Factor scaling the speed of light used throughout the calculation (valence, local
+               orbitals and core). The default 1.0 is the physical value; a large value such as
+               10000.0 gives the non-relativistic limit.
+            </xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
    </xsd:complexType>
@@ -2672,6 +3308,36 @@
       <xsd:attribute default="F" name="sympsi" type="FleurBool" use="optional">
          <xsd:annotation>
             <xsd:documentation>Enable symmetry check for wavefunctions.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+   </xsd:complexType>
+
+   <xsd:complexType name="MoessbauerParamsSetupType">
+      <xsd:annotation>
+         <xsd:documentation>Switches for the calculation and reporting of Moessbauer-related parameters at the nuclei.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute default="T" name="electricFieldGradient" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Electric field gradient tensor at the nuclei.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="T" name="isomerShift" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Contact charge density (isomer shift) at the nuclei.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="T" name="coreHyperfine" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Core-electron hyperfine field and isomer shift, per core shell.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="T" name="valenceHyperfine" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>
+               Valence-electron hyperfine field (contact/dipolar/orbital contributions).
+               The orbital contribution requires spin-orbit coupling to be enabled to be
+               meaningful; without SOC this category is equivalent to being switched off.
+            </xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
    </xsd:complexType>
@@ -2889,73 +3555,369 @@
       </xsd:attribute>
    </xsd:complexType>
 
-   <xsd:complexType name="WannierBandSelectionType">
+   <xsd:complexType name="WannierlibBandsType">
       <xsd:annotation>
-         <xsd:documentation>Band range selection for Wannier function construction.</xsd:documentation>
+         <xsd:documentation>Band window controls for wannierlib library-mode workflow.</xsd:documentation>
       </xsd:annotation>
-      <xsd:attribute name="minSpinUp" type="xsd:positiveInteger" use="required">
+      <xsd:attribute name="numBands" type="xsd:integer" use="optional" default="0"/>
+      <xsd:attribute name="minBand" type="xsd:integer" use="optional" default="0"/>
+      <xsd:attribute name="maxBand" type="xsd:integer" use="optional" default="0"/>
+   </xsd:complexType>
+
+
+
+   <xsd:complexType name="WannierlibDisentanglementType">
+      <xsd:annotation>
+         <xsd:documentation>Disentanglement controls for wannierlib library-mode workflow.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute name="disWinMin" type="FleurDouble" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Minimum band index for spin-up channel.</xsd:documentation>
+            <xsd:documentation>Bottom of the outer energy window, in Hartree and absolute. Optional: left out, it is the lowest value the selected bands reach on the wannierization mesh, which is what Wannier90 defaults to when the classic route leaves it out of the .win. Setting it by hand is how states get silently dropped -- a window measured on the SCF mesh, which need not contain Gamma, sits above the true minimum and leaves bands outside it at some k.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute name="maxSpinUp" type="xsd:positiveInteger" use="required">
+      <xsd:attribute name="disWinMax" type="FleurDouble" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Maximum band index for spin-up channel.</xsd:documentation>
+            <xsd:documentation>Top of the outer energy window, in Hartree and absolute. Optional: left out, it is the highest value the selected bands reach on the wannierization mesh.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute name="minSpinDown" type="xsd:positiveInteger" use="optional">
+      <xsd:attribute name="disFrozMin" type="FleurDouble" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Minimum band index for spin-down channel (spin-polarized only).</xsd:documentation>
+            <xsd:documentation>Bottom of the frozen window, in Hartree and absolute. Optional: left out, it follows disWinMin, so everything from the bottom of the manifold up to disFrozMax is frozen.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute name="maxSpinDown" type="xsd:positiveInteger" use="optional">
+      <xsd:attribute name="disFrozMax" type="FleurDouble" use="required"/>
+      <xsd:attribute name="disNumIter" type="xsd:nonNegativeInteger" use="required">
          <xsd:annotation>
-            <xsd:documentation>Maximum band index for spin-down channel (spin-polarized only).</xsd:documentation>
+            <xsd:documentation>Iterations of the Omega_I minimisation. numIter="0" is legal and means: take the subspace the projections define, constrained to the frozen window, and leave it unoptimised. Wannier90 accepts it -- its own guard rejects dis_num_iter &lt; 0, not 0 -- and its iteration loop runs from 1, so it simply does not execute, while the projection and frozen-window steps that construct the subspace run before the loop and always. Omega_I is then the invariant of that subspace rather than its minimum over subspaces.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="disConvTol" type="FleurDouble" use="required"/>
+      <xsd:attribute name="disConvWindow" type="xsd:nonNegativeInteger" use="optional"/>
+      <xsd:attribute name="disMixRatio" type="FleurDouble" use="required"/>
+      <xsd:attribute default="F" name="disFrozProj" type="FleurBool" use="optional"/>
+      <xsd:attribute default="0.01" name="disProjMin" type="FleurDouble" use="optional"/>
+      <xsd:attribute default="0.95" name="disProjMax" type="FleurDouble" use="optional"/>
+   </xsd:complexType>
+
+   <xsd:complexType name="WannierlibWannierizationType">
+      <xsd:annotation>
+         <xsd:documentation>MLWF (wannierise) iteration controls for wannierlib library-mode workflow. numIter="0" skips the spread minimisation and keeps the projection gauge: the Wannier functions are then the trial orbitals themselves, orthonormalised. That is a real choice and not a degenerate case - the minimisation converges to maximally localised functions whatever it starts from, so the initial projections only decide the gauge when it is switched off.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute name="numIter" type="xsd:nonNegativeInteger" use="required"/>
+      <xsd:attribute name="convTol" type="FleurDouble" use="required"/>
+      <xsd:attribute name="convWindow" type="xsd:nonNegativeInteger" use="optional"/>
+      <xsd:attribute default="F" name="precond" type="FleurBool" use="optional"/>
+      <xsd:attribute name="numCgSteps" type="xsd:nonNegativeInteger" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>How many conjugate-gradient steps Wannier90 takes before resetting to steepest descent (its num_cg_steps). Silence leaves Wannier90 on its own default.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="trialStep" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>The trial step of the parabolic line search along the search direction (Wannier90 trial_step). Changing it changes the path taken, so it is one of the handles a sweep varies when two runs land in different minima.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="fixedStep" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Take a step of this fixed length instead of searching for one (Wannier90 fixed_step, which sets its lfixstep). Mutually exclusive in spirit with trialStep: the line search is switched off.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="guidingCentres" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Use guiding centres to steer the minimisation away from local minima (Wannier90 guiding_centres). The centres are the sites of the trial orbitals, so this needs projections to be defined. See numGuideCycles and numNoGuideIter.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="numGuideCycles" type="xsd:nonNegativeInteger" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>How often the guiding centres are applied, in iterations (Wannier90 num_guide_cycles). Only meaningful with guidingCentres="T".</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="numNoGuideIter" type="xsd:nonNegativeInteger" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>How many iterations run before the guiding centres start (Wannier90 num_no_guide_iter). Only meaningful with guidingCentres="T".</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="convNoiseAmp" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Amplitude of the random noise Wannier90 adds to the search direction once the spread has converged, to escape a local minimum and carry on (its conv_noise_amp). The noise is an anti-Hermitian matrix added for one iteration; the minimisation then runs again and the new spread is compared with the old one. If they agree the run stops for good, otherwise it is kicked again, up to convNoiseNum times. Note that Wannier90 keeps the last minimum it lands on, not the best one. Setting this without convWindow makes Wannier90 choose convWindow=5 for itself.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="convNoiseNum" type="xsd:nonNegativeInteger" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>How many times the convNoiseAmp kick may be applied (Wannier90 conv_noise_num). Inert without convNoiseAmp.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="higherOrderN" type="xsd:positiveInteger" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Order of the finite-difference stencil Wannier90 builds the b-shells with (its higher_order_n). The default 1 is the one-shell formula of Marzari and Vanderbilt, whose error in the k derivative is O(b^2); 2 and 3 combine more shells and reduce it to O(b^4) and O(b^6), at the cost of more neighbours per k point and therefore more overlap matrices. It matters for every quantity built as a k derivative - the Berry connection A, and above all C and F, which are second derivatives. Silence leaves Wannier90 on its own default, so an existing input keeps its numbers.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="kmeshTol" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>How close two b-vectors have to be in length to count as one shell, and how exactly the completeness relation sum_b w_b b_a b_b = delta_ab has to hold - Eq. (B1) of Marzari and Vanderbilt, PRB 56, 12847 (1997). Wannier90's own value is 1e-6 and silence keeps it. A wannierisation runs on a uniform full-zone mesh, so when the shells come out wrong the lattice is the first suspect rather than the mesh: a slightly distorted cell splits one shell into several, or misses (B1), and Wannier90 stops in kmesh_get. The mesh itself is not checked anywhere, so a selected k-list that is not the uniform grid mp_grid describes would land in the same place. Loosening this is what gets past that, and it is not free - the weights are then solved over vectors of unequal length, so the finite-difference k derivative is a little worse than it claims to be.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
    </xsd:complexType>
 
-   <xsd:complexType name="WannierOutputType">
+   <!-- ================================================================================
+        wannierlib: WHAT to compute, and WHERE to write it.
+
+        One element per operator, and on each one only the bases that operator actually
+        offers. The switches are attributes with a default, so a generator that edits a
+        value in place (AiiDA among them) never has to add a line, delete one, or comment
+        one out; and because an operator that cannot be written in a basis has no
+        attribute for it, asking for one that does not exist fails validation rather than
+        at run time. This mirrors <export>, which already works that way: one boolean per
+        consumer, all off by default.
+
+        Five attribute sets, by which bases an operator offers. They are named for the
+        letters they carry: KRI = all three, KR = Bloch and real space, RI = real space
+        and interpolation, R = real space only, I = interpolation only.
+        ================================================================================ -->
+
+   <xsd:complexType name="WannierlibOperatorsType">
       <xsd:annotation>
-         <xsd:documentation>Wannier function output settings for Wannier90 interface.</xsd:documentation>
+         <xsd:documentation>Every operator this run can produce, each with the bases it is written in. The three switches are INDEPENDENT requests and not stages of one pipeline: asking for a quantity in one basis does not oblige the others, and an element with all its switches off is exactly the same as no element at all, so a row may be left in place and switched off.
+
+ks is the Bloch basis: the matrix at a single k as the coarse pass built it, one step before the Fourier sum rs takes, written to WF&lt;spin&gt;_operators_ks.hdf. No gauge exists yet, so asking only for these costs no wannierisation; with the finite-difference b-shells that travel in the same file, that is what a consumer building its own Wannier functions needs. bmn, cmn and fmn are the exception: they are contractions over PAIRS of neighbours, and summing over b needs a band index that means the same state at k+b1 and at k+b2, which the Bloch index does not. They therefore carry the Wannier gauge and go to WF&lt;spin&gt;_modern_k.hdf. Each file states in its own header which of the two it holds.
+
+rs is the real-space Wannier matrix O(R), the third Fourier step, in the Wannier90/FLEUR standalone format external transport post-processing reads (orbitrans, ju_wip): WF1_hr.dat, WF1_r.dat, rspauli.1, anglmomrs.1, wig_vectors. Computed once after the wannierisation; no band interpolation is involved.
+
+ki is the Wannier interpolation onto the domains declared in &lt;interpolation&gt;, projected on the interpolated bands. This switch says WHAT to interpolate and &lt;interpolation&gt; says WHERE, so the two go together: ki="T" with no &lt;interpolation&gt; element has nowhere to land and is refused, and an &lt;interpolation&gt; whose domains no operator asks for stays what it is today, a declaration that nothing reads.</xsd:documentation>
       </xsd:annotation>
       <xsd:all>
-         <xsd:element maxOccurs="1" minOccurs="0" name="bandSelection" type="WannierBandSelectionType">
+         <xsd:element maxOccurs="1" minOccurs="0" name="hamiltonian"    type="WannierlibOpRIType">
             <xsd:annotation>
-               <xsd:documentation>Specify band range for Wannier function construction.</xsd:documentation>
+               <xsd:documentation>No ks: in the Bloch basis the Hamiltonian is diagonal by construction, so the matrix is the band energies on its diagonal and nothing else. Those energies are already written, three times over and without being asked for: as the 'eigval' dataset of the ks file itself, in out.xml, and in the .eig. An operator here would be nb times the bytes for the same numbers, and a second place for them to disagree.</xsd:documentation>
             </xsd:annotation>
          </xsd:element>
-         <xsd:element maxOccurs="1" minOccurs="0" name="jobList" type="StringVecType">
+         <xsd:element maxOccurs="1" minOccurs="0" name="position"       type="WannierlibOpRType">
             <xsd:annotation>
-               <xsd:documentation>List of Wannier job identifiers.</xsd:documentation>
+               <xsd:documentation>The Berry connection A(R), written to WF&lt;spin&gt;_r.dat, which carries the Wannier centres. No ks: in the Bloch basis the position operator is not a matrix at one k at all but a finite difference over the b-shells, which is why the shells themselves travel in the ks file instead.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
+         <xsd:element maxOccurs="1" minOccurs="0" name="positionPw90"   type="WannierlibOpRType">
+            <xsd:annotation>
+               <xsd:documentation>The same connection in the postw90 convention: Eq. (44) of WYSV06 on the diagonal as well (no log branch) and A &lt;- (A + A^dagger)/2 at each k. A name of its own and not a flag on 'position' because both are needed at once: 'position' writes the _r.dat orbitrans reads, while berry.F90 refuses that form for the orbital magnetisation. Writes WF*_rpw.dat.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
+         <xsd:element maxOccurs="1" minOccurs="0" name="velocity"       type="WannierlibOpIType">
+            <xsd:annotation>
+               <xsd:documentation>Interpolation only: the velocity is built from the algebra of the interpolated Hamiltonian and position, so it exists where that algebra does and has no coarse matrix of its own to write out.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
+         <xsd:element maxOccurs="1" minOccurs="0" name="spin"           type="WannierlibOpKRIType"/>
+         <xsd:element maxOccurs="1" minOccurs="0" name="orbital"        type="WannierlibOpKRIType"/>
+         <xsd:element maxOccurs="1" minOccurs="0" name="spinOrbit"      type="WannierlibOpKRIType"/>
+         <xsd:element maxOccurs="1" minOccurs="0" name="exchangeTorque" type="WannierlibOpKRIType">
+            <xsd:annotation>
+               <xsd:documentation>T = -mu_B sigma x Omega_xc, muffin-tin only, which is the exchange torque of Freimuth et al., PRB 90, 174423 (2014). Over two collinear channels rs writes the cross-spin block, the same object the classic Wannier route calls updown.perpmag; over spinors it writes the three Cartesian components. Not to be confused with wann_torque.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
+         <xsd:element maxOccurs="1" minOccurs="0" name="exchangeField"  type="WannierlibOpRType">
+            <xsd:annotation>
+               <xsd:documentation>The projection of &lt;sigma B_xc&gt; on the moment direction: the half of that matrix the torque's cross product discards, and the exchange Hamiltonian a Kubo torkance needs as a full matrix in R. Spinors only, and every site has to share a moment direction, as for exchangeTorque. Writes rshxc.1.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
+         <xsd:element maxOccurs="1" minOccurs="0" name="bmn"            type="WannierlibOpKRType"/>
+         <xsd:element maxOccurs="1" minOccurs="0" name="cmn"            type="WannierlibOpKRType"/>
+         <xsd:element maxOccurs="1" minOccurs="0" name="fmn"            type="WannierlibOpKRType"/>
+      </xsd:all>
+   </xsd:complexType>
+
+   <xsd:complexType name="WannierlibOpKRIType">
+      <xsd:annotation>
+         <xsd:documentation>An operator the run can write in all three bases.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute default="F" name="ks"  type="FleurBool" use="optional"/>
+      <xsd:attribute default="F" name="rs"  type="FleurBool" use="optional"/>
+      <xsd:attribute default="F" name="ki" type="FleurBool" use="optional"/>
+   </xsd:complexType>
+
+   <xsd:complexType name="WannierlibOpKRType">
+      <xsd:annotation>
+         <xsd:documentation>Bloch basis and real space, but not interpolated: B(k), C(k) and F(k) of the modern theory of magnetisation are pair contractions already carrying the Wannier gauge, and the interpolation has no second gauge to put them in.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute default="F" name="ks" type="FleurBool" use="optional"/>
+      <xsd:attribute default="F" name="rs" type="FleurBool" use="optional"/>
+   </xsd:complexType>
+
+   <xsd:complexType name="WannierlibOpRIType">
+      <xsd:annotation>
+         <xsd:documentation>Real space and interpolation, but nothing to write in the Bloch basis.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute default="F" name="rs"  type="FleurBool" use="optional"/>
+      <xsd:attribute default="F" name="ki" type="FleurBool" use="optional"/>
+   </xsd:complexType>
+
+   <xsd:complexType name="WannierlibOpRType">
+      <xsd:annotation>
+         <xsd:documentation>Real space only.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute default="F" name="rs" type="FleurBool" use="optional"/>
+   </xsd:complexType>
+
+   <xsd:complexType name="WannierlibOpIType">
+      <xsd:annotation>
+         <xsd:documentation>Interpolation only.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute default="F" name="ki" type="FleurBool" use="optional"/>
+   </xsd:complexType>
+
+   <!-- ================================================================================
+        <interpolation> keeps only the configuration of the interpolation: where to
+        interpolate onto, and how. What to interpolate moved to the ki switches above.
+        ================================================================================ -->
+
+   <xsd:complexType name="WannierlibInterpolationType">
+      <xsd:annotation>
+         <xsd:documentation>Where the Wannier interpolation lands and how it is summed. Declare one &lt;domain&gt; per set of k-points; each takes its own group in WF&lt;channel&gt;_interp.hdf. Which operators are interpolated is not said here: it is the ki switch of &lt;operators&gt;.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:sequence>
+         <xsd:element maxOccurs="unbounded" minOccurs="0" name="domain" type="WannierlibDomainType"/>
+      </xsd:sequence>
+      <xsd:attribute default="F" name="useWsDistance" type="FleurBool" use="optional"/>
+      <xsd:attribute name="kptsPath" type="xsd:string" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Name of the q-point list to use.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+   </xsd:complexType>
+
+   <xsd:complexType name="WannierlibDomainType">
+      <xsd:annotation>
+         <xsd:documentation>One output domain: interpolate the requested operators on one set of k-points and suffix this domain's output files. Whether that set is a line, a plane or a mesh is a property of the list, not of FLEUR: 'listName' names an existing kPointList (in kpts.xml or any xi:included file) and is required. 'suffix' names this domain's group in the interpolation's HDF5 file and may be left off for at most one domain, which takes the group 'default'. 'refinementPoints' optionally subdivides each segment of an ordered list into refinementPoints pieces (refinementPoints&lt;=1 = list as-is).</xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute name="listName" type="xsd:string" use="required"/>
+      <xsd:attribute name="suffix" type="xsd:string" use="optional"/>
+      <xsd:attribute name="refinementPoints" type="xsd:nonNegativeInteger" use="optional"/>
+   </xsd:complexType>
+
+   <!-- ================================================================================
+        <export>: one element per consumer, each with its own "on" switch. Same shape as
+        <operators> above, for the same reason, and it lets a consumer that carries its
+        own parameters keep them next to its switch instead of beside everybody else's.
+        ================================================================================ -->
+
+   <xsd:complexType name="WannierlibExportType">
+      <xsd:annotation>
+         <xsd:documentation>Files handed out for a reader outside FLEUR: one switch per consumer, all off by default and independent, because they are not alternatives -- a run can want the .amn/.mmn replayed by wannier90.x AND the interstitial for irrep AND the gauge, and asking for one must not turn the others off. The switches are attributes, so turning a consumer off is editing a value and never removing a line. plotWF is the only one with parameters of its own and so also carries an element of that name, the way output pairs dos with bandDOS.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:all>
+         <xsd:element maxOccurs="1" minOccurs="0" name="plotWF" type="WannierlibExportPlotType">
+            <xsd:annotation>
+               <xsd:documentation>The grid and the region the plot is drawn on. Optional: left out, the defaults below apply, so the switch alone is a complete request. It carries no switch of its own -- @plotWF of &lt;export&gt; is the one -- which keeps a plot turned off by editing a value rather than by deleting this element.</xsd:documentation>
             </xsd:annotation>
          </xsd:element>
       </xsd:all>
-      <xsd:attribute default="F" name="ms" type="FleurBool" use="optional">
+      <xsd:attribute default="F" name="wannier90" type="FleurBool" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Enable matrix element output.</xsd:documentation>
+            <xsd:documentation>Writes the five files a standalone wannier90.x needs, as one set: WF&lt;spin&gt;.win, .amn, .mmn, .eig and .chk. The .win declares the run -- cell, atoms, k-mesh, windows and the same search_shells the overlaps were built with -- so the reader picks the same b vectors; the .chk is written by Wannier90 itself, in its format and not ours, after the projection and again after the minimisation, so an interrupted run still leaves the earlier point. With restart = wannierise in the .win, wannier90.x carries on from the gauge this run reached. The .chk is also one of the two files WannierBerri accepts. Opt-in: the .mmn is bulky.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute default="F" name="sgwf" type="FleurBool" use="optional">
+      <xsd:attribute default="F" name="wannierberri" type="FleurBool" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Enable sigma GWF output.</xsd:documentation>
+            <xsd:documentation>Writes the wannier90 files -- the .chk among them -- and WF&lt;spin&gt;_basis.hdf: the union of wannier90 and irrep.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute default="F" name="socgwf" type="FleurBool" use="optional">
+      <xsd:attribute default="F" name="irrep" type="FleurBool" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Enable SOC Wannier function output.</xsd:documentation>
+            <xsd:documentation>Writes WF&lt;spin&gt;_basis.hdf, the interstitial plane waves and coefficients irrep reads. Needs a full-zone mesh and HDF5.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute default="F" name="bsComf" type="FleurBool" use="optional">
+      <xsd:attribute default="F" name="bmesh" type="FleurBool" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Enable band structure comfort output.</xsd:documentation>
+            <xsd:documentation>Writes WF&lt;spin&gt;_bmesh.hdf: the finite-difference b-shells and the neighbour topology -- which stored k-point is k+b, and the reciprocal lattice vector that brings it back into the zone. A property of the wannierisation rather than of any one consumer, settled before the gauge exists, and the one piece of the Wannier90 setup a reader cannot rebuild from inp.xml. Needed to take any derivative in k.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute default="F" name="atomList" type="FleurBool" use="optional">
+      <xsd:attribute default="F" name="orbitrans" type="FleurBool" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Output atom list for Wannier projection.</xsd:documentation>
+            <xsd:documentation>Writes input/, the directory orbitrans opens, with the rs="T" operator matrices renamed and the four structural files.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
+      <xsd:attribute default="F" name="juwip" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Writes w90files/ with the rs="T" operator matrices. Not combinable with orbitrans: the matrices are moved, not copied.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="plotWF" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Writes each Wannier function on a real-space grid, as .xsf and .vts. The only consumer with parameters of its own, so it carries this switch and an element of the same name holding them -- the arrangement output uses for dos and bandDOS. The parameters live on the element and not here, where they would sit beside six unrelated booleans and be read whether or not the plot was asked for.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+   </xsd:complexType>
+
+   <xsd:complexType name="WannierlibExportPlotType">
+      <xsd:attribute default="40 40 40" name="grid" type="xsd:string" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Resolution of the grid, "nx ny nz"; the cost is one state per grid point, band and k-point.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="1 1 1" name="cells" type="xsd:string" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>How many unit cells the region spans, "nx ny nz". A Wannier function wider than the cell is cut by the default single cell; the grid is scaled along, so the resolution is kept and the cost grows with the product.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+   </xsd:complexType>
+
+   <xsd:simpleType name="WannierlibAxisType">
+      <xsd:restriction base="xsd:string">
+         <xsd:enumeration value="x"/>
+         <xsd:enumeration value="y"/>
+         <xsd:enumeration value="z"/>
+      </xsd:restriction>
+   </xsd:simpleType>
+
+   <xsd:complexType name="WannierlibTransportType">
+      <xsd:annotation>
+         <xsd:documentation>Ballistic (Landauer) conductance along one axis, computed by Wannier90's transport stage from the Wannier Hamiltonian this run produces. The element's presence is the switch, as for &lt;interpolation&gt;: it is a stage that computes something, not a way of writing out something already computed. Only the bulk mode is reachable from here, and it needs no device geometry -- just a periodic direction. What it returns at an energy is the number of propagating channels there, so the curve is a staircase of integers in units of the conductance quantum, which is what makes it checkable without a reference. Nothing has to be handed to the stage: it builds its own real-space Hamiltonian from the gauge, the optimal subspace and the eigenvalues, all of which are already set by the time it runs.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute name="axis" type="WannierlibAxisType" use="required">
+         <xsd:annotation>
+            <xsd:documentation>The transport direction: Wannier90's one_dim_axis. Required, and not because the physics has no sensible default -- it is that Wannier90 rejects an input with transport on and no axis, so demanding it here turns an abort from inside the library into a schema error on the line that caused it.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="energyMin" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Bottom of the energy range the transmission is scanned over, in Hartree and absolute, like the disentanglement windows and converted on the way out. Optional: leaving energyMin and energyMax equal says nothing and keeps Wannier90 on its own range.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="energyMax" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Top of that range, in Hartree and absolute.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="energyStep" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Spacing of the scan, in Hartree. Optional; a step of zero says nothing. The steps of the staircase are where the curve carries its information, so a spacing coarser than the bands are structured will cut corners off it.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="hrCutoff" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Hoppings smaller than this are set to zero before the Hamiltonian is cut into principal layers, in Hartree. Together with distCutoff it is what decides how thick a layer is: the largest lattice vector along the axis that still carries a hopping becomes the layer. Wannier90 applies no cutoff by default, and the layer then follows the decay of the Hamiltonian itself. Cutting is an affordability knob and not a tuning one: on AlN either cutoff takes the layer from two cells to one and moves the transmission by more than half.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="distCutoff" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Hoppings reaching further than this are set to zero, in Bohr. Wannier90's default of 1000 Angstrom is no cutoff at all, and it quietly reduces the value to what the supercell can hold, reporting the one it used. Applied before hrCutoff, so a hopping removed here never reaches that test.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+   </xsd:complexType>
+
+   <xsd:complexType name="WannierlibOutputType">
+      <xsd:annotation>
+         <xsd:documentation>Wannier90 library-mode controls for in-memory wannierization.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:all>
+         <xsd:element maxOccurs="1" minOccurs="1" name="bands" type="WannierlibBandsType"/>
+         <xsd:element maxOccurs="1" minOccurs="0" name="disentanglement" type="WannierlibDisentanglementType"/>
+         <xsd:element maxOccurs="1" minOccurs="0" name="wannierization" type="WannierlibWannierizationType"/>
+         <xsd:element maxOccurs="1" minOccurs="0" name="operators" type="WannierlibOperatorsType"/>
+         <xsd:element maxOccurs="1" minOccurs="0" name="export" type="WannierlibExportType"/>
+         <xsd:element maxOccurs="1" minOccurs="0" name="interpolation" type="WannierlibInterpolationType"/>
+         <xsd:element maxOccurs="1" minOccurs="0" name="transport" type="WannierlibTransportType"/>
+      </xsd:all>
+      <xsd:attribute default="F" name="wannierize" type="FleurBool" use="optional"/>
    </xsd:complexType>
 
    <xsd:complexType name="RelaxationType">
@@ -3299,14 +4261,34 @@
       </xsd:attribute>
    </xsd:complexType>
 
-   <xsd:complexType name="JuPhonType">
+   <xsd:complexType name="DFPTType">
       <xsd:annotation>
-         <xsd:documentation>JuPhon interface for phonon and electron-phonon calculations using DFPT.</xsd:documentation>
+         <xsd:documentation>dfpt interface for phonon and electron-phonon calculations using DFPT.</xsd:documentation>
       </xsd:annotation>
       <xsd:all>
-         <xsd:element maxOccurs="1" minOccurs="0" name="qVectors" type="QListType">
+       <xsd:element minOccurs="0" name="phonon" type="PhononType">
             <xsd:annotation>
-               <xsd:documentation>List of phonon q-vectors.</xsd:documentation>
+               <xsd:documentation>Parameters for phonon calculations using DFPT.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
+         <xsd:element minOccurs="0" name="interpolation" type="DfptInterpolationType">
+            <xsd:annotation>
+               <xsd:documentation>Parameters for phonon calculations using DFPT.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
+         <xsd:element minOccurs="0" name="efield" type="DFPTEfieldType">
+            <xsd:annotation>
+               <xsd:documentation>Parameters for post-processing of DFPT calculations.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
+         <xsd:element minOccurs="0" name="bfield" type="DFPTBfieldType">
+            <xsd:annotation>
+               <xsd:documentation>Parameters for magnetic (Zeeman) field calculations using DFPT.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
+         <xsd:element minOccurs="0" name="postprocess" type="DFPTPostprocessType">
+            <xsd:annotation>
+               <xsd:documentation>Parameters for post-processing of DFPT calculations.</xsd:documentation>
             </xsd:annotation>
          </xsd:element>
       </xsd:all>
@@ -3315,47 +4297,14 @@
             <xsd:documentation>Enable DFPT (density functional perturbation theory) calculation.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute name="l_jpCheck" type="FleurBool" use="optional">
-         <xsd:annotation>
-            <xsd:documentation>Enable JuPhon consistency checks.</xsd:documentation>
-         </xsd:annotation>
-      </xsd:attribute>
-      <!--xsd:attribute name="l_jpTest" type="FleurBool" use="optional"/-->
-      <!--xsd:attribute name="l_potout" type="FleurBool" use="optional"/-->
-      <!--xsd:attribute name="l_eigout" type="FleurBool" use="optional"/-->
-      <xsd:attribute name="eDiffcut" type="FleurDouble" use="optional">
-         <xsd:annotation>
-            <xsd:documentation>Energy difference cutoff for state selection.</xsd:documentation>
-         </xsd:annotation>
-      </xsd:attribute>
-      <xsd:attribute name="fDiffcut" type="FleurDouble" use="optional">
-         <xsd:annotation>
-            <xsd:documentation>Occupation difference cutoff for state selection.</xsd:documentation>
-         </xsd:annotation>
-      </xsd:attribute>
-      <xsd:attribute name="qlim" type="FleurDouble" use="optional">
-         <xsd:annotation>
-            <xsd:documentation>Q-vector magnitude limit.</xsd:documentation>
-         </xsd:annotation>
-      </xsd:attribute>  
-      <xsd:attribute name="gmaxzLocal" type="FleurDouble" use="optional">
-         <xsd:annotation>
-            <xsd:documentation>Local Gmax for z-direction (film calculations).</xsd:documentation>
-         </xsd:annotation>
-      </xsd:attribute>  
-      <xsd:attribute name="l_intp" type="FleurBool" use="optional">
+      <xsd:attribute name="l_interpolate" type="FleurBool" use="optional">
          <xsd:annotation>
             <xsd:documentation>Enable interpolation of phonon properties.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute name="l_band" type="FleurBool" use="optional">
+      <xsd:attribute name="l_postprocess" type="FleurBool" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Calculate phonon band structure.</xsd:documentation>
-         </xsd:annotation>
-      </xsd:attribute>
-      <xsd:attribute name="l_dos" type="FleurBool" use="optional">
-         <xsd:annotation>
-            <xsd:documentation>Calculate phonon DOS.</xsd:documentation>
+            <xsd:documentation>Enable post-processing of DFPT properties.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
       <xsd:attribute name="l_scf" type="FleurBool" use="optional">
@@ -3363,44 +4312,9 @@
             <xsd:documentation>Enable self-consistent DFPT calculation.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute name="l_elph" type="FleurBool" use="optional">
-         <xsd:annotation>
-            <xsd:documentation>Calculate electron-phonon coupling.</xsd:documentation>
-         </xsd:annotation>
-      </xsd:attribute>
-      <xsd:attribute name="l_sumrule" type="FleurBool" use="optional">
-         <xsd:annotation>
-            <xsd:documentation>Apply acoustic sum rule correction.</xsd:documentation>
-         </xsd:annotation>
-      </xsd:attribute>
       <xsd:attribute name="l_rm_qhdf" type="FleurBool" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Remove existing q.hdf files before calculation.</xsd:documentation>
-         </xsd:annotation>
-      </xsd:attribute>
-      <xsd:attribute name="startq" type="xsd:positiveInteger" use="optional">
-         <xsd:annotation>
-            <xsd:documentation>Starting q-point index for parallel calculations.</xsd:documentation>
-         </xsd:annotation>
-      </xsd:attribute>
-      <xsd:attribute name="stopq" type="xsd:nonNegativeInteger" use="optional">
-         <xsd:annotation>
-            <xsd:documentation>Stopping q-point index for parallel calculations.</xsd:documentation>
-         </xsd:annotation>
-      </xsd:attribute>
-      <xsd:attribute name="qmode" type="xsd:nonNegativeInteger" use="optional">
-         <xsd:annotation>
-            <xsd:documentation>Q-point mode selection.</xsd:documentation>
-         </xsd:annotation>
-      </xsd:attribute>
-      <xsd:attribute name="i_integration" type="xsd:nonNegativeInteger" use="optional">
-         <xsd:annotation>
-            <xsd:documentation>Integration method for electron-phonon coupling.</xsd:documentation>
-         </xsd:annotation>
-      </xsd:attribute>
-      <xsd:attribute name="smearingGauss" type="FleurDouble" use="optional">
-         <xsd:annotation>
-            <xsd:documentation>Gaussian smearing width for integration.</xsd:documentation>
+            <xsd:documentation>Do not keep converged density perturbations in dfpt_cdn.hdf.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
       <xsd:attribute name="l_phonon" type="FleurBool" use="optional">
@@ -3413,27 +4327,205 @@
             <xsd:documentation>Include (bare) electric field perturbation.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute name="l_efield_scr" type="FleurBool" use="optional">
-         <xsd:annotation>
-            <xsd:documentation>Include screened electric field perturbation.</xsd:documentation>
-         </xsd:annotation>
-      </xsd:attribute>
       <xsd:attribute name="l_borneffcharge" type="FleurBool" use="optional">
          <xsd:annotation>
             <xsd:documentation>Calculate Born effective charges.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
-      <xsd:attribute name="l_polar" type="FleurBool" use="optional">
+      <xsd:attribute name="l_bfield" type="FleurBool" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Calculate Born effective charges.</xsd:documentation>
-         </xsd:annotation>
-      </xsd:attribute>
-      <xsd:attribute name="l_symVacLevel" type="FleurBool" use="optional" default="F">
-         <xsd:annotation>
-            <xsd:documentation>Symmetrize vacuum level for film calculations.</xsd:documentation>
+            <xsd:documentation>Include (bare) magnetic (Zeeman) field perturbation.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
    </xsd:complexType>
+
+   <xsd:complexType name="PhononType">
+      <xsd:annotation>
+            <xsd:documentation>Parameters specifying the phonon DFPT calculation.</xsd:documentation>
+      </xsd:annotation>
+         <xsd:all>
+            <xsd:element maxOccurs="1" minOccurs="0" name="qVectors" type="QListType">
+               <xsd:annotation>
+                  <xsd:documentation>List of phonon q-vectors.</xsd:documentation>
+               </xsd:annotation>
+            </xsd:element>
+         </xsd:all>
+      <xsd:attribute name="qptsListName" type="xsd:string" use="optional">
+               <xsd:annotation>
+                  <xsd:documentation>Name of the q-point list to use.</xsd:documentation>
+               </xsd:annotation>
+         </xsd:attribute>
+      <xsd:attribute name="l_sumrule" type="FleurBool" use="optional">
+            <xsd:annotation>
+               <xsd:documentation>Apply acoustic sum rule correction.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:attribute>
+         <xsd:attribute name="startq" type="xsd:positiveInteger" use="optional">
+            <xsd:annotation>
+               <xsd:documentation>Starting q-point index for parallel calculations.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:attribute>
+         <xsd:attribute name="stopq" type="xsd:nonNegativeInteger" use="optional">
+            <xsd:annotation>
+               <xsd:documentation>Stopping q-point index for parallel calculations.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:attribute>
+      <xsd:attribute name="gmaxzLocal" type="FleurDouble" use="optional">
+            <xsd:annotation>
+               <xsd:documentation>Local Gmax for z-direction (film calculations).</xsd:documentation>
+            </xsd:annotation>
+         </xsd:attribute>  
+         <xsd:attribute name="l_symVacLevel" type="FleurBool" use="optional">
+            <xsd:annotation>
+               <xsd:documentation>Symmetrize vacuum level for film calculations.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:attribute>
+               <xsd:attribute name="eDiffcut" type="FleurDouble" use="optional">
+            <xsd:annotation>
+               <xsd:documentation>Energy difference cutoff for state selection.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:attribute>
+         <xsd:attribute name="fDiffcut" type="FleurDouble" use="optional">
+            <xsd:annotation>
+               <xsd:documentation>Occupation difference cutoff for state selection.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:attribute>
+   </xsd:complexType>
+
+
+   <xsd:complexType name="DFPTBfieldType">
+      <xsd:annotation>
+            <xsd:documentation>Parameters specifying the magnetic (Zeeman) field DFPT calculation.</xsd:documentation>
+      </xsd:annotation>
+         <xsd:all>
+            <xsd:element maxOccurs="1" minOccurs="0" name="qVectors" type="QListType">
+               <xsd:annotation>
+                  <xsd:documentation>List of q-vectors (internal coordinates) for the longitudinal magnetic field perturbation.</xsd:documentation>
+               </xsd:annotation>
+            </xsd:element>
+         </xsd:all>
+   </xsd:complexType>
+
+   <xsd:complexType name="DFPTEfieldType">
+      <xsd:annotation>
+            <xsd:documentation>Parameters specifying the efield DFPT calculation.</xsd:documentation>
+      </xsd:annotation>
+         <xsd:attribute name="l_efield_scr" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Include screened electric field perturbation.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+       <xsd:attribute name="qlim" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Q-vector magnitude limit.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>  
+   </xsd:complexType>
+
+
+<xsd:complexType name="DfptInterpolationType">
+      <xsd:annotation>
+            <xsd:documentation>Parameters specifying the interpolation of DFPT results.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute name="l_band" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Interpolate phonon band structure.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="l_dos" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Interpolate phonon DOS.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="qptsListName" type="xsd:string" use="optional">
+               <xsd:annotation>
+                  <xsd:documentation>Name of the q-point list to use.</xsd:documentation>
+               </xsd:annotation>
+         </xsd:attribute>
+      <xsd:attribute name="l_sumrule" type="FleurBool" use="optional">
+            <xsd:annotation>
+               <xsd:documentation>Apply acoustic sum rule correction.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:attribute>
+         <xsd:attribute name="l_bornhuang" type="FleurBool" use="optional">
+            <xsd:annotation>
+               <xsd:documentation>Project the force constants onto the translational, rotational and Born-Huang invariance conditions.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:attribute>
+         <xsd:attribute name="l_WSinterpol" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Wigner Seitz Construction for interpolation.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="l_polar" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Calculate long range correction for polar systems in interpolation</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+   </xsd:complexType>
+
+   <xsd:complexType name="DFPTPostprocessType">
+      <xsd:annotation>
+            <xsd:documentation>Parameters specifying the interpolation of DFPT results.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute name="l_elph" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Calculate electron-phonon coupling.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="l_dielten_static" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Calculate the static dielectric tensor from diel_tensor, born_eff_charge and the Gamma dynamical matrix in dynmat.hdf.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="bandWindow" type="BandWindowRestricted" use="optional">
+      <xsd:annotation>
+         <xsd:documentation>
+            Two non-negative integers defining the band window for the electron phonon matrix element.
+         </xsd:documentation>
+      </xsd:annotation>
+   </xsd:attribute>
+    <xsd:attribute name="i_integration" type="xsd:nonNegativeInteger" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Integration method for electron-phonon coupling.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="smearingGauss" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Gaussian smearing width for integration.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+       <xsd:attribute name="kMeshName" type="xsd:string" use="optional">
+               <xsd:annotation>
+                  <xsd:documentation>Name of the k-mesh to interpolate on</xsd:documentation>
+               </xsd:annotation>
+         </xsd:attribute>
+          <xsd:attribute name="qMeshName" type="xsd:string" use="optional">
+               <xsd:annotation>
+                  <xsd:documentation>Name of the q-points to interpolate on.</xsd:documentation>
+               </xsd:annotation>
+         </xsd:attribute>
+         <xsd:attribute name="l_write_epw" type="FleurBool" use="optional">
+            <xsd:annotation>
+               <xsd:documentation>Write the real-space electron-phonon quantities as EPW (epwread) restart files.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:attribute>
+         <xsd:attribute name="epw_prefix" type="xsd:string" use="optional">
+            <xsd:annotation>
+               <xsd:documentation>QE/EPW prefix used for the EPW restart files (e.g. the &lt;prefix&gt;.epmatwp binary).</xsd:documentation>
+            </xsd:annotation>
+         </xsd:attribute>
+   </xsd:complexType>
+
+   <xsd:simpleType name="BandWindowType">
+      <xsd:list itemType="xsd:nonNegativeInteger"/>
+   </xsd:simpleType>
+
+   <xsd:simpleType name="BandWindowRestricted">
+      <xsd:restriction base="BandWindowType">
+         <xsd:length value="2"/>
+      </xsd:restriction>
+   </xsd:simpleType>
 
    <xsd:complexType name="OutputType">
       <xsd:annotation>
@@ -3469,14 +4561,35 @@
             </xsd:annotation>
          </xsd:element>
          <xsd:element maxOccurs="1" minOccurs="0" name="specialOutput" type="SpecialOutputType"/>
+         <xsd:element maxOccurs="1" minOccurs="0" name="moessbauerParams" type="MoessbauerParamsSetupType">
+            <xsd:annotation>
+               <xsd:documentation>
+                  Switches for calculating and reporting Moessbauer-related parameters at the
+                  nuclei (electric field gradient, isomer shift, core and valence hyperfine
+                  fields). All categories are on by default. The valenceHyperfine category
+                  only gives meaningful (nonzero orbital) results with spin-orbit coupling
+                  enabled; without SOC it is equivalent to being switched off.
+               </xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
          <xsd:element maxOccurs="1" minOccurs="0" name="coreSpectrum" type="CoreSpecOutputType">
             <xsd:annotation>
                <xsd:documentation>Parameters for core-level spectroscopy calculations.</xsd:documentation>
             </xsd:annotation>
          </xsd:element>
-         <xsd:element maxOccurs="1" minOccurs="0" name="wannier" type="WannierOutputType">
+         <xsd:element maxOccurs="1" minOccurs="0" name="xas" type="XASOutputType">
             <xsd:annotation>
-               <xsd:documentation>Parameters for Wannier function generation.</xsd:documentation>
+               <xsd:documentation>Parameters for independent-particle core-level XAS postprocessing.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
+         <xsd:element maxOccurs="1" minOccurs="0" name="rixs" type="RIXSOutputType">
+            <xsd:annotation>
+               <xsd:documentation>Parameters for guarded independent-particle RIXS postprocessing.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
+         <xsd:element maxOccurs="1" minOccurs="0" name="wannierlib" type="WannierlibOutputType">
+            <xsd:annotation>
+               <xsd:documentation>Parameters for Wannier90 library-mode workflow (no file I/O).</xsd:documentation>
             </xsd:annotation>
          </xsd:element>
          <xsd:element maxOccurs="1" minOccurs="0" name="magneticCircularDichroism" type="MagneticCircularDichroismType">
@@ -3489,9 +4602,9 @@
                <xsd:documentation>Parameters for band unfolding from supercell to primitive cell.</xsd:documentation>
             </xsd:annotation>
          </xsd:element>
-         <xsd:element maxOccurs="1" minOccurs="0" name="juPhon" type="JuPhonType">
+         <xsd:element maxOccurs="1" minOccurs="0" name="dfpt" type="DFPTType">
             <xsd:annotation>
-               <xsd:documentation>Parameters for phonon calculations using DFPT.</xsd:documentation>
+               <xsd:documentation>Parameters for calculations using DFPT.</xsd:documentation>
             </xsd:annotation>
          </xsd:element>
       </xsd:all>
@@ -3522,8 +4635,118 @@
          </xsd:annotation>
       </xsd:attribute>
       <xsd:attribute default="F" name="coreSpec" type="FleurBool" use="optional"/>
-      <xsd:attribute default="F" name="wannier" type="FleurBool" use="optional"/>
       <xsd:attribute default="F" name="eig66" type="FleurBool" use="optional"/>
+   </xsd:complexType>
+
+   <xsd:complexType name="XASOutputType">
+      <xsd:annotation>
+         <xsd:documentation>
+            Minimal input for the independent-particle local muffin-tin XAS
+            postprocessor. This is placed below output because it is a
+            postprocessing calculation from converged eigenvalues, occupations,
+            and muffin-tin wave-function coefficients. Energies and eta are
+            given in Hartree.
+         </xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute default="T" name="l_xas" type="FleurBool" use="optional"/>
+      <xsd:attribute name="absorberZ" type="xsd:positiveInteger" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Nuclear charge of the absorbing element. All atom types with this Z are summed.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="L3" name="edge" type="xsd:string" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Core edge. Supported values are K, L2, and L3; combined L23 is not implemented.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="0.03" name="eta" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="eMin" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Optional lower photon-energy grid bound in Hartree; must be given together with eMax.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="eMax" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Optional upper photon-energy grid bound in Hartree. If omitted with eMin, XAS scans the transition range automatically.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="401" name="nEnergy" type="xsd:positiveInteger" use="optional"/>
+      <xsd:attribute default="x y z" name="polarizations" type="StringVecType" use="optional"/>
+      <xsd:attribute default="xas" name="outputPrefix" type="xsd:string" use="optional"/>
+      <xsd:attribute default="F" name="writeTransitions" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Write rank-local, unbroadened transition tables for diagnostics and RIXS preparation.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+   </xsd:complexType>
+
+   <xsd:complexType name="RIXSOutputType">
+      <xsd:annotation>
+         <xsd:documentation>
+            Guarded independent-particle RIXS. Energies are given
+            in Hartree. Supported spin treatments are scalar jspins=1 without
+            noco/SOC and first-variation noco spinors with jspins=2, with or
+            without first-variation SOC. RIXS requires an explicit full-k list
+            and does not use symmetry-star reconstruction. Collinear
+            spin-polarized scalar RIXS and second-variation SOC are unsupported.
+            The optional finite-Q path is restricted to first-variation noco
+            spinors with jspins=2; omitting momentumTransfer selects the legacy
+            same-k implementation and its existing spin support.
+         </xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute default="T" name="l_rixs" type="FleurBool" use="optional"/>
+      <xsd:attribute name="absorberZ" type="xsd:positiveInteger" use="optional"/>
+      <xsd:attribute name="edge" type="xsd:string" use="optional"/>
+      <xsd:attribute name="omegaIn" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="gammaCore" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="lossMin" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="lossMax" type="FleurDouble" use="optional"/>
+      <xsd:attribute name="nLoss" type="xsd:positiveInteger" use="optional"/>
+      <xsd:attribute name="etaLoss" type="FleurDouble" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Standard deviation (sigma), in Hartree, of the normalized Gaussian loss broadening.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="x" name="incomingPolarizations" type="StringVecType" use="optional"/>
+      <xsd:attribute default="x" name="outgoingPolarizations" type="StringVecType" use="optional"/>
+      <xsd:attribute default="rixs" name="outputPrefix" type="xsd:string" use="optional"/>
+      <xsd:attribute name="momentumTransfer" type="FleurDouble3DVecType" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>
+               Full photon momentum transfer (H K L) in the reciprocal basis dual to the FLEUR direct-cell basis.
+               The full vector, including reciprocal-lattice components, enters coherent absorber-site phases;
+               only the electronic k-point mapping is reduced modulo reciprocal lattice vectors. If omitted, the
+               legacy direct same-k, incoherent-site RIXS path is used.
+            </xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="valenceBandMin" type="xsd:positiveInteger" use="optional"/>
+      <xsd:attribute name="valenceBandMax" type="xsd:positiveInteger" use="optional"/>
+      <xsd:attribute name="intermediateBandMin" type="xsd:positiveInteger" use="optional"/>
+      <xsd:attribute name="intermediateBandMax" type="xsd:positiveInteger" use="optional"/>
+      <xsd:attribute default="F" name="writeContributions" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Write rank-local valence/intermediate-band contribution tables for RIXS diagnostics.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="writeStateCharacter" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>
+               Write rank-local HDF5 annotations of the local absorber-site d-spin character of bands in the
+               configured RIXS valence and intermediate windows. These state weights characterize participating
+               bands; they are not an incoherent decomposition of RIXS intensity. This is currently available only
+               for legacy same-k first-variation spinor RIXS and cannot be combined with momentumTransfer.
+            </xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="stateLigandZ" type="xsd:positiveInteger" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>
+               Atomic number of candidate ligands used to construct the local structural frame when
+               writeStateCharacter is enabled. All physical atoms in every matching atom group are candidates.
+            </xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="ElectronConfigType">
@@ -3613,6 +4836,7 @@
          <xsd:enumeration value="Broyden1"/>
          <xsd:enumeration value="Broyden2"/>
          <xsd:enumeration value="Anderson"/>
+         <xsd:enumeration value="AndersonSF"/>
          <xsd:enumeration value="Pulay"/>
          <xsd:enumeration value="rPulay"/>
          <xsd:enumeration value="pPulay"/>

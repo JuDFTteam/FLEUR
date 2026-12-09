@@ -1,0 +1,98 @@
+!--------------------------------------------------------------------------------
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! This file is part of FLEUR and available as free software under the conditions
+! of the MIT license as expressed in the LICENSE file in more detail.
+!--------------------------------------------------------------------------------
+
+module m_dfpt_magsusc
+    use m_dfpt_vbfield
+    use m_convol
+    use m_dfpt_dynmat
+    use m_npy
+    USE m_make_stars
+    use m_inv3
+    USE m_checkdopall
+    USE m_constants
+    USE m_types_fleurinput
+    USE m_types_mpi
+    USE m_types_potden
+    USE m_types_sphhar
+    USE m_types_stars
+
+
+
+
+    implicit none
+    PRIVATE
+    PUBLIC :: dfpt_magnetic_susc
+
+contains
+
+    subroutine dfpt_magnetic_susc(fi,stars,starsq,sphhar,fmpi,denIn1,magnetic_susc)
+
+
+        
+        type(t_fleurinput), intent(in)     :: fi
+        type(t_sphhar),    intent(in)      :: sphhar
+        type(t_stars),     intent(in)      :: stars, starsq
+        type(t_potden), intent(in)         :: denIn1
+        type(t_mpi),        intent(in)     :: fmpi
+        complex, intent(inout)             :: magnetic_susc
+
+
+
+        type(t_potden)                     :: vExt1
+        type(t_stars)                      :: starsq_vext
+        complex, allocatable               :: pwwq2(:,:),tempval_pw,tempval_mt, denIn1_pw(:)
+        real, allocatable                  :: denIn1_mt(:,:,:),denIn1_mt_Im(:,:,:) 
+        integer                            :: iDir_col,iType,iSpin
+        complex                            :: diel_tensor_int_IR(3),diel_tensor_int_MT(3)
+        character(len=20)                  :: status_string,densave_string,vextsave_string
+        character(len=20)                  :: filename_string
+        real                               ::qvec_int(3)
+        complex                            ::offset_out,magnetic_susc_final
+ 
+        
+        ALLOCATE(pwwq2(starsq%ng3,2))
+        magnetic_susc = CMPLX(0.0,0.0)
+
+
+        ! \rho(1)V_{ext}(1) integral (HF)
+        diel_tensor_int_IR = CMPLX(0.0,0.0)
+        diel_tensor_int_MT = CMPLX(0.0,0.0)
+
+        call vExt1%init(starsq, fi%atoms, sphhar, fi%vacuum, fi%noco, fi%input%jspins, POTDEN_TYPE_POTTOT, l_dfpt=.TRUE.)
+        call dfpt_vbfield(fi%input,starsq,fi%noco,fi%atoms,fi%sym,sphhar,fi%cell,vExt1)
+
+        do iSpin=1,2
+            call checkDOPAll(fi%input, sphhar, starsq,fi%atoms, fi%sym, fi%vacuum, fi%cell,vExt1,iSpin)
+            !interstitial
+            tempval_pw = CMPLX(0.0,0.0)
+            pwwq2 = CMPLX(0.0,0.0)
+
+            CALL dfpt_convol_big(1, starsq , stars, vExt1%pw(:,iSpin), CMPLX(1.0,0.0)*stars%ufft, pwwq2(:,iSpin))
+            CALL dfpt_int_pw(starsq, fi%cell, denIn1%pw(:,iSpin), pwwq2(:,iSpin), tempval_pw)
+            magnetic_susc =  magnetic_susc+ tempval_pw
+
+
+            !Muffin-tin
+            do iType = 1, fi%atoms%ntype
+                tempval_mt = CMPLX(0.0,0.0)
+                call dfpt_int_mt(fi%atoms, sphhar, fi%sym, iType, denIn1%mt(:,:,:,iSpin), denIn1%mtIm(:,:,:,iSpin), vExt1%mt(:,0:,:,iSpin), vExt1%mtIm(:,0:,:,iSpin), tempval_mt)
+                magnetic_susc =  magnetic_susc+ tempval_mt
+            end do
+        end do
+
+        magnetic_susc = -1*conjg(magnetic_susc) !technically there should be a factor 2 here
+       ! IF (fmpi%irank==0) write(9989,*) "magnetic response", magnetic_susc
+        IF (fmpi%irank==0) write(oUnit,'(a,3f12.6)') " magnetic response for q (internal coordinates): ", starsq%center
+        IF (fmpi%irank==0) write(oUnit,*) "magnetic response (real): ", real(magnetic_susc), ", (imag): ", aimag(magnetic_susc)
+        magnetic_susc_final =6.6918e-4*magnetic_susc/fi%cell%omtil
+        IF (fmpi%irank==0) write(oUnit,*) "magnetic susceptibility in SI per vol: ", real(magnetic_susc_final), ", (imag): ", aimag(magnetic_susc_final)
+        magnetic_susc_final =4.74891e-6*magnetic_susc/fi%atoms%nat
+        IF (fmpi%irank==0) write(oUnit,*) "magnetic susceptibility in cgs per mol: ", real(magnetic_susc_final), ", (imag): ", aimag(magnetic_susc_final)
+
+    end subroutine dfpt_magnetic_susc
+
+
+end module m_dfpt_magsusc

@@ -1,3 +1,8 @@
+!--------------------------------------------------------------------------------
+! Copyright (c) 2026 Peter Grünberg Institut, Forschungszentrum Jülich, Germany
+! This file is part of FLEUR and available as free software under the conditions 
+! of the MIT license as expressed in the LICENSE file in more detail.
+!--------------------------------------------------------------------------------
 MODULE m_greensfCalcRealPart
 
    !------------------------------------------------------------------------------
@@ -16,10 +21,19 @@ MODULE m_greensfCalcRealPart
    !------------------------------------------------------------------------------
 
    USE m_juDFT
-   USE m_types
    USE m_constants
    USE m_kkintgr
    USE m_kk_cutoff
+   USE m_types_atoms
+   USE m_types_enpara
+   USE m_types_gfinp
+   USE m_types_greensf
+   USE m_types_greensfcoeffs
+   USE m_types_input
+   USE m_types_kpts
+   USE m_types_mpi
+   USE m_types_noco
+   USE m_types_sym
 
    IMPLICIT NONE
 
@@ -48,12 +62,12 @@ MODULE m_greensfCalcRealPart
       INTEGER :: i_gf_start,i_gf_end,spin_start,spin_end
       INTEGER :: ikpt, ikpt_i, refElem
       LOGICAL :: l_fixedCutoffset,l_sphavg,l_kresolved_int,l_kresolved
-      REAL    :: del,eb,fixedCutoff,bk(3)
+      REAL    :: deltaE,eb,fixedCutoff,bk(3)
       REAL,    ALLOCATABLE :: eMesh(:)
       COMPLEX, ALLOCATABLE :: gmat(:,:,:),imag(:,:,:)
 
       !Get the information on the real axis energy mesh
-      CALL gfinp%eMesh(ef,del,eb,eMesh=eMesh)
+      CALL gfinp%eMesh(ef,deltaE,eb,eMesh=eMesh)
 
       nspins = MERGE(3,input%jspins,gfinp%l_mperp)
 
@@ -74,7 +88,7 @@ MODULE m_greensfCalcRealPart
 
             IF(l_fixedCutoffset) THEN
                greensfImagPart%kkintgr_cutoff(i_gf,:,1) = 1
-               greensfImagPart%kkintgr_cutoff(i_gf,:,2) = INT((fixedCutoff+ef-eb)/del)+1
+               greensfImagPart%kkintgr_cutoff(i_gf,:,2) = INT((fixedCutoff+ef-eb)/deltaE)+1
                CYCLE
             ENDIF
 
