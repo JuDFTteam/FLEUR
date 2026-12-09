@@ -10,12 +10,12 @@ then link the theory page).
    density, `l_noco`, SOC, a special k-point set, a film setup, ...).
 2. **Steps**, in the order the user performs them. Each step says what to do and why, and gives:
    - the input as XPath in a `!!! note ""` block, plus an ```` ```xml ```` snippet,
-   - commands where needed: `inpgen -f <file>`, `inpgen -inp.xml -kpt grid=...`, `fleur`,
-     `fleur_MPI`, `fleur -xmlXPath "<path>=<value>"`.
+   - commands where needed: `pyfleur inpgen <file>`, `pyfleur kpoints grid=...`,
+     `pyfleur inpxml resymmetrize ...`, `fleur`, `fleur_MPI`, `fleur -xmlXPath "<path>=<value>"`.
 3. **Output** — every file, out.xml element and HDF dataset the user needs, with how to read it:
    `grep <tag> out.xml`, a short Python/h5py or masci-tools snippet, the meaning of columns.
 4. **Example** — a complete minimal case, taken from `testing/inputfiles/<dir>/<test>/` when one
-   exists (say which test). The inpgen input or inp.xml excerpt, the changes, and **expected
+   exists (say which test). The structure input or inp.xml excerpt, the changes, and **expected
    numbers from a real run** (the test's reference values or a run you did; state system and
    parameters). Never write example numbers that did not come out of FLEUR.
 5. **Practical hints** — convergence parameters that matter, typical pitfalls, cost, MPI notes.

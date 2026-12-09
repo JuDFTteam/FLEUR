@@ -13,11 +13,13 @@ local links/images and 'cd' targets exist, registered in the chapter Outline.ipy
 --execute copies the notebook's folder to a scratch directory and runs
 'jupyter nbconvert --execute' there, or 'sos convert --execute' (sos-papermill) for a SoS
 notebook, which runs each cell in its own sub-kernel (Bash, Python3). A PATH shim maps
-fleur_MPI, fleur and inpgen to the build directory, the stack limit is raised, and
-OMP_NUM_THREADS=2 as in the container. --python PY uses that interpreter (a venv with
-nbconvert + bash_kernel, plus the sos packages for SoS notebooks) and only its kernels
-instead of the 'jupyter' on PATH. Exit code 2 means execution was skipped (no Jupyter,
-no kernel or no build). The original notebook is never modified, except by --clear.
+fleur_MPI and fleur to the build directory, the stack limit is raised, and
+OMP_NUM_THREADS=2 as in the container. 'pyfleur' and 'inpgen' come from PATH: the
+'inpgen' there is pyfleur's emulation (e.g. from fleur-install), which replaces FLEUR's own
+inpgen. --python PY uses that interpreter (a venv with nbconvert + bash_kernel, plus the
+sos packages for SoS notebooks) and only its kernels instead of the 'jupyter' on PATH.
+Exit code 2 means execution was skipped (no Jupyter, no kernel or no build). The original
+notebook is never modified, except by --clear.
 """
 import argparse
 import json
@@ -33,6 +35,7 @@ DOCLINK = re.compile(r"flapw\.de/[\w.-]+/documentation/([\w./-]+?)/?(?=[#)\s>\]]
 CD = re.compile(r"(?:^|[;&|]\s*)cd\s+([^\s;&|]+)")
 MKDIR = re.compile(r"(?:^|[;&|]\s*)mkdir\s+(?:-p\s+)?([^\s;&|]+)")
 INPGEN_F = re.compile(r"inpgen\s+(?:-\S+\s+)*-f\s+([^\s;&|]+)")
+PYFLEUR_INPGEN = re.compile(r"pyfleur\s+inpgen\s+([^\s;&|-][^\s;&|]*)")
 BARE_FLEUR =re.compile(r"(?:^|[\s;&|])fleur(?:\s|$)")
 FENCE = re.compile(r"^\s*```(?!.*```)")  # not a one-line ```span```
 RUNTIME_ERRORS = re.compile(r"juDFT-Error|command not found|No such file or directory|Segmentation fault|Traceback|Abort")
@@ -99,9 +102,10 @@ def static_checks(path, nb, www, report):
                 cwd = target
             if cwd is None:
                 break
-            for f in INPGEN_F.findall(line):
-                if not os.path.exists(os.path.join(cwd, f)) and cwd not in made:
-                    warn("cell %d: 'inpgen -f %s' - file not found in %s" % (i, f, os.path.relpath(cwd, nb_dir)))
+            for cmd, files in (("inpgen -f", INPGEN_F.findall(line)), ("pyfleur inpgen", PYFLEUR_INPGEN.findall(line))):
+                for f in files:
+                    if not os.path.exists(os.path.join(cwd, f)) and cwd not in made:
+                        warn("cell %d: '%s %s' - file not found in %s" % (i, cmd, f, os.path.relpath(cwd, nb_dir)))
             if BARE_FLEUR.search(line):
                 warn("cell %d: calls 'fleur' - the container provides 'fleur_MPI'" % i)
 
@@ -205,19 +209,19 @@ def execute(path, nb, args, report):
             return False
     build =os.path.abspath(args.build_dir or os.environ.get("FLEUR_BUILD_DIR", ""))
     fleur = next((os.path.join(build, b) for b in ("fleur_MPI", "fleur") if os.path.isfile(os.path.join(build, b))), None)
-    inpgen = os.path.join(build, "inpgen")
-    if not fleur or not os.path.isfile(inpgen):
-        print("skip execution: no fleur/fleur_MPI and inpgen in build dir '%s'" % build)
+    if not fleur:
+        print("skip execution: no fleur/fleur_MPI in build dir '%s'" % build)
         return False
     code = "\n".join(src(c) for c in nb["cells"] if c["cell_type"] == "code")
-    for tool in ("mpirun", "aiida-fleur", "verdi", "masci-tools"):
-        if re.search(r"(?:^|[\s;&|])%s\b" % re.escape(tool), code) and not shutil.which(tool):
+    for tool in ("mpirun", "aiida-fleur", "verdi", "masci-tools", "pyfleur", "inpgen"):
+        # 'pyfleur inpgen' is a pyfleur call, not one of inpgen
+        if re.search(r"(?:^|[\s;&|])(?<!pyfleur )%s\b" % re.escape(tool), code) and not shutil.which(tool):
             report.append(("W", "notebook uses '%s', which is not on PATH here - those cells will fail locally" % tool))
 
     work = tempfile.mkdtemp(prefix="nbrun-", dir=args.workdir)
     shim = os.path.join(work, "bin")
     os.makedirs(shim)
-    for name, target in (("fleur_MPI", fleur), ("fleur", fleur), ("inpgen", inpgen)):
+    for name, target in (("fleur_MPI", fleur), ("fleur", fleur)):
         os.symlink(target, os.path.join(shim, name))
     nb_dir = os.path.dirname(os.path.abspath(path))
     copy = os.path.join(work, os.path.basename(nb_dir))
