@@ -304,23 +304,42 @@ CONTAINS
       INTEGER, ALLOCATABLE, INTENT(OUT) :: nw_atom(:)
       INTEGER :: nproj, ip, ia, per_proj
 
-      nproj = SIZE(this%proj)
-      IF (nproj == 0) CALL juDFT_error('wannierlib: <export orbitrans="T"> found no projections', &
-                                       calledby='wannierlib_export_orbitrans')
-      IF (MOD(this%num_wann, nproj) /= 0) &
-         CALL juDFT_error('wannierlib: <export orbitrans="T"> cannot split num_wann over the projections', &
-                          calledby='wannierlib_export_orbitrans')
-      per_proj = this%num_wann/nproj
-
       ALLOCATE (nw_atom(atoms%nat))
       nw_atom = 0
-      DO ip = 1, nproj
-         ia = atoms%firstAtom(this%proj(ip)%ntype) + this%proj(ip)%atom - 1
-         IF ((ia < 1) .OR. (ia > atoms%nat)) &
-            CALL juDFT_error('wannierlib: <export orbitrans="T"> built an atom index '// &
-                             'outside the cell', calledby='wannierlib_export_orbitrans')
-         nw_atom(ia) = nw_atom(ia) + per_proj*n_channels
-      END DO
+
+      !> Two producers, one answer. A <wannierproj> list STATES which atom each function
+      !> belongs to; rho MEASURES it, per function, off the weight the function puts on
+      !> each atom. Where the measurement exists it wins, because the list can only be
+      !> split uniformly -- num_wann over the entries -- and that is an assumption about
+      !> the functions rather than a fact about them.
+      IF (ALLOCATED(this%nw_atom)) THEN
+         IF (SIZE(this%nw_atom) /= atoms%nat) &
+            CALL juDFT_error('wannierlib: <export orbitrans="T"> was handed per-atom '// &
+                             'counts for a different number of atoms', &
+                             calledby='wannierlib_export_orbitrans')
+         !> Already summed over the spin channels by wannierlib_main, so it is NOT
+         !> multiplied by n_channels here: that factor is what the <wannierproj> branch
+         !> below has to assume because a list says nothing per channel.
+         nw_atom = this%nw_atom
+      ELSE
+         nproj = SIZE(this%proj)
+         IF (nproj == 0) &
+            CALL juDFT_error('wannierlib: <export orbitrans="T"> found no projections', &
+                             hint='state a <wannierproj> list, or <projections from="rho"/> '// &
+                                  'so that the atoms are measured', &
+                             calledby='wannierlib_export_orbitrans')
+         IF (MOD(this%num_wann, nproj) /= 0) &
+            CALL juDFT_error('wannierlib: <export orbitrans="T"> cannot split num_wann over the projections', &
+                             calledby='wannierlib_export_orbitrans')
+         per_proj = this%num_wann/nproj
+         DO ip = 1, nproj
+            ia = atoms%firstAtom(this%proj(ip)%ntype) + this%proj(ip)%atom - 1
+            IF ((ia < 1) .OR. (ia > atoms%nat)) &
+               CALL juDFT_error('wannierlib: <export orbitrans="T"> built an atom index '// &
+                                'outside the cell', calledby='wannierlib_export_orbitrans')
+            nw_atom(ia) = nw_atom(ia) + per_proj*n_channels
+         END DO
+      END IF
 
       IF (SUM(nw_atom) /= n_channels*this%num_wann) &
          CALL juDFT_error('wannierlib: <export orbitrans="T"> per-atom counts do not sum '// &

@@ -57,7 +57,7 @@ CONTAINS
    SUBROUTINE wannierlib_build_amn_mmn(this, manifold, bmesh, atoms, cell, input, kpts, sym, &
                                        noco, nococonv, stars, enpara, fmpi, vtot, eig_id, &
                                        radfun, distk, kdiff, nntot_w90, jspin, &
-                                       l_wannierlib_spinors, amn, mmn, vacuum, ef)
+                                       l_wannierlib_spinors, amn, mmn, vacuum, ef, nw_atom)
       TYPE(t_wannierlib_wannierize), INTENT(IN) :: this
       TYPE(t_wgauge_manifold), INTENT(IN) :: manifold
       TYPE(t_wgauge_bmesh),    INTENT(IN) :: bmesh
@@ -75,6 +75,9 @@ CONTAINS
       TYPE(t_potden),   INTENT(IN) :: vtot
       INTEGER,          INTENT(IN) :: eig_id
       REAL,             INTENT(IN) :: ef   !> only so the selector can report in eV from E_F
+      !> (n_atom) how many Wannier functions rho puts on each atom. Left unallocated
+      !> unless the projections came from rho: then nobody measured it.
+      INTEGER, ALLOCATABLE, INTENT(OUT) :: nw_atom(:)
       TYPE(t_radfun),   INTENT(IN) :: radfun(:)
       INTEGER, INTENT(IN) :: distk(:)          !> (nkptf) owning rank of each k
       REAL,    INTENT(IN) :: kdiff(:, :)
@@ -101,6 +104,7 @@ CONTAINS
       LOGICAL :: l_sel, l_derive
       COMPLEX, ALLOCATABLE :: c_all(:, :, :), v_sel(:, :)
       INTEGER :: n_pass_sel, n_shells
+      REAL :: share_worst
 
       ! calculate the  matrices for all k-points
       ALLOCATE (amn(this%num_bands, this%num_wann, kpts%nkptf), stat=ierr, source=cmplx(0.0, 0.0))
@@ -318,6 +322,18 @@ CONTAINS
          IF (l_derive) THEN
             CALL sel%bcast_vec(fmpi%mpi_comm, fmpi%isize, fmpi%irank)
             v_sel = sel%trial(this%num_wann)
+            !> Which atom each of those functions sits on, for the consumers that ask
+            !> per atom. Measured here rather than stated, so it also says how firmly.
+            CALL sel%atom_share(this%num_wann, nw_atom, share_worst)
+            IF (fmpi%irank == 0) THEN
+               WRITE (oUnit, '(/,a)') '  wannierlib: Wannier functions per atom, from rho'
+               WRITE (oUnit, '(a,24i4)') '    per atom                 : ', nw_atom
+               WRITE (oUnit, '(a,f8.3)') '    weakest atom assignment  :', share_worst
+               IF (share_worst < 0.5) &
+                  WRITE (oUnit, '(a)') '    WARNING one function puts less than half its '// &
+                     'weight on the atom it is counted on, so a per-atom split of it '// &
+                     'means little'
+            END IF
             ik_local = 0
             DO ikpt = 1, kpts%nkptf
                IF (distk(ikpt) /= fmpi%irank) CYCLE

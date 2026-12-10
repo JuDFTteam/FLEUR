@@ -125,6 +125,7 @@ CONTAINS
       INTEGER :: nntot_w90, jspin
       REAL    :: soc_resid
       COMPLEX, ALLOCATABLE :: amn(:, :, :)
+      INTEGER, ALLOCATABLE :: nw_atom(:)   !> filled only when rho measured it
       COMPLEX, ALLOCATABLE :: mmn(:, :, :, :)
       COMPLEX, ALLOCATABLE :: mmn_full(:, :, :, :)
       !> A copy of the settings, because the energy windows may be left out of the input and
@@ -290,7 +291,24 @@ CONTAINS
          CALL wannierlib_build_amn_mmn(wl, manifold, bmesh, atoms, cell, input, kpts, sym, &
                                        noco, nococonv, stars, enpara, fmpi, vtot, eig_id, &
                                        radfun, distk, kdiff, nntot_w90, jspin, &
-                                       l_wannierlib_spinors, amn, mmn, vacuum, results%ef)
+                                       l_wannierlib_spinors, amn, mmn, vacuum, results%ef, &
+                                       nw_atom)
+
+         !> Carry the measurement to the export layer, which otherwise has only the
+         !> <wannierproj> list to count atoms from. ACCUMULATED over the spin loop,
+         !> not assigned: a collinear jspins=2 run wannierises each channel against
+         !> the same num_wann and the channels do not agree on where the functions
+         !> sit -- measured on MnTe, 5 5 3 3 against 6 5 2 3 -- so the per-atom
+         !> total is a sum over channels and not one channel stretched to fit.
+         IF (ALLOCATED(nw_atom)) THEN
+            IF (.NOT. ALLOCATED(wl%nw_atom)) THEN
+               ALLOCATE (wl%nw_atom(SIZE(nw_atom)), source=0)
+            ELSE IF (SIZE(wl%nw_atom) /= SIZE(nw_atom)) THEN
+               CALL juDFT_error('wannierlib: the spin channels measured a different '// &
+                                'number of atoms', calledby='wannierlib_main')
+            END IF
+            wl%nw_atom = wl%nw_atom + nw_atom
+         END IF
 
          ! amn was filled only on each rank's distk slice (zeros elsewhere) -> sum to the full set
          CALL wannierlib_reduce_amn(fmpi, amn)
