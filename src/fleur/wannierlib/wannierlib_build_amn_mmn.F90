@@ -98,7 +98,8 @@ CONTAINS
       TYPE(t_proj_select)  :: sel
       COMPLEX, ALLOCATABLE :: c_sel(:, :)
       REAL,    ALLOCATABLE :: eig_sel(:)
-      LOGICAL :: l_sel
+      LOGICAL :: l_sel, l_derive
+      COMPLEX, ALLOCATABLE :: c_all(:, :, :), v_sel(:, :)
       INTEGER :: n_pass_sel, n_shells
 
       ! calculate the  matrices for all k-points
@@ -126,15 +127,31 @@ CONTAINS
                                    source=CMPLX(0.0, 0.0))
       END IF
 
-      !> <projections from="rho"/> is read but nothing acts on it yet: what this commit
-      !> adds only MEASURES. The channel density matrix of the fixed s,p,d,f set is built
-      !> alongside the amn and reported, and the amn itself is untouched, so no Omega can
-      !> move. What reads the spectrum comes in the commits that follow.
-      !> Its accumulator lives out here for the same reason ovl_chk's does: a k and its
-      !> eigenvalues are needed in the same sum.
+      !> The channel density matrix of the fixed s,p,d,f set: the columns of A_mn are
+      !> its heaviest eigenvectors. Its accumulator lives out here for the same reason
+      !> ovl_chk's does: a k and its eigenvalues belong in the same sum.
       !> Collinear only for now: a spinor channel carries spin, so building C from one
       !> component alone would report a rho that is half the problem, and quietly.
-      l_sel = (this%num_bands > this%num_wann) .AND. (.NOT. l_wannierlib_spinors)
+      !> <projections from="rho"/>: the amn columns are the heaviest hybrids of the channel
+      !> density matrix. How MANY there are was already settled -- by the <wannierproj>
+      !> list if one was written, otherwise by the frozen window and the shells -- and what
+      !> is left is WHICH channel combinations they are. The two sources do not contradict
+      !> each other, so giving both is allowed and useful: it is how the count can be held
+      !> fixed while the trial functions change, which is the only way to measure what they
+      !> are worth.
+      l_derive = this%l_proj_from_rho
+
+      !> Not on a spinor run yet: C is built from one component at a time below, so rho
+      !> would be half the sum and the columns would be built from it without saying so.
+      IF (l_derive .AND. l_wannierlib_spinors) CALL juDFT_error( &
+         'wannierlib: <projections from="rho"/> does not run on a spinor calculation yet', &
+         hint='run it collinearly, or write a <wannierproj> list for the spinor case', &
+         calledby='wannierlib_build_amn_mmn')
+
+      !> l_derive forces the selector on even when there is nothing to disentangle: with
+      !> num_bands == num_wann there is no subspace to choose, but rho is still what says
+      !> which channels the functions are made of.
+      l_sel = ((this%num_bands > this%num_wann) .OR. l_derive) .AND. (.NOT. l_wannierlib_spinors)
       n_pass_sel = 0
       IF (l_sel) THEN
          CALL sel%init(atoms, sym, this%num_bands, this%dis_froz_min, this%dis_froz_max, &
@@ -145,11 +162,23 @@ CONTAINS
          !> the run walks on into build_c holding a selector with nothing built and dies
          !> on an internal message naming no cause anyone can act on. Reached from a
          !> <wannierproj> list with numBands above num_wann and no <disentanglement>.
-         IF (.NOT. sel%active) l_sel = .FALSE.
+         IF (.NOT. sel%active) THEN
+            IF (l_derive) CALL juDFT_error( &
+               'wannierlib: <projections from="rho"/> has no frozen window to work from', &
+               hint='state disFrozMin and disFrozMax in <disentanglement>, or leave '// &
+                    '<disentanglement> out so that every band of the window counts', &
+               calledby='wannierlib_build_amn_mmn')
+            l_sel = .FALSE.
+         END IF
       END IF
       IF (l_sel) THEN
          ALLOCATE (c_sel(this%num_bands, sel%n_chan), source=CMPLX(0.0, 0.0))
          ALLOCATE (eig_sel(this%max_band), source=0.0)
+         !> C of every k this rank owns, kept so the contraction after the loop costs no
+         !> second pass over the eigenvectors. One k slice wide, not the whole mesh: the
+         !> amn can afford the full mesh because it is num_wann columns, this is n_chan.
+         IF (l_derive) ALLOCATE (c_all(this%num_bands, sel%n_chan, MAX(nk_local, 1)), &
+                                 source=CMPLX(0.0, 0.0))
       END IF
 
       jspin_rad_done = -1
@@ -187,6 +216,7 @@ CONTAINS
             !> its own and the spin block is reached by row offset further down.
             irec = MERGE(1, jspin_comp, noco%l_noco)
 
+            IF (.NOT. l_derive) &
             CALL wannierlib_amn(this, atoms, kpts, ikpt, radfun, abc_p(jspin_comp, :), l_wannierlib_spinors, jspin_comp, jspin_rad, amn(:, :, ikpt))
 
             !> The selector builds its own C from abc_p rather than reading the amn: the
@@ -200,6 +230,9 @@ CONTAINS
                !> The states of this k are counted here and only here.
                CALL sel%add_kpoint(c_sel, eig_sel(this%min_band:this%max_band), &
                                    1.0 / REAL(kpts%nkptf), .TRUE.)
+               !> ik_local has not been advanced for this k yet -- it is bumped further down,
+               !> where the mmn needs it -- so this is the slot this k is about to take.
+               IF (l_derive) c_all(:, :, ik_local + 1) = c_sel
             END IF
 
             !> One k is enough for an invariant: it tests the regions, not the mesh.
@@ -266,6 +299,20 @@ CONTAINS
             END IF
          END IF
 
+         !> A_mn = <psi_m|g_v> with |g_v> = sum_mu V(mu,v)|g_mu>: C contracted with the
+         !> num_wann heaviest hybrids of rho. Only rank 0 diagonalised -- reporting is what
+         !> does it -- so V is sent to the others first.
+         IF (l_derive) THEN
+            CALL sel%bcast_vec(fmpi%mpi_comm, fmpi%isize, fmpi%irank)
+            v_sel = sel%trial(this%num_wann)
+            ik_local = 0
+            DO ikpt = 1, kpts%nkptf
+               IF (distk(ikpt) /= fmpi%irank) CYCLE
+               ik_local = ik_local + 1
+               amn(:, :, ikpt) = MATMUL(c_all(:, :, ik_local), v_sel)
+            END DO
+            DEALLOCATE (c_all, v_sel)
+         END IF
          DEALLOCATE (c_sel, eig_sel)
       END IF
 
