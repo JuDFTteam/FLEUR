@@ -41,6 +41,8 @@ MODULE m_wannierlib_build_amn_mmn
    USE m_melem_ujugaunt
    USE m_wannierlib_amn
    USE m_wannierlib_mmnkb
+   USE m_wannierlib_proj_select, ONLY: t_proj_select
+   USE m_eig66_io, ONLY: read_eig
 #ifdef CPP_MPI
    USE mpi
 #endif
@@ -54,7 +56,7 @@ CONTAINS
    SUBROUTINE wannierlib_build_amn_mmn(this, manifold, bmesh, atoms, cell, input, kpts, sym, &
                                        noco, nococonv, stars, enpara, fmpi, vtot, eig_id, &
                                        radfun, distk, kdiff, nntot_w90, jspin, &
-                                       l_wannierlib_spinors, amn, mmn, vacuum)
+                                       l_wannierlib_spinors, amn, mmn, vacuum, ef)
       TYPE(t_wannierlib_wannierize), INTENT(IN) :: this
       TYPE(t_wgauge_manifold), INTENT(IN) :: manifold
       TYPE(t_wgauge_bmesh),    INTENT(IN) :: bmesh
@@ -71,6 +73,7 @@ CONTAINS
       TYPE(t_mpi),      INTENT(IN) :: fmpi
       TYPE(t_potden),   INTENT(IN) :: vtot
       INTEGER,          INTENT(IN) :: eig_id
+      REAL,             INTENT(IN) :: ef   !> only so the selector can report in eV from E_F
       TYPE(t_radfun),   INTENT(IN) :: radfun(:)
       INTEGER, INTENT(IN) :: distk(:)          !> (nkptf) owning rank of each k
       REAL,    INTENT(IN) :: kdiff(:, :)
@@ -81,7 +84,7 @@ CONTAINS
       COMPLEX, ALLOCATABLE, INTENT(OUT) :: mmn(:, :, :, :)  !> (nb, nb, nntot, nk_loc)
 
       INTEGER :: ikpt, ib, ierr, irec, ik_local, nk_local
-      INTEGER :: jspin_comp, jspin_rad, jspin_rad_done
+      INTEGER :: jspin_comp, jspin_rad, jspin_rad_done, isp_c
       INTEGER, ALLOCATABLE :: ev_list(:)
       COMPLEX, ALLOCATABLE :: ujug(:, :, :, :, :, :)
       TYPE(t_lapw) :: lapw
@@ -91,6 +94,11 @@ CONTAINS
       TYPE(t_melem_vacabc) :: vac_chk
       TYPE(t_spinor_layout) :: layout_chk
       LOGICAL :: l_chk
+      TYPE(t_proj_select)  :: sel
+      COMPLEX, ALLOCATABLE :: c_sel(:, :)
+      REAL,    ALLOCATABLE :: eig_sel(:)
+      LOGICAL :: l_sel
+      INTEGER :: n_pass_sel
 
       ! calculate the  matrices for all k-points
       ALLOCATE (amn(this%num_bands, this%num_wann, kpts%nkptf), stat=ierr, source=cmplx(0.0, 0.0))
@@ -117,10 +125,38 @@ CONTAINS
                                    source=CMPLX(0.0, 0.0))
       END IF
 
+      !> <projections from="rho"/> is read but nothing acts on it yet: what this commit
+      !> adds only MEASURES. The channel density matrix of the fixed s,p,d,f set is built
+      !> alongside the amn and reported, and the amn itself is untouched, so no Omega can
+      !> move. What reads the spectrum comes in the commits that follow.
+      !> Its accumulator lives out here for the same reason ovl_chk's does: a k and its
+      !> eigenvalues are needed in the same sum.
+      !> Collinear only for now: a spinor channel carries spin, so building C from one
+      !> component alone would report a rho that is half the problem, and quietly.
+      l_sel = (this%num_bands > this%num_wann) .AND. (.NOT. l_wannierlib_spinors)
+      n_pass_sel = 0
+      IF (l_sel) THEN
+         CALL sel%init(atoms, sym, this%num_bands, this%dis_froz_min, this%dis_froz_max, &
+                       ef, jspin, this%num_bands == this%num_wann)
+         !> init can switch the selector off by itself -- an empty frozen window, or one
+         !> that was never filled in -- and it prints why when it does. Everything below
+         !> is gated on l_sel, which was decided from the counts alone, so without this
+         !> the run walks on into build_c holding a selector with nothing built and dies
+         !> on an internal message naming no cause anyone can act on. Reached from a
+         !> <wannierproj> list with numBands above num_wann and no <disentanglement>.
+         IF (.NOT. sel%active) l_sel = .FALSE.
+      END IF
+      IF (l_sel) THEN
+         ALLOCATE (c_sel(this%num_bands, sel%n_chan), source=CMPLX(0.0, 0.0))
+         ALLOCATE (eig_sel(this%max_band), source=0.0)
+      END IF
+
       jspin_rad_done = -1
       DO jspin_comp = MERGE(1, jspin, l_wannierlib_spinors), MERGE(2, jspin, l_wannierlib_spinors)
          ! jspin_comp = the eig record (spinor up/down); jspin_rad = the radial index.
          jspin_rad = radial_slot(radfun, jspin_comp)
+         n_pass_sel = n_pass_sel + 1
+         IF (l_sel) CALL sel%radial(atoms, radfun, jspin_rad)
          !> These depend on the radial set and on nothing else in this loop. With a single
          !> potential both spinor components read the same set, so the second pass would
          !> rebuild an identical array -- and it is the largest thing built here, lm by lm
@@ -148,6 +184,19 @@ CONTAINS
             irec = MERGE(1, jspin_comp, noco%l_noco)
 
             CALL wannierlib_amn(this, atoms, kpts, ikpt, radfun, abc_p(jspin_comp, :), l_wannierlib_spinors, jspin_comp, jspin_rad, amn(:, :, ikpt))
+
+            !> The selector builds its own C from abc_p rather than reading the amn: the
+            !> amn carries only the channels <wannierproj> asked for, and the channel set
+            !> here is s,p,d,f whatever the run selected. The eigenvalues come from the
+            !> eigenvector file at the parent point, the way wannierlib_cf reads them.
+            IF (l_sel .AND. n_pass_sel == 1) THEN
+               eig_sel = 0.0
+               CALL read_eig(eig_id, kpts%bkp(ikpt), jspin_comp, eig=eig_sel)
+               CALL sel%build_c(atoms, abc_p(jspin_comp, :), c_sel, 1)
+               !> The states of this k are counted here and only here.
+               CALL sel%add_kpoint(c_sel, eig_sel(this%min_band:this%max_band), &
+                                   1.0 / REAL(kpts%nkptf), .TRUE.)
+            END IF
 
             !> One k is enough for an invariant: it tests the regions, not the mesh.
             IF (ikpt == 1 .AND. l_chk) THEN
@@ -178,6 +227,18 @@ CONTAINS
          END DO
 
       END DO
+
+      IF (l_sel) THEN
+         CALL sel%reduce(fmpi%mpi_comm, fmpi%isize)
+         !> On rank 0 alone: diagonalising everywhere would be isize copies of the same
+         !> zheev with all but one thrown away -- and the concurrent MKL calls change the
+         !> thread split, which moves rank 0's own eigenvectors by roundoff.
+         IF (fmpi%irank == 0) THEN
+            CALL sel%diagonalise()
+            CALL sel%report()
+         END IF
+         DEALLOCATE (c_sel, eig_sel)
+      END IF
 
       IF (l_chk) THEN
          IF (input%film) CALL melem_overlap_identity_report(ovl_novac, 1, l_vac=.FALSE.)

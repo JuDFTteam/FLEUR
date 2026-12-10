@@ -262,7 +262,7 @@ CONTAINS
          CALL wannierlib_build_amn_mmn(wl, manifold, bmesh, atoms, cell, input, kpts, sym, &
                                        noco, nococonv, stars, enpara, fmpi, vtot, eig_id, &
                                        radfun, distk, kdiff, nntot_w90, jspin, &
-                                       l_wannierlib_spinors, amn, mmn, vacuum)
+                                       l_wannierlib_spinors, amn, mmn, vacuum, results%ef)
 
          ! amn was filled only on each rank's distk slice (zeros elsewhere) -> sum to the full set
          CALL wannierlib_reduce_amn(fmpi, amn)
