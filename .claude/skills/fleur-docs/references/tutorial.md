@@ -1,11 +1,15 @@
 # (d) Tutorial — interactive Jupyter notebook
 
 Shows the feature on a small system that a learner runs in the FLEUR tutorial container
-(`judft/future` image: `fleur_MPI`, `inpgen`, masci-tools, bash kernel, `OMP_NUM_THREADS=2`, a
+(`judft/future` image: `fleur_MPI`, `pyfleur`, `inpgen` (pyfleur's emulation), masci-tools, bash kernel, `OMP_NUM_THREADS=2`, a
 few cores). Aim for at most a few minutes per FLEUR cell. Leave it out when no small system
 shows the feature, or when it only repeats an existing tutorial (extend that one instead).
 
-## Placement in `fleur_tutorial_container` (branch `master`)
+## Placement in `tutorial/` of www.flapw.de (branch `develop`)
+
+The notebooks are in the www.flapw.de worktree of the documentation (section 4 of `SKILL.md`),
+not in fleur_tutorial_container, which only builds the image from them. Paths below are relative
+to the top of that worktree.
 
 - Chapter: `1.BasicFLEUR` (codes F1…), `2.Magnetism` (MA1…), `3.AdvancedTopics` (A1…).
   Take the next free code: `ls tutorial/<chapter>/`.
@@ -45,7 +49,7 @@ Python cells run in the notebook directory, so they open files as `<System>/band
 - **Cells**: plain shell commands (bash kernel, no `!` or `%%bash`), one action per code cell. A
   markdown cell before each code cell says what it does and why. The cell after it says what to
   look at in the output.
-- **Admonitions** (MyST, converted for the website by `convert_admonition.pl`):
+- **Admonitions** (MyST, converted for the website by `convert_admonition.py`):
   ```` ```{attention} ```` for input changes, ```` ```{warning} ```` for runtime or reduced
   parameters, ```` ```{hint} ```` and ```` ```{note} ````. Do not nest fenced blocks inside an
   admonition unless the outer fence is longer (four backticks).
@@ -53,15 +57,15 @@ Python cells run in the notebook directory, so they open files as `<System>/band
   `check_notebook.py --execute` can verify it):
   - Attribute values: `fleur_MPI -xmlXPath "/fleurInput/<path>/@<attr>=<value>"`. Several
     settings are separated by `:`. This only affects that run, the element **and the attribute**
-    must already exist in `inp.xml` (a missing attribute makes FLEUR segfault; inpgen omits many
+    must already exist in `inp.xml` (a missing attribute makes FLEUR segfault; the generator omits many
     optional ones such as `bandDOS/@orbcomp`), and path and value are each limited to 100
     characters.
   - Persistent changes or new elements: a visible `sed -i` (or heredoc) in the cell, followed by
     `grep` showing the result.
   - In an ```` ```{attention} ```` block, also say which XPaths change, so readers learn the input
     and could edit `inp.xml` by hand.
-- **Small**: one or two atoms, a coarse k-mesh via `&kpt div1=...` in the inpgen input or
-  `inpgen -inp.xml -kpt grid=n,n,n`, few iterations, or a shipped `cdn.hdf` to skip the SCF.
+- **Small**: one or two atoms, a coarse k-mesh via `&kpt div1=...` in the inpgen-format input,
+  `pyfleur inpgen -k grid=n,n,n` or `pyfleur kpoints grid=n,n,n`, few iterations, or a shipped `cdn.hdf` to skip the SCF.
   Mention in a ```` ```{warning} ```` that parameters are reduced.
 - **Results**: inspect with `grep`, `xmllint --xpath`, `masci-tools plot ...` or a helper script.
   State the value the reader should see: the number from your own execution, not an invented one.
@@ -72,7 +76,7 @@ Python cells run in the notebook directory, so they open files as `<System>/band
 ## Verify
 
 ```bash
-python3 $SK/check_notebook.py <nb> --www <www-worktree>        # structure, links, registration
+python3 $SK/check_notebook.py <nb>                             # structure, links, registration (--www: the worktree it is in)
 python3 $SK/check_notebook.py <nb> --execute --build-dir <fleur>/build.debug \
         --python <scratch>/nbenv/bin/python --workdir <scratch>
 ```
@@ -101,7 +105,8 @@ timeout.
 Write `sed -i` in GNU syntax (`sed -i 's|...|...|'`), as the container runs Linux. It also runs
 here only if the `sed` on PATH is GNU sed.
 
-`--execute` runs a copy. `fleur_MPI`, `fleur` and `inpgen` are mapped to the build directory, the
+`--execute` runs a copy. `fleur_MPI` and `fleur` are mapped to the build directory; `pyfleur` and
+`inpgen` (pyfleur's emulation, which replaces FLEUR's own inpgen) are taken from PATH. The
 stack limit is raised, and personal Jupyter config is ignored. The executed copy is kept for
 inspection; take the expected values in the text from it. Exit code 2 means execution was skipped.
 Say so to the user rather than claiming the notebook was tested.

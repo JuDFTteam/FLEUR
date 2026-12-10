@@ -1,6 +1,6 @@
 ---
 name: fleur-docs
-description: Write the user documentation for a FLEUR feature - up to four separate documents - and deliver them as merge requests. (a) FLEUR-specific theory, (b) a howto with steps, input and expected output, and (c) a concise input/output reference go to the www.flapw.de repo (MR into develop); (d) an interactive Jupyter tutorial goes to fleur_tutorial_container (MR into master). Use whenever a change is user-visible (new or changed inp.xml input, new output in out.xml, files or HDF5, new command-line option) and before such work is called finished; when asked to document a feature or write a tutorial; or to turn a draft in the fleur repo's docs/ into proper site pages.
+description: Write the user documentation for a FLEUR feature - up to four separate documents - and deliver them as merge requests. (a) FLEUR-specific theory, (b) a howto with steps, input and expected output, and (c) a concise input/output reference and (d) an interactive Jupyter tutorial all go to the www.flapw.de repo, the single source of the FLEUR documentation (one MR into develop). Use whenever a change is user-visible (new or changed inp.xml input, new output in out.xml, files or HDF5, new command-line option) and before such work is called finished; when asked to document a feature or write a tutorial; or to turn a draft in the fleur repo's docs/ into proper site pages.
 ---
 
 # FLEUR user documentation
@@ -13,9 +13,10 @@ documents, each with one job, and puts them where FLEUR users look:
 | a) Theory | FLEUR-specific background only: representation, conventions, approximations | www.flapw.de `docs/documentation/Theory/<topic>.md`, nav "Theoretical background" |
 | b) Howto | steps of the calculation, required input, expected output, example | www.flapw.de `docs/documentation/Calculations/<feature>.md`, nav "Basic calculations" or "Expert knowledge and troubleshooting" |
 | c) Reference | terse tables: every input attribute, every output file/tag/dataset | www.flapw.de `docs/documentation/Reference/<feature>Setup.md`, nav "Reference" |
-| d) Tutorial | interactive notebook on a small system | fleur_tutorial_container `tutorial/<chapter>/<code>/<Name>.ipynb` |
+| d) Tutorial | interactive notebook on a small system | www.flapw.de `tutorial/<chapter>/<code>/<Name>.ipynb` |
 
-The site layout under `docs/` on `develop`:
+www.flapw.de is the only source of the user documentation of FLEUR and its ecosystem, and of the
+tutorial notebooks (formerly in fleur_tutorial_container). Its layout on `develop`:
 
 | Directory | Holds | Use for feature docs? |
 |---|---|---|
@@ -24,6 +25,8 @@ The site layout under `docs/` on `develop`:
 | `documentation/Reference/` | reference pages, `referenceOverview.md`, `references.md` (literature) | yes, kind c |
 | `documentation/` (top level) | overview, quick start, installation, running, `expertKnowledge.md`, `schema.md` | no |
 | `home/`, `examples/`, `unused/`, `index.md` | home pages, old tutorials, retired pages | no |
+| `ecosystem/<component>/`, `documentation/AiiDA/` | documentation of fleur-install, pyfleur, fleur-project, fleurbox, Fleurapp and aiida-fleur (written here, the repositories only point to it) | no, unless the feature changes how a component is used |
+| `../tutorial/` (top level, outside `docs/`) | the tutorial notebooks, one directory per chapter with `Outline.ipynb`; the CI makes the pages of `examples/future/` from them | kind d |
 
 Detailed rules and a skeleton for each kind are in `references/theory.md`, `references/howto.md`,
 `references/reference.md` and `references/tutorial.md`. Read the matching file before writing
@@ -73,7 +76,7 @@ positions. Wait for confirmation before writing.
 Look before writing, so you extend pages instead of duplicating them:
 
 ```bash
-grep -rli '<feature words>\|<new xml names>' <www>/docs/documentation/ <www>/docs/unused/ <tutorials>/tutorial/
+grep -rli '<feature words>\|<new xml names>' <www>/docs/documentation/ <www>/docs/unused/ <www>/tutorial/
 ls <fleur>/docs/                                   # drafts, e.g. wannierlib.md, densityMatrixDOS.md
 ```
 
@@ -103,25 +106,21 @@ Never invent attribute names, defaults, numbers, plots or DOIs. If the schema an
 disagree on a default, tell the user. The code wins in the docs, and the mismatch is a
 `fleur-bugfix` case.
 
-## 4. Set up worktrees in the two repos
+## 4. Set up a worktree of www.flapw.de
 
-Leave the user's clones and their working trees alone (they may have local work or an unfinished
-merge). Work in worktrees on a fresh branch:
+All documents, the tutorial notebook included, go to www.flapw.de. Leave the user's clone and its
+working tree alone (it may have local work or an unfinished merge). Work in a worktree on a fresh
+branch:
 
 ```bash
 WWW=${FLEUR_WWW_REPO:-<fleur>/../www.flapw.de}
-TUT=${FLEUR_TUTORIAL_REPO:-<fleur>/../fleur_tutorial_container}
 git -C $WWW fetch origin develop
 git -C $WWW worktree add -b docs/<feature> $WWW.worktrees/docs-<feature> origin/develop
-git -C $TUT fetch origin master
-git -C $TUT worktree add -b docs/<feature> $TUT.worktrees/docs-<feature> origin/master
 ```
 
-If a clone is missing, clone it next to the fleur checkout
-(`glab repo clone fleur/www.flapw.de`, `glab repo clone fleur/fleur_tutorial_container`).
-Only create the worktrees the selection needs.
+If the clone is missing, clone it next to the fleur checkout (`glab repo clone fleur/www.flapw.de`).
 
-Facts about the target repos:
+Facts about the target repo:
 
 - **www.flapw.de** (`fleur/www.flapw.de`, project id 1018). `develop` holds the complete site:
   `docs/`, `mkdocs.yml`, the theme (`web_scheme/`), the schema browser (`fleurinput-xml/`) and the
@@ -134,10 +133,17 @@ Facts about the target repos:
   (paths relative to `docs/`, in reading order). It copies all PNGs of
   `docs/documentation/*/` into **one flat directory**, so an image name must be unique across
   `Theory/`, `Calculations/` and `Reference/`.
-- **fleur_tutorial_container** (`fleur/fleur_tutorial_container`, project id 1102). `master` is
-  the maintained branch; CI publishes it as the `judft/future:latest` image.
-- `www.flapw.de/tutorial_to_webpage.pl` converts each chapter's `Outline.ipynb` entries to site
-  pages. That is why the Outline line format matters.
+- **Tutorial**: the notebooks are in `tutorial/` of www.flapw.de (`develop`). The CI converts
+  each chapter's `Outline.ipynb` entries to site pages with `tutorial_to_webpage.pl` (and
+  `convert_admonition.py`). That is why the Outline line format matters. When `tutorial/` changes
+  on `develop`, the CI also starts the pipeline of `master` of fleur_tutorial_container (project id
+  1102), which builds the `judft/future:latest` image from `tutorial/` of `develop` (build
+  arguments `TUTORIAL_REPO`/`TUTORIAL_REF` take another branch). fleur_tutorial_container holds no
+  notebooks any more: never add a notebook there.
+- **Ecosystem documentation**: the pages of fleur-install, pyfleur, fleur-project, fleurbox and
+  Fleurapp are in `docs/ecosystem/<component>/`, those of aiida-fleur in `docs/documentation/AiiDA/`.
+  They are written here, not copied from the repositories; `scripts/update_ecosystem_docs.py` adds
+  menu entries for new pages there.
 
 ## 5. Write the documents
 
@@ -173,7 +179,7 @@ Rules for all pages:
 
 ```bash
 python3 $SK/check_pages.py $WWW.worktrees/docs-<feature>          # all changed pages vs origin/develop
-python3 $SK/check_notebook.py <nb> --www $WWW.worktrees/docs-<feature>
+python3 $SK/check_notebook.py $WWW.worktrees/docs-<feature>/tutorial/<chapter>/<code>/<Name>.ipynb --www $WWW.worktrees/docs-<feature>
 python3 $SK/check_notebook.py <nb> --execute --build-dir <fleur>/build.debug \
         --python <scratch>/nbenv/bin/python --workdir <scratch>
 ```
@@ -197,49 +203,44 @@ python3 $SK/check_notebook.py <nb> --execute --build-dir <fleur>/build.debug \
   pages. Open `<scratch>/site/documentation/<Section>/<page>/index.html` to check the math and
   tables.
 
-## 7. Deliver: commit, then push and open MRs only after the user says so
+## 7. Deliver: commit, then push and open the MR only after the user says so
 
 Commit in each worktree. Use an imperative subject that names the feature, and a body that lists
 the pages and the fleur commit or MR they document. Keep it under 300 words, with no AI co-author
 line.
 
 ```bash
-git -C $WWW.worktrees/docs-<feature> add -A docs/documentation mkdocs.yml latex/include.list && git -C ... commit
-git -C $TUT.worktrees/docs-<feature> add -A tutorial && git -C ... commit
+git -C $WWW.worktrees/docs-<feature> add -A docs/documentation mkdocs.yml latex/include.list tutorial && git -C ... commit
 ```
 
 Show the user the file list (`git show --stat`) and the selection of documents. **Pushing and
-opening MRs is visible to all FLEUR developers, so ask first**, every time:
+opening an MR is visible to all FLEUR developers, so ask first**, every time:
 
 ```bash
 git -C $WWW.worktrees/docs-<feature> push -u origin docs/<feature>
 glab mr create -R iffgit.fz-juelich.de/fleur/www.flapw.de --source-branch docs/<feature> \
     --target-branch develop --title "Document <feature>" --description "$(cat <body-file>)"
-git -C $TUT.worktrees/docs-<feature> push -u origin docs/<feature>
-glab mr create -R iffgit.fz-juelich.de/fleur/fleur_tutorial_container --source-branch docs/<feature> \
-    --target-branch master --title "Tutorial <code>: <title>" --description "$(cat <body-file>)"
 ```
 
-Check the target branches right after creating the MRs; the www.flapw.de MR must target `develop`
-(a wrong target is easy to miss because `master` is that project's default):
+Check the target branch right after creating the MR; it must be `develop` (a wrong target is easy
+to miss because `master` is that project's default):
 
 ```bash
 glab mr view docs/<feature> -R iffgit.fz-juelich.de/fleur/www.flapw.de -F json | jq -r .target_branch   # develop
 glab mr update docs/<feature> -R iffgit.fz-juelich.de/fleur/www.flapw.de --target-branch develop   # if not
 ```
 
-The www.flapw.de MR description lists:
+The MR description lists:
 
 - the new and changed pages, their nav positions and `latex/include.list` entries
+- the tutorial notebook and its `Outline.ipynb` entry, if there is one; note that its "Learn more"
+  links use the new site layout (`documentation/<Section>/<page>/`) and resolve under `/rel/` once
+  the release in `rel` is built from the new structure (until then under
+  `https://www.flapw.de/develop/`)
 - the fleur commit or MR being documented
-- a link to the tutorial MR
 
-The tutorial MR description notes that its "Learn more" links use the new site layout
-(`documentation/<Section>/<page>/`) and resolve under `/rel/` once the release in `rel` is built
-from the new structure. Until then they work under `https://www.flapw.de/develop/`.
-
-Report the MR URLs. Keep the worktrees until the MRs are merged, since review comments are
-addressed there. Remove them when the user says the MRs are merged:
+Report the MR URL. Keep the worktree until the MR is merged, since review comments are addressed
+there. Remove it when the user says the MR is merged:
 `git -C $WWW worktree remove $WWW.worktrees/docs-<feature>`.
 
 ## Checklist
@@ -248,11 +249,11 @@ addressed there. Remove them when the user says the MRs are merged:
 - [ ] Selection of a–d agreed with the user, with page names and nav positions
 - [ ] Existing pages and drafts checked; existing pages extended where they fit
 - [ ] Every name, default, unit and number traced to schema, parser, writer, test or a real run
-- [ ] Worktrees on `docs/<feature>` from `origin/develop` (site) and `origin/master` (tutorial)
+- [ ] Worktree of www.flapw.de on `docs/<feature>` from `origin/develop` (pages and tutorial)
 - [ ] Pages in `Theory/`, `Calculations/` or `Reference/`; in `mkdocs.yml` nav and `latex/include.list`; cross-linked
 - [ ] Image names unique across `docs/documentation/`; `check_pages.py` without errors or schema warnings
-- [ ] Notebook registered in `Outline.ipynb`; `check_notebook.py` clean; executed (or skip reported); outputs cleared
-- [ ] Commits made; pushed and MRs opened only after the user agreed
-- [ ] www.flapw.de MR targets `develop` (checked with `glab mr view`), tutorial MR targets `master`
+- [ ] Notebook in `tutorial/` of the worktree, registered in `Outline.ipynb`; `check_notebook.py` clean; executed (or skip reported); outputs cleared
+- [ ] Commit made; pushed and MR opened only after the user agreed
+- [ ] www.flapw.de MR targets `develop` (checked with `glab mr view`)
 - [ ] MR description lists pages, nav and `include.list` entries, and the documented fleur change
-- [ ] User told: documents written, checks run (and skipped), MR URLs
+- [ ] User told: documents written, checks run (and skipped), MR URL

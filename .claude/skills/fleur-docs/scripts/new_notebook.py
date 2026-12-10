@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create a tutorial notebook skeleton in the fleur_tutorial_container layout.
+"""Create a tutorial notebook skeleton in the layout of the FLEUR tutorial (tutorial/ of www.flapw.de).
 
   new_notebook.py tutorial/3.AdvancedTopics/A9/DensityMatrix.ipynb --title "Band-resolved density matrices" \
       --system Cu --input inp_Cu.txt --objective "..." --objective "..." \
@@ -65,8 +65,8 @@ def skeleton(args):
              "TODO: what the feature computes and why it is useful; link the theory page if there is one." % (args.title, objectives)),
         cell("code", "\n".join(setup) or "ls", sos),
         cell("markdown", "## Setting up the calculation\n\n"
-             "TODO: explain the inpgen input above, then generate inp.xml."),
-        cell("code", ("inpgen -f %s" % args.input) if args.input else "inpgen -f TODO", sos),
+             "TODO: explain the structure input above, then generate inp.xml with pyfleur."),
+        cell("code", ("pyfleur inpgen %s" % args.input) if args.input else "pyfleur inpgen TODO", sos),
         cell("markdown", "```{attention} Modify inp.xml\n"
              "TODO: list the changes as XPaths, e.g. set `/fleurInput/output/@dos` to `T`.\n```\n\n"
              "## Running FLEUR\n\nTODO: what this run does and how long it takes."),
@@ -123,7 +123,7 @@ def main():
     p.add_argument("--kernel", choices=sorted(KERNELS), default="bash",
                    help="bash (default); sos when Python plotting cells are needed")
     p.add_argument("--system", help="input subfolder next to the notebook, e.g. Cu")
-    p.add_argument("--input", help="inpgen input file inside --system, e.g. inp_Cu.txt")
+    p.add_argument("--input", help="structure file for 'pyfleur inpgen' inside --system, e.g. inp_Cu.txt (inpgen format) or Cu.cif")
     p.add_argument("--objective", action="append", default=[])
     p.add_argument("--docs", action="append", default=[], help="www.flapw.de page as <Section>/<page>, e.g. Calculations/dos (path under docs/documentation without .md)")
     p.add_argument("--register", action="store_true", help="add the entry to the chapter Outline.ipynb")

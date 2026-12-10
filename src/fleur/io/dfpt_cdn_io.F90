@@ -30,15 +30,36 @@ contains
 
    function dfptDensityArchiveName(kind, iQ, iDtype, iDir) result(archiveName)
       !! Archive name /dfpt/<kind>/q_NNNNNN_b_NNN_j_N of one density perturbation.
+      !! Only the indices passed appear in the name.
 
-      character(len=*), intent(in) :: kind
-      integer,          intent(in) :: iQ, iDtype, iDir
-      character(len=64)            :: archiveName
+      character(len=*),  intent(in) :: kind
+      integer, optional, intent(in) :: iQ, iDtype, iDir
+      character(len=64)             :: archiveName
 
-      if (iQ < 0 .or. iQ > 999999 .or. iDtype < 0 .or. iDtype > 999 .or. iDir < 0 .or. iDir > 9) then
-         call judft_error("DFPT perturbation index out of range for the archive name.", calledby="dfptDensityArchiveName")
+      character(len=32) :: indices
+      character(len=9)  :: part
+      logical           :: l_bad
+
+      l_bad = .false.
+      if (present(iQ))     l_bad = iQ < 0 .or. iQ > 999999
+      if (present(iDtype)) l_bad = l_bad .or. iDtype < 0 .or. iDtype > 999
+      if (present(iDir))   l_bad = l_bad .or. iDir < 0 .or. iDir > 9
+      if (l_bad) call judft_error("DFPT perturbation index out of range for the archive name.", calledby="dfptDensityArchiveName")
+
+      indices = ''
+      if (present(iQ)) then
+         write(part, '(a,i6.6)') '_q_', iQ
+         indices = trim(indices)//part
       end if
-      write(archiveName, '(a,i6.6,a,i3.3,a,i1)') '/dfpt/'//trim(kind)//'/q_', iQ, '_b_', iDtype, '_j_', iDir
+      if (present(iDtype)) then
+         write(part, '(a,i3.3)') '_b_', iDtype
+         indices = trim(indices)//part
+      end if
+      if (present(iDir)) then
+         write(part, '(a,i1)') '_j_', iDir
+         indices = trim(indices)//part
+      end if
+      archiveName = '/dfpt/'//trim(kind)//'/'//indices(2:)
    end function dfptDensityArchiveName
 
    integer function dfptArchiveType(noco)

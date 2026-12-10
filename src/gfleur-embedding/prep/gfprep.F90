@@ -118,7 +118,13 @@ CONTAINS
       END DO
       kgrid = inp%kgrid
       IF (ANY(kgrid < 1)) kgrid = b%fi%kpts%nkpt3(1:2)
-      CALL gfprep_kpts(lays, kgrid, .NOT. b%fi%noco%l_soc, kpts)
+      IF (LEN_TRIM(inp%kptsfile) > 0) THEN
+         CALL gfprep_kpts_file(TRIM(inp%kptsfile), kpts)
+      ELSE
+         IF (inp%soc_timerev .AND. b%fi%noco%l_soc) WRITE (*, "(a)") &
+            "gfprep: k-mesh reduced with time reversal and SOC: valid for non-magnetic systems only"
+         CALL gfprep_kpts(lays, kgrid, .NOT. b%fi%noco%l_soc .OR. inp%soc_timerev, kpts, inp%kfull)
+      END IF
 
       !per layer: inp.xml, re-read as gfleur does, convert and write
       DO i = 1, SIZE(geo)

@@ -50,6 +50,7 @@ CONTAINS
       ! Write spin-dependent forces
       l_problem = .FALSE. 
 
+      CALL timestart("force_w: output and convergence check")
       IF (fmpi%irank==0) THEN
          DO n = 1, atoms%ntype
             nat1 = atoms%firstAtom(n)
@@ -127,9 +128,13 @@ CONTAINS
          END IF
       END IF
 
+      CALL timestop("force_w: output and convergence check")
+
+      CALL timestart("force_w: bcast")
 #ifdef CPP_MPI
       CALL MPI_BCAST(l_forceConverged,1,MPI_LOGICAL,0,fmpi%mpi_comm,ierr)
 #endif
+      CALL timestop("force_w: bcast")
 
       IF (l_forceConverged.AND.input%l_f.AND.(input%f_level.GE.0).AND.(fmpi%irank==0)) THEN
          CALL rotate_forces(atoms%ntype,atoms%ntype,atoms%nat,sym%nop,results%tote,&

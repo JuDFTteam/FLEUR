@@ -47,8 +47,8 @@ feature:
   (`writeXMLElement*`, `openXMLElement*` calls of the feature's module).
 - **HDF5** (`banddos.hdf`, `greensf.hdf`, ...): dataset path, shape and index order, dtype,
   meaning, units. Take them from the writer (`h5dcreate_f`, `io_write_*` calls).
-- **Command-line options** of `fleur`/`inpgen` that belong to the feature (`fleur -h`,
-  `src/fleur/main/fleur_help.F90`).
+- **Command-line options** of `fleur` that belong to the feature (`fleur -h`,
+  `src/fleur/main/fleur_help.F90`), and the `pyfleur` options that generate its input.
 
 ## Format (match `greensFunctionSetup.md`, `ldaUSetup.md`, `dos-modes.md`)
 

@@ -121,8 +121,8 @@ MODULE m_checks
         CALL soc_sym(sym%nop,sym%mrot,noco%theta_inp,noco%phi_inp,cell%amat,socError)
         IF (ANY(socError)) THEN
            CALL juDFT_warn("Symmetry operations incompatible with spin quantization axis are present.",&
-                           hint="Recreate the input with inpgen while l_soc=T is set, so that the symmetry is &
-                                &reduced accordingly, or use the '-nosym' command line option of inpgen.",&
+                           hint="Reduce the symmetry for the SOC axis with 'pyfleur inpxml resymmetrize --soc <theta> <phi>', &
+                                &or remove it with 'pyfleur inpxml resymmetrize --symmetry none'.",&
                            calledby="check_input_switches")
         END IF
      END IF
@@ -131,7 +131,7 @@ MODULE m_checks
         IF (inplane_spin_sym_factor(sym,cell)<0.5.AND.ANY(ABS(SIN(noco%beta_inp(:atoms%ntype)))>1.0e-6)) THEN
            CALL juDFT_warn("Symmetry operations rotate the in-plane spin, the in-plane magnetization is projected out.",&
                            hint="Reduce the symmetry to the operations compatible with the magnetic structure, &
-                                &e.g. by using the '-nosym' command line option of inpgen.",&
+                                &e.g. with 'pyfleur inpxml resymmetrize --symmetry none'.",&
                            calledby="check_input_switches")
         END IF
      END IF
@@ -143,7 +143,7 @@ MODULE m_checks
         END IF
         if (input%film.and.noco%l_noco.and..not.sym%symor) &
            call judft_warn("Nonsymmorphic films are only tested for collinear calculations; the noncollinear case is not verified.",&
-                           hint="Proceed with caution, or use a symorphic setup (symor=T in inpgen).",&
+                           hint="Proceed with caution, or use a symmorphic setup ('pyfleur inpgen --symmetry symmorphic').",&
                            calledby="check_input_switches")
        maxpos=0.0;minpos=0.0
        DO n=1,atoms%ntype
@@ -161,7 +161,7 @@ MODULE m_checks
      END IF
      
      IF ((atoms%n_v.GT.0).AND.(sym%nop.GT.1)) THEN
-        CALL juDFT_error("LDA+V is incompatible to the usage of symmetries beyond the identity, but you have such symmetries.", hint="Please recreate your FLEUR input by using inpgen with the '-nosym' command line option.", calledby ="check_input_switches")
+        CALL juDFT_error("LDA+V is incompatible to the usage of symmetries beyond the identity, but you have such symmetries.", hint="Remove the symmetry with 'pyfleur inpxml resymmetrize --symmetry none'.", calledby ="check_input_switches")
      END IF
 
 #ifndef CPP_HDF
@@ -273,7 +273,7 @@ MODULE m_checks
       IF (noco%l_soc.AND.sym%nop>1) THEN
          CALL soc_sym(sym%nop,sym%mrot,field%b_theta,field%b_phi,cell%amat,symError)
          IF (ANY(symError)) CALL juDFT_warn("Symmetry operations incompatible with the B-field direction are present.",&
-            hint="Recreate the input with inpgen with reduced symmetry, or use the '-nosym' command line option of inpgen.",&
+            hint="Remove the symmetry with 'pyfleur inpxml resymmetrize --symmetry none'.",&
             calledby="check_bfield")
       END IF
 

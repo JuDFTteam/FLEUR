@@ -111,8 +111,10 @@ CONTAINS
          DO j = 1, nspins
             CALL s1mat_tmp(i, j)%init(.FALSE., lapwq%nv(i) + atoms%nlotot, lapw%nv(j) + atoms%nlotot, fmpi%sub_comm, MPIMAT_ROWCYCLIC)
             CALL h1mat_tmp(i, j)%init(s1mat_tmp(i, j))
-            !$acc enter data copyin(s1mat_tmp(i,j),h1mat_tmp(i,j))
-            !$acc enter data copyin(s1mat_tmp(i,j)%data_r,s1mat_tmp(i,j)%data_c,h1mat_tmp(i,j)%data_r,h1mat_tmp(i,j)%data_c)
+            !$acc enter data copyin(s1mat_tmp(i,j))
+            !$acc enter data copyin(s1mat_tmp(i,j)%data_r,s1mat_tmp(i,j)%data_c)
+            !$acc enter data copyin(h1mat_tmp(i,j))
+            !$acc enter data copyin(h1mat_tmp(i,j)%data_r,h1mat_tmp(i,j)%data_c)
          END DO
       END DO
 
@@ -180,16 +182,19 @@ CONTAINS
       !$acc end data
       !$acc end data
 
-      ! matrix_pref runs on the host
+      ! matrix_pref works on the host
       DO i = 1, nspins
          DO j = 1, nspins
-            !$acc exit data copyout(s1mat_tmp(i,j)%data_c,h1mat_tmp(i,j)%data_c) delete(s1mat_tmp(i,j)%data_r,h1mat_tmp(i,j)%data_r)
-            !$acc exit data delete(s1mat_tmp(i,j),h1mat_tmp(i,j))
+            !$acc exit data copyout(s1mat_tmp(i,j)%data_c) delete(s1mat_tmp(i,j)%data_r)
+            !$acc exit data delete(s1mat_tmp(i,j))
+            !$acc exit data copyout(h1mat_tmp(i,j)%data_c) delete(h1mat_tmp(i,j)%data_r)
+            !$acc exit data delete(h1mat_tmp(i,j))
          END DO
       END DO
       IF (sternheimerJob%l_IBScorrection) THEN
          DO igSpinPr=MERGE(1,1,noco%l_noco),MERGE(2,1,noco%l_noco)
             DO igSpin=MERGE(1,1,noco%l_noco),MERGE(2,1,noco%l_noco)
+               ! hmat/smat are mapped by the caller; matrix_pref adds to them on the host
                !$acc update self(hmat(igSpinPr,igSpin)%data_c,smat(igSpinPr,igSpin)%data_c) if_present
                CALL matrix_pref(fmpi, atoms, cell%bmat, lapwq%gvec(:, :, igSpinPr), lapw%gvec(:,:,igSpin), lapwq, lapw, &
                               & nk, lapwq%nv(igSpinPr), lapw%nv(igSpin), iDtype, iDir, &
@@ -200,7 +205,7 @@ CONTAINS
             END DO
          END DO
       END IF
-      IF (noco%l_noco) THEN
+      IF (noco%l_noco.AND..NOT.noco%l_ss) THEN
          !$acc exit data delete(smat_tmp%data_c,smat_tmp%data_r,hmat_tmp%data_c,hmat_tmp%data_r)
          !$acc exit data delete(smat_tmp,hmat_tmp)
       END IF
@@ -283,10 +288,18 @@ CONTAINS
                CALL s2mat_tmp(i, j)%init(.FALSE., lapwq%nv(i) + atoms%nlotot, lapw%nv(j) + atoms%nlotot, fmpi%sub_comm, MPIMAT_ROWCYCLIC)
             END IF
             CALL h2mat_tmp(i, j)%init(s2mat_tmp(i, j))
-            !$acc enter data copyin(s1mat_tmp(i,j),h1mat_tmp(i,j),s1qmat_tmp(i,j),h1qmat_tmp(i,j),s2mat_tmp(i,j),h2mat_tmp(i,j))
-            !$acc enter data copyin(s1mat_tmp(i,j)%data_r,s1mat_tmp(i,j)%data_c,h1mat_tmp(i,j)%data_r,h1mat_tmp(i,j)%data_c)
-            !$acc enter data copyin(s1qmat_tmp(i,j)%data_r,s1qmat_tmp(i,j)%data_c,h1qmat_tmp(i,j)%data_r,h1qmat_tmp(i,j)%data_c)
-            !$acc enter data copyin(s2mat_tmp(i,j)%data_r,s2mat_tmp(i,j)%data_c,h2mat_tmp(i,j)%data_r,h2mat_tmp(i,j)%data_c)
+            !$acc enter data copyin(s1mat_tmp(i,j))
+            !$acc enter data copyin(s1mat_tmp(i,j)%data_r,s1mat_tmp(i,j)%data_c)
+            !$acc enter data copyin(h1mat_tmp(i,j))
+            !$acc enter data copyin(h1mat_tmp(i,j)%data_r,h1mat_tmp(i,j)%data_c)
+            !$acc enter data copyin(s1qmat_tmp(i,j))
+            !$acc enter data copyin(s1qmat_tmp(i,j)%data_r,s1qmat_tmp(i,j)%data_c)
+            !$acc enter data copyin(h1qmat_tmp(i,j))
+            !$acc enter data copyin(h1qmat_tmp(i,j)%data_r,h1qmat_tmp(i,j)%data_c)
+            !$acc enter data copyin(s2mat_tmp(i,j))
+            !$acc enter data copyin(s2mat_tmp(i,j)%data_r,s2mat_tmp(i,j)%data_c)
+            !$acc enter data copyin(h2mat_tmp(i,j))
+            !$acc enter data copyin(h2mat_tmp(i,j)%data_r,h2mat_tmp(i,j)%data_c)
          END DO
       END DO
 
@@ -375,14 +388,21 @@ CONTAINS
       !$acc end data
       !$acc end data
 
-      ! matrix_pref runs on the host; the target matrices are host-only
+      ! matrix_pref works on the host
       DO i = 1, nspins
          DO j = 1, nspins
-            !$acc exit data copyout(s1mat_tmp(i,j)%data_c,h1mat_tmp(i,j)%data_c,s1qmat_tmp(i,j)%data_c,h1qmat_tmp(i,j)%data_c)
-            !$acc exit data copyout(s2mat_tmp(i,j)%data_c,h2mat_tmp(i,j)%data_c)
-            !$acc exit data delete(s1mat_tmp(i,j)%data_r,h1mat_tmp(i,j)%data_r,s1qmat_tmp(i,j)%data_r,h1qmat_tmp(i,j)%data_r)
-            !$acc exit data delete(s2mat_tmp(i,j)%data_r,h2mat_tmp(i,j)%data_r)
-            !$acc exit data delete(s1mat_tmp(i,j),h1mat_tmp(i,j),s1qmat_tmp(i,j),h1qmat_tmp(i,j),s2mat_tmp(i,j),h2mat_tmp(i,j))
+            !$acc exit data copyout(s1mat_tmp(i,j)%data_c) delete(s1mat_tmp(i,j)%data_r)
+            !$acc exit data delete(s1mat_tmp(i,j))
+            !$acc exit data copyout(h1mat_tmp(i,j)%data_c) delete(h1mat_tmp(i,j)%data_r)
+            !$acc exit data delete(h1mat_tmp(i,j))
+            !$acc exit data copyout(s1qmat_tmp(i,j)%data_c) delete(s1qmat_tmp(i,j)%data_r)
+            !$acc exit data delete(s1qmat_tmp(i,j))
+            !$acc exit data copyout(h1qmat_tmp(i,j)%data_c) delete(h1qmat_tmp(i,j)%data_r)
+            !$acc exit data delete(h1qmat_tmp(i,j))
+            !$acc exit data copyout(s2mat_tmp(i,j)%data_c) delete(s2mat_tmp(i,j)%data_r)
+            !$acc exit data delete(s2mat_tmp(i,j))
+            !$acc exit data copyout(h2mat_tmp(i,j)%data_c) delete(h2mat_tmp(i,j)%data_r)
+            !$acc exit data delete(h2mat_tmp(i,j))
          END DO
       END DO
       DO igSpinPr=MERGE(1,1,noco%l_noco),MERGE(2,1,noco%l_noco)
@@ -415,7 +435,7 @@ CONTAINS
             END IF
          END DO
       END DO
-      IF (noco%l_noco) THEN
+      IF (noco%l_noco.AND..NOT.noco%l_ss) THEN
          !$acc exit data delete(smat_tmp%data_c,smat_tmp%data_r,hmat_tmp%data_c,hmat_tmp%data_r)
          !$acc exit data delete(smat_tmp,hmat_tmp)
          !$acc exit data delete(smatq_tmp%data_c,smatq_tmp%data_r,hmatq_tmp%data_c,hmatq_tmp%data_r)

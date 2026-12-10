@@ -43,6 +43,7 @@ CONTAINS
     CALL print_argument("-genEnpara")
     CALL print_argument("-h")
     call print_argument("-version")
+    call print_argument("-features")
     WRITE(*,'(a)')""
     WRITE(*,'(a)')"Control FLEUR job:"
     CALL print_argument("-check")
@@ -143,6 +144,7 @@ CONTAINS
     CALL new_argument(0,"-genEnpara","Generate an 'enpara' file for the energy parameters","")
     CALL new_argument(0,"-h","Print this message","")
     CALL new_argument(0,"-version","Show important version information about the fleur executable","")
+    CALL new_argument(0,"-features","Print the features this executable was built with as JSON (for workflow tools)","")
     CALL new_argument(0,"-no_send","Do not send usage data","")
     !HDF density
     CALL new_argument(0,"-no_cdn_hdf","Disable HDF charge density mode (activated by default if HDF5 is available)","")
