@@ -129,9 +129,8 @@ CONTAINS
 
       !> The channel density matrix of the fixed s,p,d,f set: the columns of A_mn are
       !> its heaviest eigenvectors. Its accumulator lives out here for the same reason
-      !> ovl_chk's does: a k and its eigenvalues belong in the same sum.
-      !> Collinear only for now: a spinor channel carries spin, so building C from one
-      !> component alone would report a rho that is half the problem, and quietly.
+      !> ovl_chk's does: on a spinor run the two halves of one k arrive passes apart
+      !> and belong in the same sum.
       !> <projections from="rho"/>: the amn columns are the heaviest hybrids of the channel
       !> density matrix. How MANY there are was already settled -- by the <wannierproj>
       !> list if one was written, otherwise by the frozen window and the shells -- and what
@@ -141,21 +140,25 @@ CONTAINS
       !> are worth.
       l_derive = this%l_proj_from_rho
 
-      !> Not on a spinor run yet: C is built from one component at a time below, so rho
-      !> would be half the sum and the columns would be built from it without saying so.
-      IF (l_derive .AND. l_wannierlib_spinors) CALL juDFT_error( &
-         'wannierlib: <projections from="rho"/> does not run on a spinor calculation yet', &
-         hint='run it collinearly, or write a <wannierproj> list for the spinor case', &
-         calledby='wannierlib_build_amn_mmn')
+      !> A spinor run derives too. Its channels carry spin -- 32 per atom against the 16
+      !> of a collinear run -- so the hybrids and the frozen states are the same kind of
+      !> number, and C is rotated into one global spin frame before it reaches rho, so a
+      !> hybrid asking for up on two atoms asks for the same thing on both. The trial
+      !> functions then come out spin-mixed, which is what spin-orbit coupling needs.
 
       !> l_derive forces the selector on even when there is nothing to disentangle: with
       !> num_bands == num_wann there is no subspace to choose, but rho is still what says
       !> which channels the functions are made of.
-      l_sel = ((this%num_bands > this%num_wann) .OR. l_derive) .AND. (.NOT. l_wannierlib_spinors)
+      l_sel = (this%num_bands > this%num_wann) .OR. l_derive
       n_pass_sel = 0
       IF (l_sel) THEN
-         CALL sel%init(atoms, sym, this%num_bands, this%dis_froz_min, this%dis_froz_max, &
-                       ef, jspin, this%num_bands == this%num_wann)
+         !> 0 on a spinor run: there is one rho and it belongs to both components. On a
+         !> collinear one the caller is inside a loop over jspin and each pass is its own
+         !> independent problem, so the report has to say which.
+         CALL sel%init(atoms, sym, this%num_bands, this%dis_froz_min, this%dis_froz_max, ef, &
+                       MERGE(0, jspin, l_wannierlib_spinors), &
+                       this%num_bands == this%num_wann, l_spinor=l_wannierlib_spinors, &
+                       nococonv=nococonv)
          !> init can switch the selector off by itself -- an empty frozen window, or one
          !> that was never filled in -- and it prints why when it does. Everything below
          !> is gated on l_sel, which was decided from the counts alone, so without this
@@ -226,7 +229,17 @@ CONTAINS
             IF (l_sel .AND. n_pass_sel == 1) THEN
                eig_sel = 0.0
                CALL read_eig(eig_id, kpts%bkp(ikpt), jspin_comp, eig=eig_sel)
-               CALL sel%build_c(atoms, abc_p(jspin_comp, :), c_sel, 1)
+               !> On a spinor run BOTH components of this k are already in abc_p -- the
+               !> factory filled them in one call -- so C is built in two halves here and
+               !> rho CARRIES the spin index instead of tracing over it. Collinearly the
+               !> loop has one pass, n_sp is 1, and this is the single call it always was.
+               DO isp_c = 1, sel%n_sp
+                  CALL sel%build_c(atoms, &
+                     abc_p(MERGE(isp_c, jspin_comp, l_wannierlib_spinors), :), c_sel, isp_c)
+               END DO
+               !> Out of each atom's own spin frame and into the global one, now that
+               !> both components are in. A no-op collinearly.
+               CALL sel%to_global(c_sel)
                !> The states of this k are counted here and only here.
                CALL sel%add_kpoint(c_sel, eig_sel(this%min_band:this%max_band), &
                                    1.0 / REAL(kpts%nkptf), .TRUE.)
