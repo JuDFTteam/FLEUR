@@ -4,10 +4,10 @@
 ! of the MIT license as expressed in the LICENSE file in more detail.
 !--------------------------------------------------------------------------------
 MODULE m_libxc_xctyp
-   !Parses the inpgen "LibXC: ..." xctyp specification (raw xcpot%inbuild_name)
+   !Parses a "LibXC: ..." functional specification (raw xcpot%inbuild_name)
    !into either name-based (Exch/Cor) or id-based (ExchID/CorID) functional
    !selection, plus an optional auxiliary GGA (AuxExchID/AuxCorID) for the
-   !MetaGGA radial basis. Shared between src/fleur/io/w_inpXML.f90 (fleur).
+   !MetaGGA radial basis. Used by the gfprep layer inp.xml writer.
    USE m_judft
    IMPLICIT NONE
    PRIVATE
