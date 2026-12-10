@@ -139,6 +139,7 @@ CONTAINS
       real, allocatable :: eig(:, :)
       COMPLEX, ALLOCATABLE :: u_matrix(:, :, :), u_opt(:, :, :)   ! Wannier gauge factors from w90
       COMPLEX, ALLOCATABLE :: mw_chk(:, :, :, :)  ! the overlaps as Wannier90 leaves them
+      LOGICAL, ALLOCATABLE :: lwindow(:, :)       ! which bands w90 kept, per k, as IT recorded them
       !> The gauge of each spin channel, kept across the channel loop: the combined 2N spin
       !> operator needs BOTH, while u_matrix and u_opt are released at the end of every
       !> iteration. It lives here rather than in the coarse object, which holds the Bloch
@@ -353,13 +354,14 @@ CONTAINS
          END IF
 
          CALL run_w90(wl, cell, kpts, mmn, amn, eig, jspin, melem%n_channels, &
-                      u_matrix, u_opt, mw_chk)
+                      u_matrix, u_opt, mw_chk, lwindow)
 
-         !> Wannier90 hands the gauge back indexed by the states inside the outer window,
-         !> not by band. Put it back on the band index here, once, so that everything
-         !> below -- the cross-check, the operators, the interpolation and the gauge that
-         !> goes to results -- reads one row per band as it already assumes.
-         CALL wgauge_unpack_gauge(u_opt, eig, wl%dis_win_min, wl%dis_win_max, wl%dis_froz_proj)
+         !> Wannier90 hands the gauge back indexed by the states it kept, not by band,
+         !> and lwindow is its own record of which those were. Put the gauge back on the
+         !> band index here, once, so that everything below -- the cross-check, the
+         !> operators, the interpolation and the gauge that goes to results -- reads one
+         !> row per band as it already assumes.
+         CALL wgauge_unpack_gauge(u_opt, lwindow, fmpi%irank)
 
          !> Wannier90 rotated its own copy of the overlaps all the way to the final
          !> gauge, and the operator side is about to build the same quantity from the
@@ -456,6 +458,7 @@ CONTAINS
          IF (ALLOCATED(mw_chk)) DEALLOCATE (mw_chk)
          IF (ALLOCATED(u_matrix)) DEALLOCATE (u_matrix)
          IF (ALLOCATED(u_opt)) DEALLOCATE (u_opt)
+         IF (ALLOCATED(lwindow)) DEALLOCATE (lwindow)
          IF (ALLOCATED(f0_loc)) DEALLOCATE (f0_loc)
          IF (ALLOCATED(c0_loc)) DEALLOCATE (c0_loc)
          IF (ALLOCATED(eig)) DEALLOCATE (eig)

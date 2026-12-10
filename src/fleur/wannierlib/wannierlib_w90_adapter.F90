@@ -296,7 +296,7 @@ CONTAINS
   !> The full Wannier gauge is V(k) = u_opt(k) . u_matrix(k). Evaluating operators in that gauge
   !> is NOT this module's job: the adapter only translates to and from the library.
   SUBROUTINE run_w90(this, cell, kpts, mmn, amn, eig, jspin, n_channels, &
-                     u_matrix, u_opt, mw_chk)
+                     u_matrix, u_opt, mw_chk, lwindow)
     TYPE(t_wannierlib_wannierize), INTENT(IN) :: this
     TYPE(t_cell), INTENT(IN) :: cell
     TYPE(t_kpts), INTENT(IN) :: kpts
@@ -313,6 +313,13 @@ CONTAINS
     !> Bloch overlaps that went in. It is the same block the checkpoint carries, so the
     !> two can be compared against each other while both exist.
     COMPLEX, ALLOCATABLE, INTENT(OUT) :: mw_chk(:, :, :, :)  ! (nw,nw,nntot,nk_loc)
+    !> Which bands Wannier90 kept at each k, as it recorded them while disentangling. The
+    !> gauge above is packed over exactly those states, so it cannot be put back on the
+    !> band index without this. It is (num_bands, num_kpts) and the same on every rank:
+    !> the library fills it over all k with no rank guard, on both of its routes
+    !> (disentangle.F90:211 for the energy window, :1449 inside dis_windows_proj).
+    !> Zero-sized when there was no disentanglement and so nothing to record.
+    LOGICAL, ALLOCATABLE, INTENT(OUT) :: lwindow(:, :)
 
     INTEGER :: ierr, num_kpts
     CHARACTER(LEN=32) :: seedname
@@ -321,7 +328,7 @@ CONTAINS
 
     ! allocate the INTENT(OUT) results before any early return, so a caller can never pass
     ! unallocated arrays on to the matrix-element layer
-    ALLOCATE(u_matrix(0, 0, 0), u_opt(0, 0, 0), mw_chk(0, 0, 0, 0))
+    ALLOCATE(u_matrix(0, 0, 0), u_opt(0, 0, 0), mw_chk(0, 0, 0, 0), lwindow(0, 0))
     IF (.NOT.this%l_wannierize) RETURN
     DEALLOCATE(u_matrix, u_opt, mw_chk)
     num_kpts = SIZE(amn, 3)
@@ -379,6 +386,20 @@ CONTAINS
       !> .FALSE., and the ordinary disentanglement runs as before.
       CALL w90_disentangle(wannierlib_w90main, oUnit, oUnit, ierr)
       IF (ierr /= 0) CALL juDFT_error('w90_disentangle failed in wannierlib adapter', calledby='run_w90')
+
+      !> Taken here, while it is still the record of the disentanglement that produced the
+      !> gauge in hand. Read from the library and never written back: it is Wannier90's own
+      !> bookkeeping, and the caller needs it to put the gauge back on the band index. The
+      !> component is read directly because the library offers no getter for it.
+      IF (.NOT. ALLOCATED(wannierlib_w90main%dis_manifold%lwindow)) &
+        CALL juDFT_error('wannierlib: Wannier90 disentangled without recording which bands '// &
+                         'it kept', calledby='run_w90')
+      DEALLOCATE(lwindow)
+      ALLOCATE(lwindow(SIZE(wannierlib_w90main%dis_manifold%lwindow, 1), &
+                       SIZE(wannierlib_w90main%dis_manifold%lwindow, 2)), stat=ierr)
+      IF (ierr /= 0) CALL juDFT_error('wannierlib failed allocating the window record', &
+                                      calledby='run_w90')
+      lwindow = wannierlib_w90main%dis_manifold%lwindow
     END IF
 
     CALL w90_project_overlap(wannierlib_w90main, oUnit, oUnit, ierr)
