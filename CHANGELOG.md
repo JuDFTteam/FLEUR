@@ -1,5 +1,9 @@
 # Changes since MaX-R9.0
 
+## Changed
+
+- `configure.sh` points to fleur-install, the recommended way to install FLEUR, on its first run. Run from a terminal, it stops after the message; run it again to configure. The message is kept in `.configure_message` in the source directory, whose presence suppresses it. fleur-install creates this file before it calls `configure.sh`.
+
 ## Removed
 
 - The `inpgen` input generator and its build target have been removed (`src/tools/inpgen2`), including the optional kplib interface that only it used.

@@ -14,6 +14,7 @@ build.*
 *.pyc
 *.mod
 .*.sh
+.configure_message
 tags
 .DS_Store
 .vscode

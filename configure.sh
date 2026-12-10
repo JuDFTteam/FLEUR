@@ -75,6 +75,38 @@ echo -e "${RED}------------ Welcome to the FLEUR configuration script ----------
 
 . $DIR/cmake/process_arguments.sh
 
+#Point to fleur-install once; the message is kept in .configure_message
+if [ ! -e $DIR/.configure_message ]
+then
+    message="
+FLEUR is best installed with fleur-install. It clones, configures and compiles
+FLEUR, keeps several builds side by side and also installs its environment.
+Install it with:
+
+  curl -fsSL https://iffgit.fz-juelich.de/fleur/fleur-install/-/raw/main/install.sh | sh
+
+then open a new shell and run:
+
+  fleur-install config auto      # find compilers, cmake, git, Python
+  fleur-install install fleur    # clone, configure.sh, compile
+
+The input generator inpgen is no longer part of FLEUR. It is replaced by
+pyfleur, which fleur-install installs together with an 'inpgen' command:
+
+  fleur-install install pyfleur
+
+Documentation: https://www.flapw.de/develop/ecosystem/fleur-install/
+"
+    echo -e "${GREEN}${message}${NC}"
+    echo "$message" > $DIR/.configure_message
+    if [ -t 0 ]
+    then
+        echo "To configure FLEUR without fleur-install, run configure.sh again."
+        echo "This message is shown only once (it is kept in $DIR/.configure_message)."
+        exit 1
+    fi
+fi
+
 
 if [ $conf_spack -gt 0 ]
 then
