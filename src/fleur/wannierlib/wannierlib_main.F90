@@ -62,6 +62,7 @@ USE m_wannierlib_mmnkb, ONLY: wannierlib_kdiff
 USE m_wannierlib_band_window, ONLY: wannierlib_default_windows, wannierlib_create_eig, &
                                     wannierlib_check_bands, &
                               wannierlib_num_wann_from_window
+USE m_wannierlib_num_wann_rho, ONLY: wannierlib_num_wann_from_rho
    USE m_wannierlib_export_bloch, ONLY: wannierlib_write_eig, &
                                      wannierlib_write_mmn, wannierlib_write_amn
    USE m_wgauge_spin_collinear, ONLY: wgauge_rspauli_collinear, wgauge_anglmom_collinear, wgauge_soc_collinear, &
@@ -215,6 +216,15 @@ CONTAINS
          CALL wannierlib_num_wann_from_window(wl, results, kpts, input, l_wannierlib_spinors, &
                                               fmpi%irank)
 
+      !> And now the shells of rho, which get the last word on the count. It has to
+      !> happen here: the manifold, the matrix elements and Wannier90 all take num_wann
+      !> below, and Wannier90 will not be told twice. No guard here -- the routine
+      !> returns at once unless the projections came from rho AND the count came from
+      !> the window, which is the only case its contract covers.
+      CALL wannierlib_num_wann_from_rho(wl, atoms, cell, input, kpts, sym, noco, &
+                                        nococonv, enpara, fmpi, vtot, eig_id, radfun, &
+                                        distk, l_wannierlib_spinors, results%ef)
+
       !> The witness that rides in every file we write: what this gauge was built from.
       !> Here, because this is the line after which the windows stop being optional -- a
       !> window left out of the input has just been filled in from the bands -- and
@@ -229,6 +239,8 @@ CONTAINS
       CALL wl_chkinfo_set(wl_route, wl%num_bands, wl%min_band, wl%max_band, wl%num_wann, &
                           fmpi%isize, wl%dis_win_min, wl%dis_win_max, wl%dis_froz_min, &
                           wl%dis_froz_max)
+
+
 
 
 

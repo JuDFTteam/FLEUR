@@ -62,6 +62,24 @@ CONTAINS
                             'their total count over all atoms is num_wann', &
                        calledby='wannierlib_amn')
     END IF
+
+    !> num_wann USED TO BE the length of the <wannierproj> list -- init_wannierlib sets it
+    !> from the expanded list -- so the one test above covered both. A count taken from the
+    !> frozen window or from the shells of rho breaks that: num_wann is positive with no
+    !> list behind it, the loops below index a proj() that init left unallocated, and it
+    !> surfaces as an illegal memory access inside wannierlib_rad_twd with no message of
+    !> any kind. Checked here, because this is the routine that assumes the two agree.
+    IF (.NOT. ALLOCATED(wannierlib%proj)) THEN
+      CALL juDFT_error('wannierlib: the amn has no trial orbitals to build from', &
+                       hint='num_wann did not come from a <wannierproj> list, so the '// &
+                            'columns cannot come from one either: <projections '// &
+                            'from="rho"/> builds them out of the density matrix', &
+                       calledby='wannierlib_amn')
+    END IF
+    IF (SIZE(wannierlib%proj) < wannierlib%num_wann) THEN
+      CALL juDFT_error('wannierlib: fewer trial orbitals than Wannier functions', &
+                       calledby='wannierlib_amn')
+    END IF
     
     CALL timestart('wannierlib_amn')
 

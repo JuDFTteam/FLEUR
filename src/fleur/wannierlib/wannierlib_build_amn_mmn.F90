@@ -16,6 +16,7 @@
 !>  also keeps it valid across the pair-overlap passes that run later.
 MODULE m_wannierlib_build_amn_mmn
    USE m_juDFT
+   USE m_constants, ONLY: oUnit
    USE m_types_atoms
    USE m_types_cell
    USE m_types_vacuum
@@ -98,7 +99,7 @@ CONTAINS
       COMPLEX, ALLOCATABLE :: c_sel(:, :)
       REAL,    ALLOCATABLE :: eig_sel(:)
       LOGICAL :: l_sel
-      INTEGER :: n_pass_sel
+      INTEGER :: n_pass_sel, n_shells
 
       ! calculate the  matrices for all k-points
       ALLOCATE (amn(this%num_bands, this%num_wann, kpts%nkptf), stat=ierr, source=cmplx(0.0, 0.0))
@@ -166,6 +167,9 @@ CONTAINS
             jspin_rad_done = jspin_rad
          END IF
 
+         !> What the outer window can carry, which is less than the band window whenever the
+         !> window cuts into the manifold. Measured in wannierlib_num_wann_from_window.
+         IF (this%num_wann_roof > 0) sel%n_room = MIN(sel%n_band, this%num_wann_roof)
          ev_list = [(ib, ib = this%min_band, this%max_band)]
          ik_local = 0
          DO ikpt = 1, kpts%nkptf
@@ -237,6 +241,31 @@ CONTAINS
             CALL sel%diagonalise()
             CALL sel%report()
          END IF
+         !> The same question, now of the FULL rho. num_wann was set before the run began,
+         !> from a coarse sum over a stride of the mesh, and this is the first point at
+         !> which the whole of rho exists. It cannot change the count here -- init_w90 has
+         !> closed Wannier90's options and a second w90_input_setopt fails -- so when the
+         !> two answers differ it says so, which is the only check the coarse sum has.
+         IF (fmpi%irank == 0) THEN
+            n_shells = sel%count_shells(MERGE(this%num_wann_floor, this%num_wann, &
+                                              this%l_num_wann_from_window))
+            !> On BOTH paths. It used to speak only when num_wann had come from the
+            !> frozen window, so on a run with no disentanglement the ladder could print a
+            !> number the run never used and nothing said so -- it read 8 on WannFeBcc,
+            !> which wannierised 6, in silence.
+            IF (n_shells /= this%num_wann) THEN
+               WRITE (oUnit, '(/,a,i0,a,i0)') '  wannierlib: WARNING the full rho asks for ', &
+                  n_shells, ' functions and the run is using ', this%num_wann
+               IF (this%l_num_wann_from_window) THEN
+                  WRITE (oUnit, '(a)') '    the coarse sum that set num_wann does not agree '// &
+                                       'with the whole mesh'
+               ELSE
+                  WRITE (oUnit, '(a)') '    num_wann is the band window''s own count here, so '// &
+                                       'the shells disagreeing with it is worth a look'
+               END IF
+            END IF
+         END IF
+
          DEALLOCATE (c_sel, eig_sel)
       END IF
 
