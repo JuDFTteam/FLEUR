@@ -1,3 +1,9 @@
+# Changes since MaX-R9.0
+
+## Removed
+
+- The `inpgen` input generator and its build target have been removed (`src/tools/inpgen2`), including the optional kplib interface that only it used.
+
 # Changes in FLEUR MaX-R9.0
 
 This list covers the major changes since MaX-R8.1. It is not complete: many smaller bugfixes are not listed here. Please see the documentation, the commit messages and the issues for details, and always use the newest FLEUR version.

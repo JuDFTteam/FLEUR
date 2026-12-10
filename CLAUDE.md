@@ -86,10 +86,6 @@ fortitude check --no-fix src/  # check only, files stay unchanged
 fortitude check src/           # check and auto-fix (fix = true)
 ```
 
-## inpgen
-
-`src/tools/inpgen2/` builds the `inpgen` binary (the CMake target is named `inpgen2` but its output is renamed to `inpgen`). Note that `src/libraries/fleurinput/CMakeLists.txt` compiles four k-point sources (`tetcon.f90`, `triang.f`, `bravais.f90`, `brzone2.f90`) directly out of `src/tools/inpgen2/kpoints/`, so the core `fleurinput` library has a source-level dependency on this tool's tree.
-
 ## Environment Variables
 
 - `juDFT_MPI` — Custom MPI command template (use `{mpi_procs}` as placeholder)
