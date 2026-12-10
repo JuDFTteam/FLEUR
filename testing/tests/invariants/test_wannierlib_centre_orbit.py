@@ -25,6 +25,17 @@ which is what drags the centres off. If that fixture is ever given a window that
 it up, THIS is the assertion to revisit -- it is pinning the fixture's defect on purpose,
 because without a negative the positives cannot fail.
 
+HOW FAR OFF THE NEGATIVE LANDS IS COMPILER-DEPENDENT, so the figure is not a constant to
+pin. The same fixture at the same commit measures
+
+    gfortran    worst 4.699e-02, 112 of 288 pairs off, and on spin 1 only
+    ifx + MKL   worst 7.1e-01
+
+because the disentanglement of an itmax=1 run settles in a different basin when the
+rounding changes. The verdict is off orbit either way and the separation from the
+on-orbit fixtures stays three orders wide; only the margin moves. So the assertion asks
+for twice the detector's own threshold, not for the number one compiler happened to give.
+
 The tolerance is read from the run rather than written down here, so tightening
 TOL_SITE in the module does not silently turn this into a weaker test.
 
@@ -169,10 +180,12 @@ def test_centres_can_be_found_off_their_orbit(execute_fleur):
         f"yet the worst centre is {peor:.1f} tolerances from its orbit partner. The "
         f"distances and the verdict are measuring different things, which means the "
         f"count of bad pairs no longer follows from them")
-    assert peor > 10.0, (
-        f"{caso}: the worst centre is {peor:.1f} tolerances from its orbit partner. "
-        f"This fixture runs itmax=1 on eight k points and its disentanglement leaves a "
-        f"function with a spread near 7 Ang^2, which put it 71 tolerances out when this "
-        f"test was written. Either the detector has stopped discriminating, or the "
-        f"fixture was given a better window -- and if it was, this test is the one to "
-        f"revisit, because the suite then has no negative left")
+    assert peor > 2.0, (
+        f"{caso}: the worst centre is only {peor:.1f} tolerances from its orbit partner, "
+        f"so the negative has gone marginal. This fixture measures 4.7 with gfortran and "
+        f"71 with ifx -- which basin an itmax=1 disentanglement settles in moves the "
+        f"margin but not the verdict -- and both sit far above the 1.5e-3 tolerances the "
+        f"on-orbit fixtures reach. That separation is what the suite relies on. Below 2 "
+        f"the two groups are no longer apart: either the detector has stopped "
+        f"discriminating, or the fixture was given a better window, and if it was, this "
+        f"test is the one to revisit, because the suite then has no negative left")
