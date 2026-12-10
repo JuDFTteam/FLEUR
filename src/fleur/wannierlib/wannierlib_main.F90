@@ -60,7 +60,8 @@ MODULE m_wannierlib_main
    USE m_wannierlib_gauge_results, ONLY: wannierlib_store_gauge
 USE m_wannierlib_mmnkb, ONLY: wannierlib_kdiff
 USE m_wannierlib_band_window, ONLY: wannierlib_default_windows, wannierlib_create_eig, &
-                                    wannierlib_check_bands
+                                    wannierlib_check_bands, &
+                              wannierlib_num_wann_from_window
    USE m_wannierlib_export_bloch, ONLY: wannierlib_write_eig, &
                                      wannierlib_write_mmn, wannierlib_write_amn
    USE m_wgauge_spin_collinear, ONLY: wgauge_rspauli_collinear, wgauge_anglmom_collinear, wgauge_soc_collinear, &
@@ -201,6 +202,19 @@ CONTAINS
       CALL wannierlib_check_bands(wl, results, kpts, input, l_wannierlib_spinors)
       CALL wannierlib_default_windows(wl, results, kpts, input, l_wannierlib_spinors)
 
+      !> num_wann from the physics instead of from a typed list, which is what
+      !> <projections from="rho"/> asks for when no list states a count.
+      !>
+      !> Here and not later because the count is needed by everything below: the witness
+      !> records it, manifold%init sizes the subspace with it, and init_w90 hands it to
+      !> Wannier90. The frozen window is known by now -- the line above fills in whatever
+      !> the input left out -- and the count needs nothing else, only eigenvalues. WHICH
+      !> channels the functions are built from is a separate question, answered from rho
+      !> after the k loop in wannierlib_build_amn_mmn.
+      IF (wl%l_proj_from_rho .AND. wl%num_wann == 0) &
+         CALL wannierlib_num_wann_from_window(wl, results, kpts, input, l_wannierlib_spinors, &
+                                              fmpi%irank)
+
       !> The witness that rides in every file we write: what this gauge was built from.
       !> Here, because this is the line after which the windows stop being optional -- a
       !> window left out of the input has just been filled in from the bands -- and
@@ -215,6 +229,8 @@ CONTAINS
       CALL wl_chkinfo_set(wl_route, wl%num_bands, wl%min_band, wl%max_band, wl%num_wann, &
                           fmpi%isize, wl%dis_win_min, wl%dis_win_max, wl%dis_froz_min, &
                           wl%dis_froz_max)
+
+
 
       CALL manifold%init(wl%num_bands, wl%num_wann, wl%dis_win_min, wl%dis_win_max, &
                          wl%min_band, wl%max_band)

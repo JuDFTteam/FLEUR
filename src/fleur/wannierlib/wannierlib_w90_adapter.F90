@@ -140,10 +140,21 @@ CONTAINS
     !> How close two |b| have to be to count as one shell, and how exactly the completeness
     !> relation has to hold. Silence leaves Wannier90 on its own 1e-6.
     IF (this%kmesh_tol >= 0.0) CALL w90_set_option(wannierlib_w90main, 'kmesh_tol', this%kmesh_tol)
-    CALL w90_set_option(wannierlib_w90main, 'dis_win_min', hartree_to_ev_const*this%dis_win_min)
-    CALL w90_set_option(wannierlib_w90main, 'dis_win_max', hartree_to_ev_const*this%dis_win_max)
-    CALL w90_set_option(wannierlib_w90main, 'dis_froz_min', hartree_to_ev_const*this%dis_froz_min)
-    CALL w90_set_option(wannierlib_w90main, 'dis_froz_max', hartree_to_ev_const*this%dis_froz_max)
+    !> Only when there is a subspace to choose. With as many bands as Wannier functions
+    !> Wannier90 runs no disentanglement, and bounds handed to it for a step it does not
+    !> take make it refuse the run with "check disentanglement frozen windows".
+    !>
+    !> wannierlib_default_windows carries the same guard, but it runs before the count is
+    !> settled, so on a run that derives num_wann from rho it is evaluated against 0 and
+    !> cannot fire -- it then fills the outer window and sets dis_froz_min from it while
+    !> dis_froz_max stays 0.0, which is the inconsistent pair Wannier90 rejects. Here the
+    !> count is known, so here the guard works.
+    IF (this%num_bands > this%num_wann) THEN
+       CALL w90_set_option(wannierlib_w90main, 'dis_win_min', hartree_to_ev_const*this%dis_win_min)
+       CALL w90_set_option(wannierlib_w90main, 'dis_win_max', hartree_to_ev_const*this%dis_win_max)
+       CALL w90_set_option(wannierlib_w90main, 'dis_froz_min', hartree_to_ev_const*this%dis_froz_min)
+       CALL w90_set_option(wannierlib_w90main, 'dis_froz_max', hartree_to_ev_const*this%dis_froz_max)
+    END IF
     IF (this%dis_mix_ratio > 0.0) CALL w90_set_option(wannierlib_w90main, 'dis_mix_ratio', this%dis_mix_ratio)
     IF (this%dis_conv_tol > 0.0) CALL w90_set_option(wannierlib_w90main, 'dis_conv_tol', this%dis_conv_tol)  ! disentanglement (XML disConvTol)
     IF (this%conv_tol > 0.0)     CALL w90_set_option(wannierlib_w90main, 'conv_tol', this%conv_tol)          ! MLWF/wannierise (XML wannConvTol)

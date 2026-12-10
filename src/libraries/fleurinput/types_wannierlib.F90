@@ -304,6 +304,7 @@ CONTAINS
     INTEGER :: ipass, npass, spin_here
     TYPE(t_wannierlib_proj), ALLOCATABLE :: new_proj(:)
     LOGICAL :: expand_spin
+    LOGICAL :: l_nb_default
 
     IF (.NOT.ALLOCATED(this%proj)) RETURN !No Wannier projections configured, nothing to do
     IF (.NOT.ALLOCATED(atoms%speciesName)) CALL juDFT_error('wannierlib: atoms%speciesName not allocated in init', calledby='init_wannierlib')
@@ -421,6 +422,19 @@ CONTAINS
       END IF
     END IF
 
+    !> How many bands is the one thing a typed projection list can answer on its own,
+    !> because it states num_wann. Twice that is the recipe inpgen already writes into
+    !> the file it generates (w_inpXML), for the reason given there: a window as narrow
+    !> as num_wann leaves the disentanglement no subspace to choose. A file written by
+    !> hand never passed through that writer, and used to abort here blaming minBand
+    !> and maxBand for being the wrong way round.
+    !> WHERE the window starts is deliberately not defaulted from the list: minBand
+    !> asks which bands are yours and only the band structure answers that. The
+    !> fallback above -- the first band past the local orbitals -- is a guess at the
+    !> top of the semicore, so both ends are printed for checking against the bands.
+    l_nb_default = (this%num_bands == 0 .AND. this%max_band == 0 .AND. this%num_wann > 0)
+    IF (l_nb_default) this%num_bands = 2 * this%num_wann
+
     IF ((this%max_band == 0) .AND. (this%num_bands > 0)) THEN
       this%max_band = this%min_band + this%num_bands - 1
     END IF
@@ -429,6 +443,16 @@ CONTAINS
       IF ((this%min_band > 0) .AND. (this%max_band > 0)) THEN
         this%num_bands = this%max_band - this%min_band + 1
       END IF
+    END IF
+
+    IF (l_nb_default) THEN
+      WRITE (oUnit, '(/,a)')       'wannierlib: <bands> stated neither numBands nor maxBand'
+      WRITE (oUnit, '(a,i0)')      '  num_wann, from the projection list : ', this%num_wann
+      WRITE (oUnit, '(a,i0)')      '  numBands defaulted to twice it     : ', this%num_bands
+      WRITE (oUnit, '(a,i0,a,i0)') '  so the window runs over bands      : ', &
+                                   this%min_band, ' .. ', this%max_band
+      WRITE (oUnit, '(a)')         '  check that against the band structure: a cut that '// &
+                                   'lands on a near-degeneracy does not announce itself'
     END IF
 
     IF ((this%min_band > 0) .AND. (this%max_band > 0) .AND. (this%num_bands > 0)) THEN
