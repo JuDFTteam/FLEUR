@@ -198,40 +198,61 @@ end function
   END FUNCTION memory_usage_string
     
    
+  !Warn if the soft stack size limit (ulimit -s) is finite and below the hard
+  !limit, i.e. the user could raise it. Collective if MPI is initialized.
   SUBROUTINE checkstack()
-    CHARACTER(LEN=10):: l1,l2,l3,l4
-    INTEGER          :: err
-    LOGICAL          :: unlimited,l_mpi
+    REAL(c_double)    :: soft,hard,lim_min
+    INTEGER           :: irank,isize,n_low,l_low
+    CHARACTER(len=40) :: cmd
 #ifdef CPP_MPI
-    INTEGER:: ierr,irank
-#endif    
-    unlimited=.TRUE.  !set to true by default. 
-    !If /proc/self/limits does not exist
-    !or parsing fails no warning is issued
-    OPEN(99,FILE="/proc/self/limits",ERR=999)
-    DO
-       READ(99,*,ERR=999,END=999) l1,l2,l3,l4
-       IF (ALL((/INDEX(l1,"Max"),INDEX(l2,"stack"),INDEX(l3,"size")/)==1)) THEN
-          unlimited=INDEX(l4,"unlim")==1
-       ENDIF
-    ENDDO
-999 CLOSE(99,IOSTAT=err)
+    INTEGER :: ierr
+    LOGICAL :: l_mpi
+#endif
+    INTERFACE
+       FUNCTION stack_limit_bytes(soft,hard) bind(c)
+          USE, INTRINSIC :: iso_c_binding
+          IMPLICIT NONE
+          REAL(kind=c_double),INTENT(OUT) :: soft,hard
+          INTEGER(kind=c_int) :: stack_limit_bytes
+       END FUNCTION stack_limit_bytes
+    END INTERFACE
+
+    l_low=0
+    IF (stack_limit_bytes(soft,hard)==0) THEN
+       IF (soft>=0._c_double.AND.(hard<0._c_double.OR.soft<hard)) l_low=1
+    END IF
+    lim_min=HUGE(lim_min)
+    IF (l_low==1) lim_min=soft
+
+    irank=0
+    isize=1
+    n_low=l_low
 #ifdef CPP_MPI
     CALL mpi_initialized(l_mpi,ierr)
-    irank=0
-    if (l_mpi) CALL MPI_COMM_RANK(MPI_COMM_WORLD,irank,ierr)
-    IF (irank.NE.0) THEN
-       IF (.NOT.unlimited) WRITE(*,*)"Warning, stacksize limited at PE:",irank
-       RETURN
-    ENDIF
-#endif    
-    IF (.NOT.unlimited) THEN
-       WRITE(*,*) "*********** WARNING! ************"
-       WRITE(*,*) "Your stacksize seems to be small"
-       WRITE(*,*) "FLEUR might crash without further"
-       WRITE(*,*) "notice. Try 'ulimit -s unlimited'"
-       WRITE(*,*) "*********** WARNING! ************"
-    ENDIF
+    IF (l_mpi) THEN
+       CALL MPI_COMM_RANK(MPI_COMM_WORLD,irank,ierr)
+       CALL MPI_COMM_SIZE(MPI_COMM_WORLD,isize,ierr)
+       CALL MPI_ALLREDUCE(l_low,n_low,1,MPI_INTEGER,MPI_SUM,MPI_COMM_WORLD,ierr)
+       CALL MPI_ALLREDUCE(MPI_IN_PLACE,lim_min,1,MPI_DOUBLE_PRECISION,MPI_MIN,MPI_COMM_WORLD,ierr)
+    END IF
+#endif
+    IF (irank/=0.OR.n_low==0) RETURN
+
+    IF (hard<0._c_double) THEN
+       cmd="ulimit -s unlimited"
+    ELSE
+       WRITE(cmd,"(a,i0)") "ulimit -s ",NINT(hard/1024._c_double)
+    END IF
+    WRITE(*,*) "*********** WARNING! ************"
+    IF (isize>1) THEN
+       WRITE(*,"(a,f0.1,a,i0,a,i0,a)") " Stack size limit is ",lim_min/1024._c_double**2, &
+            " MB on ",n_low," of ",isize," MPI ranks"
+    ELSE
+       WRITE(*,"(a,f0.1,a)") " Stack size limit is ",lim_min/1024._c_double**2," MB"
+    END IF
+    WRITE(*,*) "FLEUR might crash without further"
+    WRITE(*,*) "notice. Try '"//TRIM(cmd)//"'"
+    WRITE(*,*) "*********** WARNING! ************"
   END SUBROUTINE checkstack
 END MODULE m_judft_sysinfo
 

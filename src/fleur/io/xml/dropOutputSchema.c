@@ -11,9 +11,12 @@ int dropOutputSchema(char* version)
 {
   char * xsd_txt;
   int xsd_len;
-   if (strcmp(version,"0.38")==0){
+   if (strcmp(version,"0.39")==0){
      xsd_len=FleurOutputSchema_xsd_len;
      xsd_txt = FleurOutputSchema_xsd;
+   } else if (strcmp(version,"0.38")==0){
+     xsd_len=FleurOutputSchema_38_xsd_len;
+     xsd_txt = FleurOutputSchema_38_xsd;
    } else if (strcmp(version,"0.37")==0){
      xsd_len=FleurOutputSchema_37_xsd_len;
      xsd_txt = FleurOutputSchema_37_xsd;

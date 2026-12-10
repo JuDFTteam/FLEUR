@@ -26,7 +26,7 @@ MODULE m_types_xml
       character(len=200):: basepath = ""
       integer           :: versionNumber = 0
       INTEGER           :: currentversionNumber = 40 !parameters are not allowed here
-      INTEGER           :: currentOutversionNumber = 38
+      INTEGER           :: currentOutversionNumber = 39
       CHARACTER(len=100) :: filename_add_xml     
    CONTAINS
       PROCEDURE        :: init

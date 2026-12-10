@@ -186,7 +186,7 @@ CONTAINS
       else if (sternheimerJob%l_bfield) then
          atomsefield = atoms
          atomsefield%zatom(:) = 0.0 ! find out if this is actually needed, actually check that
-         CALL dfpt_vbfield(input,stars,noco,atoms,dfptvTot)
+         CALL dfpt_vbfield(input,starsq,noco,atoms,sym,sphhar,cell,dfptvTot)
          !CALL dfptvefield%copy_both_spin(dfptvTot)
 
          IF (l_xc) THEN

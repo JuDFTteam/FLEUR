@@ -79,7 +79,7 @@ contains
 
     complex                           :: cp, sm
     integer                           :: i, jm, k, l, lh, n, nd, lm, m, imax, lmax, iMem, ptsym
-    integer                           :: maxBunchSize, numBunches, iBunch, firstStar, iTempArray
+    integer                           :: maxBunchSize, numBunches, iBunch, firstStar, iTempArray, k0
     complex                           :: temp
     complex                           :: vtl(0:sphhar%nlhd, atoms%ntype)
     complex                           :: pylm(( atoms%lmaxd + 1 ) ** 2, atoms%ntype)
@@ -103,7 +103,8 @@ contains
     ALLOCATE (vtlLocal(0:sphhar%nlhd,atoms%ntype))
     vtlLocal(:,:) = cmplx(0.0,0.0)
 
-    firstStar = MERGE(2,1,norm2(stars%center)<=1e-8)
+    k0 = stars%zero_star() ! star with |G+q| = 0, 0 if none
+    firstStar = MERGE(2,1,k0==1)
     maxBunchSize = 2*getNumberOfThreads() ! This bunch size is kind of a magic number determined from some
                                           ! naive performance tests for a 64 atom unit cell
     CALL calcNumberComputationBunches(firstStar, stars%ng3, maxBunchSize, numBunches)
@@ -117,9 +118,10 @@ contains
     DO iBunch = mpiLoop%bunchMinIndex, mpiLoop%bunchMaxIndex
        CALL ompLoop%init(iBunch,numBunches,firstStar,stars%ng3)
        !$OMP parallel do default( NONE ) &
-       !$OMP SHARED(ompLoop,atoms,stars,sym,cell,sphhar,vCoul,ispin,vtlStars) &
+       !$OMP SHARED(ompLoop,atoms,stars,sym,cell,sphhar,vCoul,ispin,vtlStars,k0) &
        !$OMP private(iTempArray,cp,pylm,n,sbf,nd,lh,l,sm,jm,m,lm)
        do k = ompLoop%bunchMinIndex, ompLoop%bunchMaxIndex
+          if (k == k0) cycle ! G+q = 0 component is added below
           iTempArray = k - ompLoop%bunchMinIndex + 1
           cp = vCoul%pw(k,ispin) * stars%nstr(k)
           call phasy1( atoms, stars, sym, cell, k, pylm )
@@ -156,10 +158,10 @@ contains
     END DO
     !$OMP END PARALLEL DO
     
-    ! q=0 component
-    if ( fmpi%irank == 0 .AND. norm2(stars%center)<=1e-8 ) then
+    ! G+q=0 component
+    if ( fmpi%irank == 0 .AND. k0 > 0 ) then
        DO n = 1, atoms%ntype
-          vtlLocal(0,n) = vtlLocal(0,n) + sfp_const * vCoul%pw(1,ispin)
+          vtlLocal(0,n) = vtlLocal(0,n) + sfp_const * vCoul%pw(k0,ispin)
        END DO
     end if
 

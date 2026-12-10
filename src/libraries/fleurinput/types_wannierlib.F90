@@ -153,6 +153,30 @@ MODULE m_types_wannierlib
     !     implies the other, which is why they are two switches and not one. ---
     CHARACTER(LEN=20), ALLOCATABLE :: op_k_name(:)
 
+    !> <projections from="rho"/>: the trial functions are the eigenvectors of the channel
+    !> density matrix instead of the <wannierproj> list. The two are not in conflict and
+    !> both may be given: the LIST says how many functions there are, rho says WHICH
+    !> channel combinations they are. With no list, the count comes from the frozen window.
+    LOGICAL :: l_proj_from_rho = .FALSE.
+
+    !> Set when num_wann was taken from the frozen window instead of from a
+    !> <wannierproj> list. Only then may the shells of rho revise it: a written
+    !> list is the count the user asked for and stands. num_wann_floor keeps what
+    !> the window alone asked for, so that the shells can be asked again later
+    !> against the same floor.
+    LOGICAL :: l_num_wann_from_window = .FALSE.
+    INTEGER :: num_wann_floor = 0
+    !> The most functions the outer window can carry: the FEWEST states it holds at any
+    !> one k. Wannier90 needs at least num_wann of them at every k and returns a nonzero ierr
+    !> from w90_disentangle otherwise, which the adapter reports as "w90_disentangle
+    !> failed", so this is an upper bound the way the floor is
+    !> a lower one. Zero means not measured, and then the band window is the only room.
+    INTEGER :: num_wann_roof = 0
+
+    !> How many Wannier functions sit on each atom, measured off the eigenvectors of
+    !> rho. Unallocated means nobody measured it and a consumer falls back to the
+    !> <wannierproj> list. Derived mid-run, so it is not broadcast with the input.
+    INTEGER, ALLOCATABLE :: nw_atom(:)
     INTEGER :: num_wann = 0
     INTEGER :: num_bands = 0
     INTEGER :: min_band = -1
@@ -280,6 +304,7 @@ CONTAINS
     INTEGER :: ipass, npass, spin_here
     TYPE(t_wannierlib_proj), ALLOCATABLE :: new_proj(:)
     LOGICAL :: expand_spin
+    LOGICAL :: l_nb_default
 
     IF (.NOT.ALLOCATED(this%proj)) RETURN !No Wannier projections configured, nothing to do
     IF (.NOT.ALLOCATED(atoms%speciesName)) CALL juDFT_error('wannierlib: atoms%speciesName not allocated in init', calledby='init_wannierlib')
@@ -397,6 +422,19 @@ CONTAINS
       END IF
     END IF
 
+    !> How many bands is the one thing a typed projection list can answer on its own,
+    !> because it states num_wann. Twice that is the recipe inpgen already writes into
+    !> the file it generates (w_inpXML), for the reason given there: a window as narrow
+    !> as num_wann leaves the disentanglement no subspace to choose. A file written by
+    !> hand never passed through that writer, and used to abort here blaming minBand
+    !> and maxBand for being the wrong way round.
+    !> WHERE the window starts is deliberately not defaulted from the list: minBand
+    !> asks which bands are yours and only the band structure answers that. The
+    !> fallback above -- the first band past the local orbitals -- is a guess at the
+    !> top of the semicore, so both ends are printed for checking against the bands.
+    l_nb_default = (this%num_bands == 0 .AND. this%max_band == 0 .AND. this%num_wann > 0)
+    IF (l_nb_default) this%num_bands = 2 * this%num_wann
+
     IF ((this%max_band == 0) .AND. (this%num_bands > 0)) THEN
       this%max_band = this%min_band + this%num_bands - 1
     END IF
@@ -405,6 +443,16 @@ CONTAINS
       IF ((this%min_band > 0) .AND. (this%max_band > 0)) THEN
         this%num_bands = this%max_band - this%min_band + 1
       END IF
+    END IF
+
+    IF (l_nb_default) THEN
+      WRITE (oUnit, '(/,a)')       'wannierlib: <bands> stated neither numBands nor maxBand'
+      WRITE (oUnit, '(a,i0)')      '  num_wann, from the projection list : ', this%num_wann
+      WRITE (oUnit, '(a,i0)')      '  numBands defaulted to twice it     : ', this%num_bands
+      WRITE (oUnit, '(a,i0,a,i0)') '  so the window runs over bands      : ', &
+                                   this%min_band, ' .. ', this%max_band
+      WRITE (oUnit, '(a)')         '  check that against the band structure: a cut that '// &
+                                   'lands on a near-degeneracy does not announce itself'
     END IF
 
     IF ((this%min_band > 0) .AND. (this%max_band > 0) .AND. (this%num_bands > 0)) THEN
@@ -471,6 +519,9 @@ CONTAINS
 #endif
 
     CALL mpi_bc(this%l_wannierize, rank, mpi_comm)
+    CALL mpi_bc(this%l_proj_from_rho, rank, mpi_comm)
+    CALL mpi_bc(this%l_num_wann_from_window, rank, mpi_comm)
+    CALL mpi_bc(this%num_wann_floor, rank, mpi_comm)
     CALL mpi_bc(this%l_interpolation, rank, mpi_comm)
     CALL mpi_bc(this%l_ws_distance, rank, mpi_comm)
     CALL mpi_bc(this%l_spin, rank, mpi_comm)
@@ -629,6 +680,18 @@ CONTAINS
 
     ! Operator selection is the ks/rs/ki switches of <operators> (parsed below), not
     ! flat @interpolation/@spinoperator/@orbmom/@socop attributes.
+
+    xPathA = '/fleurInput/output/wannierlib/projections'
+    IF (xml%getNumberOfNodes(xPathA) == 1) THEN
+      !> One value today, so the attribute is read for its name rather than branched on:
+      !> what it records is that the choice was made here and not left implicit.
+      this%l_proj_from_rho = &
+        (TRIM(ADJUSTL(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@from'))) == 'rho')
+      IF (.NOT. this%l_proj_from_rho) &
+        CALL juDFT_error('wannierlib: <projections from=".."> value not understood', &
+                         hint='the only source implemented is from="rho"', &
+                         calledby='read_xml_wannierlib')
+    END IF
 
     xPathA = '/fleurInput/output/wannierlib/bands'
     IF (xml%getNumberOfNodes(xPathA) == 1) THEN

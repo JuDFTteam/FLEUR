@@ -1,7 +1,10 @@
 set(fleur_F90 ${fleur_F90}
 src/fleur/wannierlib/wannierlib_mmnkb.F90
 src/fleur/wannierlib/wannierlib_w90_adapter.F90
+src/fleur/wannierlib/wannierlib_centre_orbit.F90
 src/fleur/wannierlib/wannierlib_build_amn_mmn.F90
+src/fleur/wannierlib/wannierlib_proj_select.F90
+src/fleur/wannierlib/wannierlib_num_wann_rho.F90
 src/fleur/wannierlib/wannierlib_band_window.F90
 src/fleur/wannierlib/wannierlib_request.F90
 src/fleur/wannierlib/wannierlib_main.F90

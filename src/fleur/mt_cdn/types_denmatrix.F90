@@ -15,6 +15,7 @@ module m_types_denmatrix
    use m_types_sym
    use m_types_abc
    use m_gaunt
+   use m_matmul_dgemm, only: blas_matmul
 #ifdef CPP_MPI
    use mpi
 #endif
@@ -22,9 +23,14 @@ module m_types_denmatrix
    use m_types_cdnval
    use m_types_noco
    use m_gradYlm, only: Derivative
+   use m_ylm, only: ylm4
    implicit none
    private
    public :: mpi_collect, init, l_like_charge, hff_contact, hff_dipolar, rhonmt, to_full_density, t_denmatrix
+
+   ! Valence s contact hyperfine field: Breit integral over large and small component (.true.)
+   ! or Bluegel's Thomson-sphere average of the large component (.false.).
+   logical, parameter :: l_hffContactBreit = .true.
    type:: t_denmatrix
       integer, private:: itype = 0
       logical         :: l_triang = .false.
@@ -100,7 +106,7 @@ contains
       real                            :: contribs(-1:3)
 
       integer :: l, i, j, lmax
-      real    :: radThomson, thomsonInt
+      real    :: radThomson, contactInt
       real    :: integrand(atoms%jmtd)
 
       contribs = 0.0
@@ -110,29 +116,41 @@ contains
       do l = 0, lmax
          do i = 1, radfun%n_r(l)
             do j = 1, radfun%n_r(l)
-               ! Thomson-smeared integrand: large component only, per-atom
-               integrand(1:atoms%jri(itype)) = radfun%R(1:atoms%jri(itype), 1, i, l, ispin) &
-                                             * radfun%R(1:atoms%jri(itype), 1, j, l, ispin) &
-                                             * 0.5 * radThomson &
-                                             / (4.0 * pi_const * atoms%rmsh(1:atoms%jri(itype), itype)**2 &
-                                                * (atoms%rmsh(1:atoms%jri(itype), itype) + 0.5*radThomson)**2)
+               if (l == 0 .and. l_hffContactBreit) then
+                  ! Breit integral: for l=0 the scalar-relativistic equation is the Dirac equation with
+                  ! kappa=-1. Same scale as the Thomson form, since int g f dr = -1/(4c) int g^2 d(1/M)/dr dr.
+                  integrand(1:atoms%jri(itype)) = -c_light(1.0) / pi_const * 0.5 &
+                                                * (radfun%R(1:atoms%jri(itype), 1, i, l, ispin) &
+                                                   * radfun%R(1:atoms%jri(itype), 2, j, l, ispin) &
+                                                   + radfun%R(1:atoms%jri(itype), 2, i, l, ispin) &
+                                                   * radfun%R(1:atoms%jri(itype), 1, j, l, ispin)) &
+                                                / atoms%rmsh(1:atoms%jri(itype), itype)**2
+               else
+                  ! Thomson-smeared integrand: large component only, per-atom
+                  integrand(1:atoms%jri(itype)) = radfun%R(1:atoms%jri(itype), 1, i, l, ispin) &
+                                                * radfun%R(1:atoms%jri(itype), 1, j, l, ispin) &
+                                                * 0.5 * radThomson &
+                                                / (4.0 * pi_const * atoms%rmsh(1:atoms%jri(itype), itype)**2 &
+                                                   * (atoms%rmsh(1:atoms%jri(itype), itype) + 0.5*radThomson)**2)
+               end if
                call intgr3(integrand(1:atoms%jri(itype)), atoms%rmsh(1:atoms%jri(itype), itype), &
-                           atoms%dx(itype), atoms%jri(itype), thomsonInt)
-               thomsonInt = real(this%mat(i, j, l, l, 0)) * thomsonInt / atoms%neq(itype)
-               contribs(l) = contribs(l) + thomsonInt
-               contribs(-1) = contribs(-1) + thomsonInt
+                           atoms%dx(itype), atoms%jri(itype), contactInt)
+               contactInt = real(this%mat(i, j, l, l, 0)) * contactInt / atoms%neq(itype)
+               contribs(l) = contribs(l) + contactInt
+               contribs(-1) = contribs(-1) + contactInt
             end do
          end do
       end do
    end function hff_contact
 
-   function hff_dipolar(this, radfun, atoms, sphhar, sym, itype, ispin) result(contribs)
+   function hff_dipolar(this, radfun, atoms, sphhar, sym, itype, ispin, spinAxis) result(contribs)
       !! Compute the spin-dipolar hyperfine field contribution for atom type itype
       !! and spin channel ispin from the density matrix.
       !! Returns contribs(-1:3) where -1 = total (all l), 0..3 = s,p,d,f channel.
-      !! The stored quantity is <(3cos^2(theta)-1)/r^3>_ispin computed via the
-      !! Y_2^0 content of the lattice harmonics.  For cubic symmetry, returns zero
-      !! by symmetry (no Y_2^0 in any lattice harmonic).
+      !! The stored quantity is <(3(r^.n^)^2-1)/r^3>_ispin, n^ = spinAxis (global
+      !! Cartesian frame).  With 3(r^.n^)^2-1 = (8pi/5) sum_m Y_2m(r^) Y_2m^*(n^),
+      !! each l=2 lattice harmonic K_lh contributes with weight (8pi/5) K_lh(n^).
+      !! Returns zero if no l=2 lattice harmonic exists (e.g. cubic symmetry).
       !! Both large and small radial components enter the 1/r^3 matrix element.
       implicit none
       class(t_denmatrix), intent(in)  :: this
@@ -141,37 +159,34 @@ contains
       type(t_sphhar),     intent(in)  :: sphhar
       type(t_sym),        intent(in)  :: sym
       integer,            intent(in)  :: itype, ispin
+      real,               intent(in)  :: spinAxis(3)
       real                            :: contribs(-1:3)
 
       integer :: l, lp, i, j, lh, jmem, lmax, ns, jri
-      real    :: fy20(0:sphhar%nlhd), invR3Int, contrib_ij, twoSqrt4pi5
+      real    :: wlh(0:sphhar%nlhd), invR3Int, contrib_ij
       real    :: integrand(atoms%jmtd)
-      logical :: any_Y20
+      complex :: ylm(9), klh
 
       contribs = 0.0
       ns = sym%ntypsy(atoms%firstAtom(itype))
       jri = atoms%jri(itype)
       lmax = min(3, atoms%lmax(itype))
 
-      ! Find Y_2^0 content of each lattice harmonic
-      fy20 = 0.0
-      any_Y20 = .false.
+      ! Weight of each l=2 lattice harmonic: (8pi/5) K_lh(n^)
+      call ylm4(2, spinAxis, ylm)
+      wlh = 0.0
       do lh = 0, sphhar%nlh(ns)
          if (sphhar%llh(lh, ns) /= 2) cycle
+         klh = 0.0
          do jmem = 1, sphhar%nmem(lh, ns)
-            if (sphhar%mlh(jmem, lh, ns) == 0) then
-               fy20(lh) = fy20(lh) + real(sphhar%clnu(jmem, lh, ns))
-               any_Y20 = .true.
-            end if
+            klh = klh + sphhar%clnu(jmem, lh, ns) * ylm(7 + sphhar%mlh(jmem, lh, ns))
          end do
+         wlh(lh) = 8.0 * pi_const / 5.0 * real(klh)
       end do
-      if (.not. any_Y20) return   ! zero by symmetry (e.g. cubic)
-
-      ! (3cos^2(theta)-1) = 2 * sqrt(4pi/5) * Y_2^0(theta)  (real spherical harmonic)
-      twoSqrt4pi5 = 2.0 * sqrt(4.0 * pi_const / 5.0)
+      if (all(abs(wlh) < 1.0e-14)) return   ! no l=2 lattice harmonic (e.g. cubic)
 
       do lh = 0, sphhar%nlh(ns)
-         if (abs(fy20(lh)) < 1.0e-14) cycle
+         if (abs(wlh(lh)) < 1.0e-14) cycle
          do l = 0, lmax
             do lp = 0, l   ! lower triangular; off-diagonal mat entries doubled by rhonmt
                do i = 1, radfun%n_r(l)
@@ -182,7 +197,7 @@ contains
                        / atoms%rmsh(1:jri, itype)**3
                      call intgr3(integrand(1:jri), atoms%rmsh(1:jri, itype), &
                                  atoms%dx(itype), jri, invR3Int)
-                     contrib_ij = twoSqrt4pi5 * fy20(lh) * real(this%mat(i, j, l, lp, lh)) &
+                     contrib_ij = wlh(lh) * real(this%mat(i, j, l, lp, lh)) &
                                 * invR3Int / atoms%neq(itype)
                      contribs(-1) = contribs(-1) + contrib_ij
                      if (l == lp) contribs(l) = contribs(l) + contrib_ij
@@ -249,7 +264,7 @@ contains
       complex :: coef, cil, cmv, beta
       integer :: jmem, l, lh, lm, lmp, lp, lv, m, mp, mv, ns, nt, lphi, lplow, icoef, jcoef, i, nlm, ncf, nd, irow, icol
       logical :: l_minusq, l_gamma, l_dfpt
-      complex, allocatable :: dm(:, :), dmm(:, :), wa(:, :)
+      complex, allocatable :: dm(:, :), dmm(:, :), wa(:, :), ca(:, :)
 
       call timestart("rhonmt")
       l_gamma = .false.
@@ -260,18 +275,21 @@ contains
       ns = sym%ntypsy(atoms%firstAtom(itype))
 
       ! Band sums for all pairs (lm',j),(lm,i), summed over the equivalent atoms:
-      ! dm = abc%cof^H * wa, with wa(nu,(lm,i)) the weighted ket coefficients
+      ! dm = ca^H * wa, with ca(nu,(lm',j)) the bra and wa(nu,(lm,i)) the weighted ket
+      ! coefficients. In GPU builds the ZGEMMs run on the device.
       nlm = size(abc%cof, 2)
       ncf = size(abc%cof, 3)
       nd = nlm*ncf
-      allocate (dm(nd, nd), wa(ne, nd))
+      allocate (dm(nd, nd), wa(ne, nd), ca(ne, nd))
       if (l_minusq) allocate (dmm(nd, nd))
+      !$acc data create(ca, wa) copyout(dm, dmm)
       do nt = 1, atoms%neq(itype)
          beta = merge(cmplx(0.0, 0.0), cmplx(1.0, 0.0), nt == 1)
          !$OMP PARALLEL DO DEFAULT(shared) PRIVATE(i, lm, icoef)
          do i = 1, nd
             lm = mod(i - 1, nlm)
             icoef = (i - 1)/nlm + 1
+            ca(:, i) = abc%cof(:ne, lm, icoef, nt)
             if (l_dfpt) then
                wa(:, i) = merge(1.0, 2.0, l_minusq)*we(:)*abc1%cof(:ne, lm, icoef, nt)
                if (l_gamma) wa(:, i) = wa(:, i) + we1(:)*abcpr%cof(:ne, lm, icoef, nt)
@@ -280,21 +298,23 @@ contains
             end if
          end do
          !$OMP END PARALLEL DO
-         call zgemm('C', 'N', nd, nd, ne, cmplx(1.0, 0.0), abc%cof(:, :, :, nt), size(abc%cof, 1), &
-                    wa, ne, beta, dm, nd)
+         !$acc update device(ca, wa)
+         call blas_matmul(nd, nd, ne, ca, wa, dm, beta=beta, op_a="C")
          if (l_minusq) then
             !$OMP PARALLEL DO DEFAULT(shared) PRIVATE(i, lm, icoef)
             do i = 1, nd
                lm = mod(i - 1, nlm)
                icoef = (i - 1)/nlm + 1
+               ca(:, i) = abc1m%cof(:ne, lm, icoef, nt)
                wa(:, i) = we(:)*abcpr%cof(:ne, lm, icoef, nt)
             end do
             !$OMP END PARALLEL DO
-            call zgemm('C', 'N', nd, nd, ne, cmplx(1.0, 0.0), abc1m%cof(:, :, :, nt), size(abc1m%cof, 1), &
-                       wa, ne, beta, dmm, nd)
+            !$acc update device(ca, wa)
+            call blas_matmul(nd, nd, ne, ca, wa, dmm, beta=beta, op_a="C")
          end if
       end do
-      deallocate (wa)
+      !$acc end data
+      deallocate (wa, ca)
 
       ! gaunt1 sets up its tables on the first call, which must not happen inside the threads
       call gaunt_init(atoms%lmaxd)

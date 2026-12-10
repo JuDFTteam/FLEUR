@@ -71,7 +71,6 @@ test-aiida-fleur-dev-gfortran-hdf5:
     # Maybe also copy all current input files from fleur tests to run them through
     # the auto generated tests
     # For the regression tests to use the fleur executable for now it needs to be in these folders
-    - cp $CI_PROJECT_DIR/build/inpgen local_exe/inpgen && chmod +x local_exe/inpgen
     - cp $CI_PROJECT_DIR/build/fleur local_exe/fleur && chmod +x local_exe/fleur
     - sed -i "s/\./${CI_PROJECT_DIR//\//\\/}\/aiida-fleur\/tests/g" .aiida-testing-config.yml
     - cat .aiida-testing-config.yml

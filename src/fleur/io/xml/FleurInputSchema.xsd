@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" version="0.39">
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" version="0.40">
 
    <xsd:element name="fleurInput" type="FleurInputType">
       <xsd:annotation>
@@ -177,7 +177,7 @@
          </xsd:element>
          <xsd:element maxOccurs="1" minOccurs="0" name="prodBasis" type="ProdBasisIRType">
             <xsd:annotation>
-               <xsd:documentation>Product basis parameters for hybrid functional calculations.</xsd:documentation>
+               <xsd:documentation>Parameters of the mixed product basis for hybrid functional calculations (xcFunctional pbe0 or hse). Required for these functionals; inpgen writes it if hybinp=t.</xsd:documentation>
             </xsd:annotation>
          </xsd:element>
          <xsd:element maxOccurs="1" minOccurs="0" name="soc" type="SOCType">
@@ -893,7 +893,7 @@
       </xsd:sequence>
       <xsd:attribute name="name" type="XCFunctionalEnum" use="required">
          <xsd:annotation>
-            <xsd:documentation>Functional name. LDA: x-a, mjw, pz, bh, wign, hl, vwn. GGA: l91, pw91, pbe, rpbe, Rpbe, wc, PBEs. Hybrid: pbe0, hse, vhse, lhse, hf. Or LibXC for custom functionals.</xsd:documentation>
+            <xsd:documentation>Functional name. LDA: x-a, mjw, pz, bh, wign, hl, vwn. GGA: l91, pw91, pbe, rpbe, Rpbe, wc, PBEs. Hybrid: pbe0, hse, vhse, lhse, hf. Or LibXC for custom functionals. Only pbe0 and hse switch on the hybrid functional scheme (25% exact exchange; HSE with range separation 0.11/bohr). It needs the prodBasis elements in calculationSetup and in every species, and a k-point mesh that contains Gamma as first point.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
       <xsd:attribute default="F" name="relativisticCorrections" type="FleurBool" use="optional">
@@ -910,36 +910,36 @@
 
    <xsd:complexType name="ProdBasisIRType">
       <xsd:annotation>
-         <xsd:documentation>Product basis for GW/hybrid calculations in intermediate representation.</xsd:documentation>
+         <xsd:documentation>Mixed product basis for hybrid functional calculations. The products of Kohn-Sham states are expanded in products of radial functions in the muffin-tin spheres and in plane waves in the interstitial region.</xsd:documentation>
       </xsd:annotation>
      <xsd:attribute name="gcutm" type="xsd:double" use="required">
         <xsd:annotation>
-           <xsd:documentation>G-vector cutoff for mixed product basis (in atomic units).</xsd:documentation>
+           <xsd:documentation>Cutoff of the plane waves of the mixed basis in the interstitial region, |q+G| &lt;= gcutm, in 1/bohr. inpgen writes Kmax-0.5, rounded to one decimal. Gmax should be at least 2*Kmax+gcutm, otherwise Fleur stops with a warning.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="bands" type="xsd:integer" use="required">
         <xsd:annotation>
-           <xsd:documentation>Number of bands to include in the calculation.</xsd:documentation>
+           <xsd:documentation>Number of Kohn-Sham states per k-point in which the non-local exchange matrix is evaluated. The number is adjusted at every k-point so that no degenerate multiplet is split. Larger values are reduced to cutoffs/@numbands. inpgen writes 0.75*numbands. This is the main convergence parameter of a hybrid functional calculation.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="tolerance" type="xsd:double" use="optional" default="0.00001">
         <xsd:annotation>
-           <xsd:documentation>Tolerance for linear dependence in product basis.</xsd:documentation>
+           <xsd:documentation>Threshold for linear dependencies of the product basis functions in the muffin-tin spheres; functions below it are dropped. inpgen writes 0.0001.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="lexp" type="xsd:integer" use="optional" default="16">
         <xsd:annotation>
-           <xsd:documentation>Maximum angular momentum for product basis expansion.</xsd:documentation>
+           <xsd:documentation>Maximum angular momentum of the expansion of plane waves in the muffin-tin spheres, used for the Coulomb matrix.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="ewaldlambda" type="xsd:integer" use="optional" default="3">
         <xsd:annotation>
-           <xsd:documentation>Ewald lambda parameter for long-range treatment.</xsd:documentation>
+           <xsd:documentation>Parameter of the Ewald summation of the structure constants in the Coulomb matrix.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="fftcut" type="xsd:double" use="optional" default="1.0">
         <xsd:annotation>
-           <xsd:documentation>FFT cutoff factor.</xsd:documentation>
+           <xsd:documentation>Factor for the cutoff of the FFT grid on which the interstitial part of the products of wavefunctions is calculated. The cutoff is fftcut*(2*Kmax+gcutm). 1.0 is exact, smaller values are faster but less stable.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
    </xsd:complexType>
@@ -1092,19 +1092,22 @@
    </xsd:complexType>
 
    <xsd:complexType name="ProdBasisMTType">
+     <xsd:annotation>
+        <xsd:documentation>Mixed product basis in the muffin-tin sphere of this species, for hybrid functional calculations.</xsd:documentation>
+     </xsd:annotation>
      <xsd:attribute name="lcutm" type="xsd:integer" use="required">
         <xsd:annotation>
-           <xsd:documentation>Angular momentum cutoff for muffin-tin spheres in product basis.</xsd:documentation>
+           <xsd:documentation>Maximum angular momentum L of the product basis functions in the muffin-tin sphere. inpgen writes 4.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="lcutwf" type="xsd:integer" use="required">
         <xsd:annotation>
-           <xsd:documentation>Angular momentum cutoff for wave functions in product basis.</xsd:documentation>
+           <xsd:documentation>Maximum angular momentum l of the wavefunction components that are projected onto the product basis in the muffin-tin sphere. inpgen writes lmax-lmax/10.</xsd:documentation>
         </xsd:annotation>
      </xsd:attribute>
      <xsd:attribute name="select" type="xsd:string" use="optional" default="4 0 4 2">
         <xsd:annotation>
-           <xsd:documentation>Selection parameters for product basis construction (four integers controlling basis selection). Default: '4 0 4 2' balances accuracy and efficiency.</xsd:documentation>
+           <xsd:documentation>Four integers: the maximum l of the radial functions u and udot in the first factor of the products and the maximum l of u and udot in the second factor. Local orbitals are always included. Default: '4 0 4 2'.</xsd:documentation>
          </xsd:annotation>
      </xsd:attribute>
    </xsd:complexType>
@@ -2147,7 +2150,7 @@
       </xsd:annotation>
       <xsd:attribute name="itmax" type="xsd:nonNegativeInteger" use="required">
          <xsd:annotation>
-            <xsd:documentation>Maximum number of SCF iterations to perform.</xsd:documentation>
+            <xsd:documentation>Maximum number of SCF iterations to perform. For hybrid functionals: maximum number of evaluations of the non-local exchange operator.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
       <xsd:attribute default="99" name="maxIterBroyd" type="xsd:nonNegativeInteger" use="optional">
@@ -2177,7 +2180,7 @@
       </xsd:attribute>
       <xsd:attribute default="0.0" name="minDistance" type="FleurDouble" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Convergence criterion: stop if density distance falls below this value.</xsd:documentation>
+            <xsd:documentation>Convergence criterion: stop if density distance falls below this value. For hybrid functionals the exchange operator is updated each time the distance falls below it. inpgen writes 1e-5 for these functionals.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
       <xsd:attribute name="maxTimeToStartIter" type="FleurDouble" use="optional">
@@ -3050,7 +3053,7 @@
       </xsd:attribute>
       <xsd:attribute name="nkq_pairs" type="xsd:nonNegativeInteger" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Number of k-q pairs for response calculations.</xsd:documentation>
+            <xsd:documentation>Number of (k,q) pairs of the k-point set for hybrid functional calculations. Written by inpgen.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
    </xsd:complexType>
@@ -3901,6 +3904,27 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
       </xsd:attribute>
    </xsd:complexType>
 
+   <xsd:simpleType name="WannierlibProjSourceType">
+      <xsd:restriction base="xsd:string">
+         <xsd:enumeration value="rho"/>
+      </xsd:restriction>
+   </xsd:simpleType>
+
+   <xsd:complexType name="WannierlibProjectionsType">
+      <xsd:annotation>
+         <xsd:documentation>from="rho": the channel density matrix decides. num_wann comes out of its shells, between two bounds read off the windows. Below: the frozen window's floor, the MOST states it holds at any one k, since Wannier90 has no solution with fewer functions than frozen states. Above: the outer window's roof, the FEWEST states it holds at any one k, since Wannier90 refuses to disentangle more functions than the window offers at some k. Between the two the shells choose, grouped by (orbit of the space group, l) and taken heaviest first; a shell enters with every equivalent atom and every m, so symmetry is never split; and the cut may not leave out a shell whose channels are at least as full as those of the shell it landed on. That last condition compares occupancy PER CHANNEL and not shell weight, because a p carries three channels against an s's one and would otherwise outrank it on size alone - which is how the cut used to drop the s of carbon, 27.7 % of the trace, and the s of tellurium, 39.6 %. What rises above the frozen window is left to the disentanglement, which is what it is for, and the trial functions are the eigenvectors of
+
+   rho_(mu,nu) = sum_k w_k sum_n f(e_nk) conj(C(n,mu)) C(n,nu)
+
+over a channel set fixed at s,p,d,f on every atom. The band index is contracted away, so the eigenvectors are hybrids of the channels and each eigenvalue is that hybrid's weight inside the window, between 0 and 1. The heaviest num_wann of them are taken.
+
+f is up to the frozen window alone, so a band outside it contributes EXACTLY zero: the shell WEIGHTS therefore do not depend on numBands, as long as the band window covers the frozen one. The two bounds are counted over the bands of the window, so they do depend on it - which is not circular as long as numBands is wide enough to hold the outer window, and the recipe for it, 2*num_wann, is. That is what keeps this from being circular - numBands would otherwise have to be known before num_wann, and the recipe for it is 2*num_wann.
+
+On a spinor run the channels carry spin as well, so the hybrids are spin-orbitals like the states they project and the trial functions come out spin-mixed.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute default="rho" name="from" type="WannierlibProjSourceType" use="optional"/>
+   </xsd:complexType>
+
    <xsd:complexType name="WannierlibOutputType">
       <xsd:annotation>
          <xsd:documentation>Wannier90 library-mode controls for in-memory wannierization.</xsd:documentation>
@@ -3913,6 +3937,13 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
          <xsd:element maxOccurs="1" minOccurs="0" name="export" type="WannierlibExportType"/>
          <xsd:element maxOccurs="1" minOccurs="0" name="interpolation" type="WannierlibInterpolationType"/>
          <xsd:element maxOccurs="1" minOccurs="0" name="transport" type="WannierlibTransportType"/>
+         <xsd:element maxOccurs="1" minOccurs="0" name="projections" type="WannierlibProjectionsType">
+            <xsd:annotation>
+               <xsd:documentation>Where the trial functions come from, when they are not written out one by one as &lt;wannierproj&gt; under each species. The element is here and not next to the species because what it decides is a property of the wannierization, not of an atom, and because reading this block alone then says where the functions came from.
+
+Leaving it out is the behaviour that has always been: the projections are the &lt;wannierproj&gt; list and num_wann is its length. Present, it replaces the trial functions. The two may be stated together, and then they divide the question between them: the list says HOW MANY functions there are, rho says WHICH channel combinations they are. With no list, the count comes from the frozen window as well.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
       </xsd:all>
       <xsd:attribute default="F" name="wannierize" type="FleurBool" use="optional"/>
    </xsd:complexType>
@@ -4278,6 +4309,11 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
                <xsd:documentation>Parameters for post-processing of DFPT calculations.</xsd:documentation>
             </xsd:annotation>
          </xsd:element>
+         <xsd:element minOccurs="0" name="bfield" type="DFPTBfieldType">
+            <xsd:annotation>
+               <xsd:documentation>Parameters for magnetic (Zeeman) field calculations using DFPT.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
          <xsd:element minOccurs="0" name="postprocess" type="DFPTPostprocessType">
             <xsd:annotation>
                <xsd:documentation>Parameters for post-processing of DFPT calculations.</xsd:documentation>
@@ -4326,7 +4362,7 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
       </xsd:attribute>
       <xsd:attribute name="l_bfield" type="FleurBool" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Include (bare) electric field perturbation.</xsd:documentation>
+            <xsd:documentation>Include (bare) magnetic (Zeeman) field perturbation.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
    </xsd:complexType>
@@ -4384,6 +4420,19 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
          </xsd:attribute>
    </xsd:complexType>
 
+
+   <xsd:complexType name="DFPTBfieldType">
+      <xsd:annotation>
+            <xsd:documentation>Parameters specifying the magnetic (Zeeman) field DFPT calculation.</xsd:documentation>
+      </xsd:annotation>
+         <xsd:all>
+            <xsd:element maxOccurs="1" minOccurs="0" name="qVectors" type="QListType">
+               <xsd:annotation>
+                  <xsd:documentation>List of q-vectors (internal coordinates) for the longitudinal magnetic field perturbation.</xsd:documentation>
+               </xsd:annotation>
+            </xsd:element>
+         </xsd:all>
+   </xsd:complexType>
 
    <xsd:complexType name="DFPTEfieldType">
       <xsd:annotation>
@@ -4450,6 +4499,11 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
       <xsd:attribute name="l_elph" type="FleurBool" use="optional">
          <xsd:annotation>
             <xsd:documentation>Calculate electron-phonon coupling.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute name="l_dielten_static" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Calculate the static dielectric tensor from diel_tensor, born_eff_charge and the Gamma dynamical matrix in dynmat.hdf.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
       <xsd:attribute name="bandWindow" type="BandWindowRestricted" use="optional">

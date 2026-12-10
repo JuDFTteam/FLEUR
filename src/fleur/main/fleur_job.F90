@@ -152,7 +152,7 @@ CONTAINS
         if(ierr /= 0) call judft_error("MPI init failed.")
 #endif
         l_mpi_multithreaded = .FALSE.
-        CALL judft_init(oUnit,.FALSE.)
+        CALL judft_init(oUnit,.TRUE.)
 #ifdef CPP_MPI
         CALL MPI_COMM_RANK(MPI_COMM_WORLD,irank,ierr)
         select case (i)
@@ -194,6 +194,7 @@ CONTAINS
         IF (irank==0) THEN
            CALL fleur_help()
            call fleur_version()
+           call fleur_features()
            call fleur_dropxmlschema()
         END IF
     END SUBROUTINE

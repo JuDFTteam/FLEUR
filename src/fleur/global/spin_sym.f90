@@ -61,7 +61,8 @@ CONTAINS
          inplane_spin_sym_factor = 1.0
          CALL juDFT_warn("Symmetry operations incompatible with a noncollinear SOC calculation", &
                           hint="Each operation must leave the z axis invariant as an axial vector. "// &
-                               "Recreate the input with inpgen while l_soc=T is set, or use '-nosym'.", &
+                               "Reduce the symmetry with 'pyfleur inpxml resymmetrize --soc <theta> <phi>' "// &
+                               "or remove it with 'pyfleur inpxml resymmetrize --symmetry none'.", &
                           calledby="inplane_spin_sym_factor")
       END IF
    END FUNCTION inplane_spin_sym_factor

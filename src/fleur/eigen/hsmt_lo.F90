@@ -13,7 +13,6 @@
 MODULE m_hsmt_lo
   USE m_juDFT
   USE m_hlomat
-  USE m_slomat
   USE m_setabc1lo
   USE m_types_mpimat
   USE m_hsmt_fjgj
@@ -148,30 +147,14 @@ CONTAINS
 
              !--->       add the local orbital contribution to the overlap and
              !--->       hamiltonian matrix, if they are used for this atom.
-               call timestart("slomat")
-               IF (ilSpinPr==ilSpin) THEN
-                  IF (.NOT.PRESENT(smat)) THEN
-                     IF (.NOT.PRESENT(lapwq)) CALL judft_error("Bug in hsmt_lo, called without smat")
-                  ELSE
-                     IF (PRESENT(lapwq)) THEN
-                        CALL slomat(input,atoms,sym,fmpi,lapw,cell,nococonv,n,na,&
-                           ilSpinPr,tlmplm%radfun(n), alo1(:,ilSpinPr),blo1(:,ilSpinPr),clo1(:,ilSpinPr),fjgj,&
-                           igSpinPr,igSpin,chi,smat,l_fullj,lapwq,fjgjq)
-                     ELSE
-                        CALL slomat(input,atoms,sym,fmpi,lapw,cell,nococonv,n,na,&
-                           ilSpinPr,tlmplm%radfun(n), alo1(:,ilSpinPr),blo1(:,ilSpinPr),clo1(:,ilSpinPr),fjgj,&
-                           igSpinPr,igSpin,chi,smat,l_fullj)
-                     END IF
-                  END IF
-               END IF
-               call timestop("slomat")
+               IF (ilSpinPr==ilSpin.AND..NOT.PRESENT(smat).AND..NOT.PRESENT(lapwq)) CALL judft_error("Bug in hsmt_lo, called without smat")
                CALL timestart("hlomat")
                IF (PRESENT(lapwq)) THEN
                   CALL hlomat(input,atoms,fmpi,lapw,tlmplm,sym,cell,noco,nococonv,ilSpinPr,ilSpin,&
-                     n,na,fjgj,alo1,blo1,clo1,igSpinPr,igSpin,chi,hmat,l_fullj,l_ham,lapwq,fjgjq)
+                     n,na,fjgj,alo1,blo1,clo1,igSpinPr,igSpin,chi,hmat,l_fullj,l_ham,lapwq,fjgjq,smat)
                ELSE
                   CALL hlomat(input,atoms,fmpi,lapw,tlmplm,sym,cell,noco,nococonv,ilSpinPr,ilSpin,&
-                     n,na,fjgj,alo1,blo1,clo1,igSpinPr,igSpin,chi,hmat,l_fullj,l_ham)
+                     n,na,fjgj,alo1,blo1,clo1,igSpinPr,igSpin,chi,hmat,l_fullj,l_ham,smat=smat)
                END IF
                CALL timestop("hlomat")
             END IF

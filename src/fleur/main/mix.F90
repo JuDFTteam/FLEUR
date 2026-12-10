@@ -175,7 +175,9 @@ contains
                     stars, atoms, sphhar, vacuum, input, sym, cell, noco, nococonv,&
                       inDen, outDen, fsm(it) )
        !Store modified density in history
+       CALL timestart("kerker: history_store")
        CALL mixing_history_store(fsm(it))
+       CALL timestop("kerker: history_store")
        CALL timestop("Preconditioner")
     END IF
 

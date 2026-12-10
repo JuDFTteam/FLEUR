@@ -54,13 +54,16 @@ MODULE m_wannierlib_main
    USE m_wannierlib_chkinfo, ONLY: wl_chkinfo_set, wl_chkinfo_stamp
    USE m_wgauge_check_mw, ONLY: wgauge_check_mw
    USE m_wgauge_window, ONLY: wgauge_unpack_gauge
+   USE m_wannierlib_centre_orbit, ONLY: wannierlib_centre_orbit
    USE m_wannierlib_export_basis, ONLY: wannierlib_export_basis
    USE m_wannierlib_export_orbitrans, ONLY: wannierlib_export_orbitrans, orbitrans_assemble_2n
    USE m_wannierlib_export_paths, ONLY: wannierlib_export_dir_set
    USE m_wannierlib_gauge_results, ONLY: wannierlib_store_gauge
 USE m_wannierlib_mmnkb, ONLY: wannierlib_kdiff
 USE m_wannierlib_band_window, ONLY: wannierlib_default_windows, wannierlib_create_eig, &
-                                    wannierlib_check_bands
+                                    wannierlib_check_bands, &
+                              wannierlib_num_wann_from_window
+USE m_wannierlib_num_wann_rho, ONLY: wannierlib_num_wann_from_rho
    USE m_wannierlib_export_bloch, ONLY: wannierlib_write_eig, &
                                      wannierlib_write_mmn, wannierlib_write_amn
    USE m_wgauge_spin_collinear, ONLY: wgauge_rspauli_collinear, wgauge_anglmom_collinear, wgauge_soc_collinear, &
@@ -123,6 +126,7 @@ CONTAINS
       INTEGER :: nntot_w90, jspin
       REAL    :: soc_resid
       COMPLEX, ALLOCATABLE :: amn(:, :, :)
+      INTEGER, ALLOCATABLE :: nw_atom(:)   !> filled only when rho measured it
       COMPLEX, ALLOCATABLE :: mmn(:, :, :, :)
       COMPLEX, ALLOCATABLE :: mmn_full(:, :, :, :)
       !> A copy of the settings, because the energy windows may be left out of the input and
@@ -139,6 +143,7 @@ CONTAINS
       real, allocatable :: eig(:, :)
       COMPLEX, ALLOCATABLE :: u_matrix(:, :, :), u_opt(:, :, :)   ! Wannier gauge factors from w90
       COMPLEX, ALLOCATABLE :: mw_chk(:, :, :, :)  ! the overlaps as Wannier90 leaves them
+      LOGICAL, ALLOCATABLE :: lwindow(:, :)       ! which bands w90 kept, per k, as IT recorded them
       !> The gauge of each spin channel, kept across the channel loop: the combined 2N spin
       !> operator needs BOTH, while u_matrix and u_opt are released at the end of every
       !> iteration. It lives here rather than in the coarse object, which holds the Bloch
@@ -200,6 +205,28 @@ CONTAINS
       CALL wannierlib_check_bands(wl, results, kpts, input, l_wannierlib_spinors)
       CALL wannierlib_default_windows(wl, results, kpts, input, l_wannierlib_spinors)
 
+      !> num_wann from the physics instead of from a typed list, which is what
+      !> <projections from="rho"/> asks for when no list states a count.
+      !>
+      !> Here and not later because the count is needed by everything below: the witness
+      !> records it, manifold%init sizes the subspace with it, and init_w90 hands it to
+      !> Wannier90. The frozen window is known by now -- the line above fills in whatever
+      !> the input left out -- and the count needs nothing else, only eigenvalues. WHICH
+      !> channels the functions are built from is a separate question, answered from rho
+      !> after the k loop in wannierlib_build_amn_mmn.
+      IF (wl%l_proj_from_rho .AND. wl%num_wann == 0) &
+         CALL wannierlib_num_wann_from_window(wl, results, kpts, input, l_wannierlib_spinors, &
+                                              fmpi%irank)
+
+      !> And now the shells of rho, which get the last word on the count. It has to
+      !> happen here: the manifold, the matrix elements and Wannier90 all take num_wann
+      !> below, and Wannier90 will not be told twice. No guard here -- the routine
+      !> returns at once unless the projections came from rho AND the count came from
+      !> the window, which is the only case its contract covers.
+      CALL wannierlib_num_wann_from_rho(wl, atoms, cell, input, kpts, sym, noco, &
+                                        nococonv, enpara, fmpi, vtot, eig_id, radfun, &
+                                        distk, l_wannierlib_spinors, results%ef)
+
       !> The witness that rides in every file we write: what this gauge was built from.
       !> Here, because this is the line after which the windows stop being optional -- a
       !> window left out of the input has just been filled in from the bands -- and
@@ -215,14 +242,18 @@ CONTAINS
                           fmpi%isize, wl%dis_win_min, wl%dis_win_max, wl%dis_froz_min, &
                           wl%dis_froz_max)
 
+
+
+
+
       CALL manifold%init(wl%num_bands, wl%num_wann, wl%dis_win_min, wl%dis_win_max, &
                          wl%min_band, wl%max_band)
-      CALL domains%init(this%n_domains, this%dom_kset, this%dom_suffix)
+      CALL domains%init(wl%n_domains, wl%dom_kset, wl%dom_suffix)
 
       !> Before anything is written: a consumer flag in <export> sends every operator
       !> file into that consumer's directory, under the name it opens, and the writers
       !> below ask this module for the path instead of naming the file themselves.
-      CALL wannierlib_export_dir_set(this, fmpi%irank)
+      CALL wannierlib_export_dir_set(wl, fmpi%irank)
 
       CALL melem%init(request, manifold, atoms, input, kpts, fmpi, distk, l_wannierlib_spinors)
 
@@ -256,17 +287,36 @@ CONTAINS
 
       DO jspin = 1, MERGE(2, 1, input%jspins == 2 .AND. (.NOT. l_wannierlib_spinors))
 
-         CALL wannierlib_build_amn_mmn(this, manifold, bmesh, atoms, cell, input, kpts, sym, &
+         !> wl, not this: this is INTENT(IN) here, so wannierlib_default_windows filled
+         !> the copy. Every other field build_amn_mmn reads is the same in both.
+         CALL wannierlib_build_amn_mmn(wl, manifold, bmesh, atoms, cell, input, kpts, sym, &
                                        noco, nococonv, stars, enpara, fmpi, vtot, eig_id, &
                                        radfun, distk, kdiff, nntot_w90, jspin, &
-                                       l_wannierlib_spinors, amn, mmn, vacuum)
+                                       l_wannierlib_spinors, amn, mmn, vacuum, results%ef, &
+                                       nw_atom)
+
+         !> Carry the measurement to the export layer, which otherwise has only the
+         !> <wannierproj> list to count atoms from. ACCUMULATED over the spin loop,
+         !> not assigned: a collinear jspins=2 run wannierises each channel against
+         !> the same num_wann and the channels do not agree on where the functions
+         !> sit -- measured on MnTe, 5 5 3 3 against 6 5 2 3 -- so the per-atom
+         !> total is a sum over channels and not one channel stretched to fit.
+         IF (ALLOCATED(nw_atom)) THEN
+            IF (.NOT. ALLOCATED(wl%nw_atom)) THEN
+               ALLOCATE (wl%nw_atom(SIZE(nw_atom)), source=0)
+            ELSE IF (SIZE(wl%nw_atom) /= SIZE(nw_atom)) THEN
+               CALL juDFT_error('wannierlib: the spin channels measured a different '// &
+                                'number of atoms', calledby='wannierlib_main')
+            END IF
+            wl%nw_atom = wl%nw_atom + nw_atom
+         END IF
 
          ! amn was filled only on each rank's distk slice (zeros elsewhere) -> sum to the full set
          CALL wannierlib_reduce_amn(fmpi, amn)
 
          mmn = conjg(mmn)
 
-         call wannierlib_create_eig(this, results, kpts, MERGE(1, jspin, l_wannierlib_spinors), eig)
+         call wannierlib_create_eig(wl, results, kpts, MERGE(1, jspin, l_wannierlib_spinors), eig)
 
          !> Four of the five files a standalone wannier90.x needs: .amn, .mmn, .eig and
          !> the .win that names them. The fifth, the .chk, is written by Wannier90 itself
@@ -282,13 +332,13 @@ CONTAINS
          !> wannierberri asks for them too: WannierBerri does no DFT, so its wannierisation
          !> consumes these and takes the symmetry table as an argument beside them.
          !> What wannier90="T" writes is a subset of what wannierberri="T" writes.
-         IF (this%export%w90) THEN
+         IF (wl%export%w90) THEN
             CALL wannierlib_gather_mmn(fmpi, distk, kpts%nkptf, mmn, mmn_full)
             IF (fmpi%irank == 0) THEN
                amn_file = spin12(jspin)//'.amn'
                CALL wannierlib_write_amn(amn, amn_file, "Testing amn")
 
-               CALL wannierlib_write_mmn(this, mmn_full, kpts, nnkp, gkpb, jspin)
+               CALL wannierlib_write_mmn(wl, mmn_full, kpts, nnkp, gkpb, jspin)
                CALL wannierlib_write_eig(eig, spin12(jspin)//'.eig')
                !> And the input file that names them. Without it the three above are a
                !> set of tables no reader can act on: wannier90.x takes its whole setup
@@ -306,8 +356,8 @@ CONTAINS
          !> -- the cell, the k-list, the eigenvalues and the spin angles are already in
          !> inp.xml, kpts.xml and out.xml, and a reader that has to be told twice can be
          !> told two different things.
-         IF (this%export%basis) THEN
-            CALL wannierlib_export_basis(this, manifold, atoms, cell, input, kpts, sym, &
+         IF (wl%export%basis) THEN
+            CALL wannierlib_export_basis(wl, manifold, atoms, cell, input, kpts, sym, &
                                          noco, nococonv, enpara, vtot, fmpi, eig_id, jspin)
          END IF
          ! collinear jspins=2 (no SOC/noco): the two spin channels wannierise separately;
@@ -318,11 +368,11 @@ CONTAINS
          !> The b-mesh, filled on a copy of its own. The shared one gets its weights only
          !> after run_w90, because the same call also fills the Wannier centres and those
          !> need a gauge; the topology and the shells do not, and both are settled here.
-         IF (this%export%bmesh .OR. request%l_operators_k) THEN
+         IF (wl%export%bmesh .OR. request%l_operators_k) THEN
             CALL bmesh_k%set_neighbours(nntot_w90, nnkp, gkpb, kdiff)
-            CALL wannierlib_get_bmesh(this, kpts, bmesh_k)
+            CALL wannierlib_get_bmesh(wl, kpts, bmesh_k)
          END IF
-         IF (this%export%bmesh) CALL wannierlib_export_bmesh(bmesh_k, kpts, jspin, fmpi)
+         IF (wl%export%bmesh) CALL wannierlib_export_bmesh(bmesh_k, kpts, jspin, fmpi)
 
          !> The Bloch-basis half of ks="T", before run_w90 has a gauge to offer.
          !> It goes here and not beside the O(R) export because that is the whole point: a
@@ -351,13 +401,19 @@ CONTAINS
          END IF
 
          CALL run_w90(wl, cell, kpts, mmn, amn, eig, jspin, melem%n_channels, &
-                      u_matrix, u_opt, mw_chk)
+                      u_matrix, u_opt, mw_chk, lwindow)
 
-         !> Wannier90 hands the gauge back indexed by the states inside the outer window,
-         !> not by band. Put it back on the band index here, once, so that everything
-         !> below -- the cross-check, the operators, the interpolation and the gauge that
-         !> goes to results -- reads one row per band as it already assumes.
-         CALL wgauge_unpack_gauge(u_opt, eig, wl%dis_win_min, wl%dis_win_max, wl%dis_froz_proj)
+         !> Wannier90 hands the gauge back indexed by the states it kept, not by band,
+         !> and lwindow is its own record of which those were. Put the gauge back on the
+         !> band index here, once, so that everything below -- the cross-check, the
+         !> operators, the interpolation and the gauge that goes to results -- reads one
+         !> row per band as it already assumes.
+         CALL wgauge_unpack_gauge(u_opt, lwindow, fmpi%irank)
+
+         !> And the signal that the subspace residual above cannot give: are the centres
+         !> the gauge produced on an orbit of the space group? This is what catches an
+         !> outer window that reached too far.
+         CALL wannierlib_centre_orbit(wl, sym, cell, atoms, fmpi%irank)
 
          !> Wannier90 rotated its own copy of the overlaps all the way to the final
          !> gauge, and the operator side is about to build the same quantity from the
@@ -387,8 +443,8 @@ CONTAINS
          ! gauge is what makes them: it costs a second pass over this rank's k-points to
          ! read the states back, and what comes out is num_wann grids rather than the
          ! whole basis tabulated at every k.
-         IF (this%export%plot) &
-            CALL wannierlib_plot_wf(this, atoms, cell, input, sym, stars, vacuum, noco, nococonv, &
+         IF (wl%export%plot) &
+            CALL wannierlib_plot_wf(wl, atoms, cell, input, sym, stars, vacuum, noco, nococonv, &
                                     enpara, vtot, kpts, fmpi, eig_id, radfun, distk, &
                                     jspin, l_wannierlib_spinors, u_matrix, u_opt)
 
@@ -397,7 +453,7 @@ CONTAINS
          ! whose input needs the wavefunctions AFTER the gauge is known can be built neither
          ! there nor in the post-processing, and only those touch this file.
          ! Kept BEFORE report_w90 so the ordering of the operator messages in `out` is unchanged.
-         CALL wannierlib_get_bmesh(this, kpts, bmesh)
+         CALL wannierlib_get_bmesh(wl, kpts, bmesh)
          !> F wants the gauge at two neighbours at once, so it can be built neither with the
          !> coarse matrices, which come before any gauge, nor in the post-processing, which
          !> cannot reach the wavefunctions. It goes here, and only when it was asked for --
@@ -430,12 +486,12 @@ CONTAINS
          !> After wgauge_run so the message order in `out` keeps the operators together,
          !> and inside the channel loop because a collinear two-channel run lays its
          !> centres down one channel at a time.
-         IF (this%export%orbitrans) &
-            CALL wannierlib_export_orbitrans(this, atoms, cell, bmesh, fmpi, jspin, melem%n_channels)
+         IF (wl%export%orbitrans) &
+            CALL wannierlib_export_orbitrans(wl, atoms, cell, bmesh, fmpi, jspin, melem%n_channels)
 
          !> Rank 0 owns `out` and `out.xml`, and the centres are plain data on every
          !> rank, so the report is written whatever the number of ranks.
-         IF (fmpi%irank == 0) CALL report_w90(this)
+         IF (fmpi%irank == 0) CALL report_w90(wl)
 
          !> Last in the channel, because this is the first point at which every file it
          !> writes exists: WF<n>_bmesh.hdf and WF<n>_operators_ks.hdf go out before
@@ -444,7 +500,7 @@ CONTAINS
          !> stamp says that rather than a zero that has to be interpreted. The name comes
          !> from the adapter, which is what decides it; this module does not rebuild the
          !> rule and does not read it back out of Wannier90's own state.
-         IF (this%export%w90) THEN
+         IF (wl%export%w90) THEN
             chk_name = TRIM(wl_w90_seedname(jspin, melem%n_channels))//'.chk'
             CALL wl_chkinfo_stamp(jspin, TRIM(chk_name), fmpi%irank)
          END IF
@@ -454,6 +510,7 @@ CONTAINS
          IF (ALLOCATED(mw_chk)) DEALLOCATE (mw_chk)
          IF (ALLOCATED(u_matrix)) DEALLOCATE (u_matrix)
          IF (ALLOCATED(u_opt)) DEALLOCATE (u_opt)
+         IF (ALLOCATED(lwindow)) DEALLOCATE (lwindow)
          IF (ALLOCATED(f0_loc)) DEALLOCATE (f0_loc)
          IF (ALLOCATED(c0_loc)) DEALLOCATE (c0_loc)
          IF (ALLOCATED(eig)) DEALLOCATE (eig)
@@ -463,14 +520,14 @@ CONTAINS
       ! collinear combined 2N spin operator rspauli.1: only assemblable once BOTH channels have
       ! been wannierised, since it rotates the cross-spin overlap with both gauges.
       IF (melem%n_channels == 2 .AND. request%has_op_r('spin')) &
-         CALL wgauge_rspauli_collinear(this%num_wann, melem%x0, v_ch, cell, kpts, distk, fmpi)
+         CALL wgauge_rspauli_collinear(wl%num_wann, melem%x0, v_ch, cell, kpts, distk, fmpi)
       ! Same reason for the orbital moment: block-diagonal, but one block per gauge.
       IF (melem%n_channels == 2 .AND. request%has_op_r('orbital')) &
-         CALL wgauge_anglmom_collinear(this%num_wann, melem%l0, v_ch, cell, kpts, distk, fmpi)
+         CALL wgauge_anglmom_collinear(wl%num_wann, melem%l0, v_ch, cell, kpts, distk, fmpi)
       ! And the spin-orbit coupling, which here is an operator on the basis rather than a
       ! term in the eigenproblem that produced it.
       IF (melem%n_channels == 2 .AND. request%has_op_r('spinOrbit')) &
-         CALL wgauge_soc_collinear(this%num_wann, melem%soc4, v_ch, cell, kpts, distk, fmpi)
+         CALL wgauge_soc_collinear(wl%num_wann, melem%soc4, v_ch, cell, kpts, distk, fmpi)
       !> The exchange torque, and the one that needs no gauge at all: updown.perpmag is a
       !> Bloch-basis object, so what is written is the cross-spin block as the k-loop built
       !> it. Here and not in the channel loop because that block spans both channels.
@@ -482,8 +539,8 @@ CONTAINS
       !> the loop runs there is nothing to fold in and the Hamiltonian would go out
       !> diagonal in spin -- which costs the transverse spin conductivities and says
       !> nothing about it.
-      IF (melem%n_channels == 2 .AND. this%export%orbitrans .AND. fmpi%irank == 0) &
-         CALL orbitrans_assemble_2n(this%num_wann)
+      IF (melem%n_channels == 2 .AND. wl%export%orbitrans .AND. fmpi%irank == 0) &
+         CALL orbitrans_assemble_2n(wl%num_wann)
       IF (ALLOCATED(v_ch)) DEALLOCATE (v_ch)
 
       !> Freed here and not per channel: the neighbour topology in it was set before the

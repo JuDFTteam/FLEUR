@@ -16,6 +16,7 @@
 !>  also keeps it valid across the pair-overlap passes that run later.
 MODULE m_wannierlib_build_amn_mmn
    USE m_juDFT
+   USE m_constants, ONLY: oUnit
    USE m_types_atoms
    USE m_types_cell
    USE m_types_vacuum
@@ -41,6 +42,8 @@ MODULE m_wannierlib_build_amn_mmn
    USE m_melem_ujugaunt
    USE m_wannierlib_amn
    USE m_wannierlib_mmnkb
+   USE m_wannierlib_proj_select, ONLY: t_proj_select
+   USE m_eig66_io, ONLY: read_eig
 #ifdef CPP_MPI
    USE mpi
 #endif
@@ -54,7 +57,7 @@ CONTAINS
    SUBROUTINE wannierlib_build_amn_mmn(this, manifold, bmesh, atoms, cell, input, kpts, sym, &
                                        noco, nococonv, stars, enpara, fmpi, vtot, eig_id, &
                                        radfun, distk, kdiff, nntot_w90, jspin, &
-                                       l_wannierlib_spinors, amn, mmn, vacuum)
+                                       l_wannierlib_spinors, amn, mmn, vacuum, ef, nw_atom)
       TYPE(t_wannierlib_wannierize), INTENT(IN) :: this
       TYPE(t_wgauge_manifold), INTENT(IN) :: manifold
       TYPE(t_wgauge_bmesh),    INTENT(IN) :: bmesh
@@ -71,6 +74,10 @@ CONTAINS
       TYPE(t_mpi),      INTENT(IN) :: fmpi
       TYPE(t_potden),   INTENT(IN) :: vtot
       INTEGER,          INTENT(IN) :: eig_id
+      REAL,             INTENT(IN) :: ef   !> only so the selector can report in eV from E_F
+      !> (n_atom) how many Wannier functions rho puts on each atom. Left unallocated
+      !> unless the projections came from rho: then nobody measured it.
+      INTEGER, ALLOCATABLE, INTENT(OUT) :: nw_atom(:)
       TYPE(t_radfun),   INTENT(IN) :: radfun(:)
       INTEGER, INTENT(IN) :: distk(:)          !> (nkptf) owning rank of each k
       REAL,    INTENT(IN) :: kdiff(:, :)
@@ -81,7 +88,7 @@ CONTAINS
       COMPLEX, ALLOCATABLE, INTENT(OUT) :: mmn(:, :, :, :)  !> (nb, nb, nntot, nk_loc)
 
       INTEGER :: ikpt, ib, ierr, irec, ik_local, nk_local
-      INTEGER :: jspin_comp, jspin_rad, jspin_rad_done
+      INTEGER :: jspin_comp, jspin_rad, jspin_rad_done, isp_c
       INTEGER, ALLOCATABLE :: ev_list(:)
       COMPLEX, ALLOCATABLE :: ujug(:, :, :, :, :, :)
       TYPE(t_lapw) :: lapw
@@ -91,6 +98,13 @@ CONTAINS
       TYPE(t_melem_vacabc) :: vac_chk
       TYPE(t_spinor_layout) :: layout_chk
       LOGICAL :: l_chk
+      TYPE(t_proj_select)  :: sel
+      COMPLEX, ALLOCATABLE :: c_sel(:, :)
+      REAL,    ALLOCATABLE :: eig_sel(:)
+      LOGICAL :: l_sel, l_derive
+      COMPLEX, ALLOCATABLE :: c_all(:, :, :), v_sel(:, :)
+      INTEGER :: n_pass_sel, n_shells
+      REAL :: share_worst
 
       ! calculate the  matrices for all k-points
       ALLOCATE (amn(this%num_bands, this%num_wann, kpts%nkptf), stat=ierr, source=cmplx(0.0, 0.0))
@@ -117,10 +131,69 @@ CONTAINS
                                    source=CMPLX(0.0, 0.0))
       END IF
 
+      !> The channel density matrix of the fixed s,p,d,f set: the columns of A_mn are
+      !> its heaviest eigenvectors. Its accumulator lives out here for the same reason
+      !> ovl_chk's does: on a spinor run the two halves of one k arrive passes apart
+      !> and belong in the same sum.
+      !> <projections from="rho"/>: the amn columns are the heaviest hybrids of the channel
+      !> density matrix. How MANY there are was already settled -- by the <wannierproj>
+      !> list if one was written, otherwise by the frozen window and the shells -- and what
+      !> is left is WHICH channel combinations they are. The two sources do not contradict
+      !> each other, so giving both is allowed and useful: it is how the count can be held
+      !> fixed while the trial functions change, which is the only way to measure what they
+      !> are worth.
+      l_derive = this%l_proj_from_rho
+
+      !> A spinor run derives too. Its channels carry spin -- 32 per atom against the 16
+      !> of a collinear run -- so the hybrids and the frozen states are the same kind of
+      !> number, and C is rotated into one global spin frame before it reaches rho, so a
+      !> hybrid asking for up on two atoms asks for the same thing on both. The trial
+      !> functions then come out spin-mixed, which is what spin-orbit coupling needs.
+
+      !> l_derive forces the selector on even when there is nothing to disentangle: with
+      !> num_bands == num_wann there is no subspace to choose, but rho is still what says
+      !> which channels the functions are made of.
+      l_sel = (this%num_bands > this%num_wann) .OR. l_derive
+      n_pass_sel = 0
+      IF (l_sel) THEN
+         !> 0 on a spinor run: there is one rho and it belongs to both components. On a
+         !> collinear one the caller is inside a loop over jspin and each pass is its own
+         !> independent problem, so the report has to say which.
+         CALL sel%init(atoms, sym, this%num_bands, this%dis_froz_min, this%dis_froz_max, ef, &
+                       MERGE(0, jspin, l_wannierlib_spinors), &
+                       this%num_bands == this%num_wann, l_spinor=l_wannierlib_spinors, &
+                       nococonv=nococonv)
+         !> init can switch the selector off by itself -- an empty frozen window, or one
+         !> that was never filled in -- and it prints why when it does. Everything below
+         !> is gated on l_sel, which was decided from the counts alone, so without this
+         !> the run walks on into build_c holding a selector with nothing built and dies
+         !> on an internal message naming no cause anyone can act on. Reached from a
+         !> <wannierproj> list with numBands above num_wann and no <disentanglement>.
+         IF (.NOT. sel%active) THEN
+            IF (l_derive) CALL juDFT_error( &
+               'wannierlib: <projections from="rho"/> has no frozen window to work from', &
+               hint='state disFrozMin and disFrozMax in <disentanglement>, or leave '// &
+                    '<disentanglement> out so that every band of the window counts', &
+               calledby='wannierlib_build_amn_mmn')
+            l_sel = .FALSE.
+         END IF
+      END IF
+      IF (l_sel) THEN
+         ALLOCATE (c_sel(this%num_bands, sel%n_chan), source=CMPLX(0.0, 0.0))
+         ALLOCATE (eig_sel(this%max_band), source=0.0)
+         !> C of every k this rank owns, kept so the contraction after the loop costs no
+         !> second pass over the eigenvectors. One k slice wide, not the whole mesh: the
+         !> amn can afford the full mesh because it is num_wann columns, this is n_chan.
+         IF (l_derive) ALLOCATE (c_all(this%num_bands, sel%n_chan, MAX(nk_local, 1)), &
+                                 source=CMPLX(0.0, 0.0))
+      END IF
+
       jspin_rad_done = -1
       DO jspin_comp = MERGE(1, jspin, l_wannierlib_spinors), MERGE(2, jspin, l_wannierlib_spinors)
          ! jspin_comp = the eig record (spinor up/down); jspin_rad = the radial index.
          jspin_rad = radial_slot(radfun, jspin_comp)
+         n_pass_sel = n_pass_sel + 1
+         IF (l_sel) CALL sel%radial(atoms, radfun, jspin_rad)
          !> These depend on the radial set and on nothing else in this loop. With a single
          !> potential both spinor components read the same set, so the second pass would
          !> rebuild an identical array -- and it is the largest thing built here, lm by lm
@@ -130,6 +203,9 @@ CONTAINS
             jspin_rad_done = jspin_rad
          END IF
 
+         !> What the outer window can carry, which is less than the band window whenever the
+         !> window cuts into the manifold. Measured in wannierlib_num_wann_from_window.
+         IF (this%num_wann_roof > 0) sel%n_room = MIN(sel%n_band, this%num_wann_roof)
          ev_list = [(ib, ib = this%min_band, this%max_band)]
          ik_local = 0
          DO ikpt = 1, kpts%nkptf
@@ -147,7 +223,34 @@ CONTAINS
             !> its own and the spin block is reached by row offset further down.
             irec = MERGE(1, jspin_comp, noco%l_noco)
 
+            IF (.NOT. l_derive) &
             CALL wannierlib_amn(this, atoms, kpts, ikpt, radfun, abc_p(jspin_comp, :), l_wannierlib_spinors, jspin_comp, jspin_rad, amn(:, :, ikpt))
+
+            !> The selector builds its own C from abc_p rather than reading the amn: the
+            !> amn carries only the channels <wannierproj> asked for, and the channel set
+            !> here is s,p,d,f whatever the run selected. The eigenvalues come from the
+            !> eigenvector file at the parent point, the way wannierlib_cf reads them.
+            IF (l_sel .AND. n_pass_sel == 1) THEN
+               eig_sel = 0.0
+               CALL read_eig(eig_id, kpts%bkp(ikpt), jspin_comp, eig=eig_sel)
+               !> On a spinor run BOTH components of this k are already in abc_p -- the
+               !> factory filled them in one call -- so C is built in two halves here and
+               !> rho CARRIES the spin index instead of tracing over it. Collinearly the
+               !> loop has one pass, n_sp is 1, and this is the single call it always was.
+               DO isp_c = 1, sel%n_sp
+                  CALL sel%build_c(atoms, &
+                     abc_p(MERGE(isp_c, jspin_comp, l_wannierlib_spinors), :), c_sel, isp_c)
+               END DO
+               !> Out of each atom's own spin frame and into the global one, now that
+               !> both components are in. A no-op collinearly.
+               CALL sel%to_global(c_sel)
+               !> The states of this k are counted here and only here.
+               CALL sel%add_kpoint(c_sel, eig_sel(this%min_band:this%max_band), &
+                                   1.0 / REAL(kpts%nkptf), .TRUE.)
+               !> ik_local has not been advanced for this k yet -- it is bumped further down,
+               !> where the mmn needs it -- so this is the slot this k is about to take.
+               IF (l_derive) c_all(:, :, ik_local + 1) = c_sel
+            END IF
 
             !> One k is enough for an invariant: it tests the regions, not the mesh.
             IF (ikpt == 1 .AND. l_chk) THEN
@@ -178,6 +281,69 @@ CONTAINS
          END DO
 
       END DO
+
+      IF (l_sel) THEN
+         CALL sel%reduce(fmpi%mpi_comm, fmpi%isize)
+         !> On rank 0 alone: diagonalising everywhere would be isize copies of the same
+         !> zheev with all but one thrown away -- and the concurrent MKL calls change the
+         !> thread split, which moves rank 0's own eigenvectors by roundoff.
+         IF (fmpi%irank == 0) THEN
+            CALL sel%diagonalise()
+            CALL sel%report()
+         END IF
+         !> The same question, now of the FULL rho. num_wann was set before the run began,
+         !> from a coarse sum over a stride of the mesh, and this is the first point at
+         !> which the whole of rho exists. It cannot change the count here -- init_w90 has
+         !> closed Wannier90's options and a second w90_input_setopt fails -- so when the
+         !> two answers differ it says so, which is the only check the coarse sum has.
+         IF (fmpi%irank == 0) THEN
+            n_shells = sel%count_shells(MERGE(this%num_wann_floor, this%num_wann, &
+                                              this%l_num_wann_from_window))
+            !> On BOTH paths. It used to speak only when num_wann had come from the
+            !> frozen window, so on a run with no disentanglement the ladder could print a
+            !> number the run never used and nothing said so -- it read 8 on WannFeBcc,
+            !> which wannierised 6, in silence.
+            IF (n_shells /= this%num_wann) THEN
+               WRITE (oUnit, '(/,a,i0,a,i0)') '  wannierlib: WARNING the full rho asks for ', &
+                  n_shells, ' functions and the run is using ', this%num_wann
+               IF (this%l_num_wann_from_window) THEN
+                  WRITE (oUnit, '(a)') '    the coarse sum that set num_wann does not agree '// &
+                                       'with the whole mesh'
+               ELSE
+                  WRITE (oUnit, '(a)') '    num_wann is the band window''s own count here, so '// &
+                                       'the shells disagreeing with it is worth a look'
+               END IF
+            END IF
+         END IF
+
+         !> A_mn = <psi_m|g_v> with |g_v> = sum_mu V(mu,v)|g_mu>: C contracted with the
+         !> num_wann heaviest hybrids of rho. Only rank 0 diagonalised -- reporting is what
+         !> does it -- so V is sent to the others first.
+         IF (l_derive) THEN
+            CALL sel%bcast_vec(fmpi%mpi_comm, fmpi%isize, fmpi%irank)
+            v_sel = sel%trial(this%num_wann)
+            !> Which atom each of those functions sits on, for the consumers that ask
+            !> per atom. Measured here rather than stated, so it also says how firmly.
+            CALL sel%atom_share(this%num_wann, nw_atom, share_worst)
+            IF (fmpi%irank == 0) THEN
+               WRITE (oUnit, '(/,a)') '  wannierlib: Wannier functions per atom, from rho'
+               WRITE (oUnit, '(a,24i4)') '    per atom                 : ', nw_atom
+               WRITE (oUnit, '(a,f8.3)') '    weakest atom assignment  :', share_worst
+               IF (share_worst < 0.5) &
+                  WRITE (oUnit, '(a)') '    WARNING one function puts less than half its '// &
+                     'weight on the atom it is counted on, so a per-atom split of it '// &
+                     'means little'
+            END IF
+            ik_local = 0
+            DO ikpt = 1, kpts%nkptf
+               IF (distk(ikpt) /= fmpi%irank) CYCLE
+               ik_local = ik_local + 1
+               amn(:, :, ikpt) = MATMUL(c_all(:, :, ik_local), v_sel)
+            END DO
+            DEALLOCATE (c_all, v_sel)
+         END IF
+         DEALLOCATE (c_sel, eig_sel)
+      END IF
 
       IF (l_chk) THEN
          IF (input%film) CALL melem_overlap_identity_report(ovl_novac, 1, l_vac=.FALSE.)

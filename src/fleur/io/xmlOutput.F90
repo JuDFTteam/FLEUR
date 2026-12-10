@@ -50,7 +50,7 @@ MODULE m_xmlOutput
       CHARACTER(LEN=10) :: dateString
       CHARACTER(LEN=10) :: timeString
       CHARACTER(LEN=6)  :: precisionString
-      CHARACTER(LEN=9)  :: flags(11)
+      CHARACTER(LEN=20) :: flags(11)
       CHARACTER(LEN=20) :: structureSpecifiers(11)
       CHARACTER(:), ALLOCATABLE :: gitdesc,githash,gitbranch,compile_date,compile_user,compile_host
       CHARACTER(:), ALLOCATABLE :: compile_flags,link_flags
@@ -87,9 +87,8 @@ MODULE m_xmlOutput
       CALL getTargetStructureProperties(structureSpecifiers, numFlags)
       CALL writeXMLElementNoAttributes('targetStructureClass',structureSpecifiers(1:numFlags))
       CALL getAdditionalCompilationFlags(flags, numFlags)
-      IF (numFlags.GE.1) THEN
-         CALL writeXMLElementNoAttributes('additionalCompilerFlags',flags(1:numFlags))
-      END IF
+      !Written also without flags: readers take a missing CPP_HDF or CPP_MPI as the build lacking it
+      CALL writeXMLElementNoAttributes('additionalCompilerFlags',flags(1:numFlags))
       CALL get_command(commandLine)
       CALL writeXMLElement('programExecution',(/"commandLine"/),(/TRIM(commandLine)/))
       

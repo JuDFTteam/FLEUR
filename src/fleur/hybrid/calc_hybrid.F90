@@ -84,8 +84,8 @@ CONTAINS
          IF (NORM2(fi%kpts%bk(:, 1)) > 1e-10) CALL juDFT_error( &
             "hybrid functionals require the Gamma point to be the first k-point", &
             calledby="calc_hybrid", &
-            hint="reorder the kPointList so that (0,0,0) comes first, or regenerate it &
-                 &with inpgen, which already orders it that way")
+            hint="reorder the kPointList so that (0,0,0) comes first, or add a Gamma-centred &
+                 &mesh with 'pyfleur kpoints gamma@grid=N,N,N', which starts with it")
       END IF
 
 #ifdef CPP_MPI

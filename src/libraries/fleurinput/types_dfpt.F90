@@ -32,6 +32,7 @@ MODULE m_types_dfpt
       LOGICAL :: l_scf  = .TRUE.     ! Do a self-consistency run for dynmats
       LOGICAL :: l_postprocess = .FALSE. ! Postprocessing of charge density response 
       LOGICAL :: l_elph = .FALSE.    ! Calculate electron-phonon matrix elements
+      LOGICAL :: l_dielten_static = .FALSE. ! Static dielectric tensor 
       LOGICAL :: l_sumrule_scf  = .FALSE. ! Apply sumrule for dynmats in scf calculation 
       LOGICAL :: l_sumrule_intp  = .FALSE. ! Apply sumrule for dynmats in interpolation calculation
       LOGICAL :: l_bornhuang  = .FALSE. ! Project the force constants onto the invariance conditions
@@ -52,6 +53,7 @@ MODULE m_types_dfpt
       CHARACTER(len=100) :: epw_prefix = "fleur" ! QE/EPW prefix for the EPW restart files
 
       REAL, ALLOCATABLE :: qvec_efield(:,:)
+      REAL, ALLOCATABLE :: qvec_bfield(:,:) 
 
       TYPE(t_kpts) :: qvec            ! q vectors for scf 
       TYPE(t_kpts) :: qpts_interpol   ! q mesh for interpolation
@@ -93,6 +95,7 @@ CONTAINS
       CALL mpi_bc(this%l_scf, rank, mpi_comm)
       CALL mpi_bc(this%l_postprocess, rank, mpi_comm)
       CALL mpi_bc(this%l_elph, rank, mpi_comm)
+      CALL mpi_bc(this%l_dielten_static, rank, mpi_comm)
       CALL mpi_bc(this%l_sumrule_scf, rank, mpi_comm)
       CALL mpi_bc(this%l_sumrule_intp, rank, mpi_comm)
       CALL mpi_bc(this%l_bornhuang, rank, mpi_comm)
@@ -104,6 +107,7 @@ CONTAINS
       CALL this%qvec%mpi_bc(mpi_comm, rank)
       CALL this%qpts_interpol%mpi_bc(mpi_comm, rank)
       CALL mpi_bc(this%qvec_efield, rank, mpi_comm)
+      CALL mpi_bc(this%qvec_bfield, rank, mpi_comm)
       CALL mpi_bc(this%l_phonon, rank, mpi_comm)
       CALL mpi_bc(this%l_efield, rank, mpi_comm)
       CALL mpi_bc(this%l_efield_scr, rank, mpi_comm)
@@ -295,6 +299,9 @@ CONTAINS
          END IF
 
 
+        ! bfield read-in
+        this%qvec_bfield=xml%read_q_list('/fleurInput/output/dfpt/bfield/qVectors')
+
         ! efield read-in
         numberNodes = xml%GetNumberOfNodes('/fleurInput/output/dfpt/efield')
 
@@ -370,6 +377,12 @@ CONTAINS
 
          IF (numberNodes == 1) THEN
            this%l_elph  = evaluateFirstBoolOnly(xml%GetAttributeValue('/fleurInput/output/dfpt/postprocess/@l_elph'))
+         END IF
+
+         numberNodes = xml%GetNumberOfNodes('/fleurInput/output/dfpt/postprocess/@l_dielten_static')
+
+         IF (numberNodes == 1) THEN
+           this%l_dielten_static  = evaluateFirstBoolOnly(xml%GetAttributeValue('/fleurInput/output/dfpt/postprocess/@l_dielten_static'))
          END IF
 
          numberNodes = xml%GetNumberOfNodes('/fleurInput/output/dfpt/postprocess/@i_integration')
@@ -455,6 +468,18 @@ CONTAINS
         end do
       end if 
 
+      if (this%l_bfield) then
+        ! Default the Zeeman field perturbation to the Gamma point if no q vectors
+        ! were given.
+        if (allocated(this%qvec_bfield)) then
+          if (size(this%qvec_bfield,2) == 0) deallocate(this%qvec_bfield)
+        end if
+        if (.not.allocated(this%qvec_bfield)) then
+          allocate(this%qvec_bfield(3,1))
+          this%qvec_bfield(:,1) = 0.0
+        end if
+      end if
+
       ! if (input%film .and. allocated(this%qvec)) then
       !    if (size(this%qvec,2) > 1) THEN
       !       ! Due to stability we do not calculate the Gamma-Point in the case of 
@@ -515,7 +540,16 @@ CONTAINS
       if (allocated(this%qvec%bk)) then
         if (this%qvec%nkpt .eq. 0 ) call juDFT_warn("No q-Points were given while trying to do a phonon calculation. Please insert q points",calledby="types_dfpt.F90")
       end if
-    end if 
+    end if
+
+    if (this%l_postprocess .and. this%l_dielten_static) then
+      if (.not. allocated(this%qvec%bk)) call juDFT_error("The static dielectric tensor needs the Gamma point in the phonon q-point list",calledby="types_dfpt.F90")
+      if (.not. any(norm2(this%qvec%bk(:,:this%qvec%nkpt),dim=1) < 1e-8)) &
+        call juDFT_error("The static dielectric tensor needs the Gamma point in the phonon q-point list",calledby="types_dfpt.F90")
+      ! the Gamma dynmat written in the same call would include the NAC
+      if (this%l_scf .and. this%l_phonon .and. this%l_polar) &
+        call juDFT_error("The static dielectric tensor needs the Gamma dynamical matrix without NAC, set l_polar=F",calledby="types_dfpt.F90")
+    end if
 
    END SUBROUTINE precheck_dfpt
 END MODULE m_types_dfpt

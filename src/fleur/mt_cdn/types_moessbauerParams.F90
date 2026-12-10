@@ -39,6 +39,8 @@ MODULE m_types_moessbauerParams
 
       ! Valence hyperfine field: contact/dipolar/orbital contributions.
       REAL, ALLOCATABLE :: hypFineContribs(:,:,:,:) ! (-1:3,ntype,jspins,3)
+      ! <L/r^3> in the global frame, projected on the spin axis in cdnval.
+      REAL, ALLOCATABLE :: hypFineOrbVec(:,:,:,:)   ! (3,-1:3,ntype,jspins)
 
       ! Electric field gradient tensor.
       REAL, ALLOCATABLE    :: efgTensor(:,:,:) ! (3,3,ntype)
@@ -88,6 +90,7 @@ MODULE m_types_moessbauerParams
 
       IF (.NOT.ALLOCATED(this%hypFineContribs)) THEN
          ALLOCATE(this%hypFineContribs(-1:3,atoms%ntype,input%jspins,3))
+         ALLOCATE(this%hypFineOrbVec(3,-1:3,atoms%ntype,input%jspins))
          ALLOCATE(this%efgTensor(3,3,atoms%ntype))
          ALLOCATE(this%l_efgValid(atoms%ntype))
          ALLOCATE(this%isomerShiftNucRad(atoms%ntype))
@@ -101,6 +104,7 @@ MODULE m_types_moessbauerParams
       END IF
 
       this%hypFineContribs = 0.0
+      this%hypFineOrbVec = 0.0
       this%efgTensor = 0.0
       this%l_efgValid = .FALSE.
       this%isomerShiftNucRad = 0.0
