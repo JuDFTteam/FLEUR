@@ -3904,6 +3904,27 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
       </xsd:attribute>
    </xsd:complexType>
 
+   <xsd:simpleType name="WannierlibProjSourceType">
+      <xsd:restriction base="xsd:string">
+         <xsd:enumeration value="rho"/>
+      </xsd:restriction>
+   </xsd:simpleType>
+
+   <xsd:complexType name="WannierlibProjectionsType">
+      <xsd:annotation>
+         <xsd:documentation>from="rho": the channel density matrix decides. num_wann comes out of its shells, between two bounds read off the windows. Below: the frozen window's floor, the MOST states it holds at any one k, since Wannier90 has no solution with fewer functions than frozen states. Above: the outer window's roof, the FEWEST states it holds at any one k, since Wannier90 refuses to disentangle more functions than the window offers at some k. Between the two the shells choose, grouped by (orbit of the space group, l) and taken heaviest first; a shell enters with every equivalent atom and every m, so symmetry is never split; and the cut may not leave out a shell whose channels are at least as full as those of the shell it landed on. That last condition compares occupancy PER CHANNEL and not shell weight, because a p carries three channels against an s's one and would otherwise outrank it on size alone - which is how the cut used to drop the s of carbon, 27.7 % of the trace, and the s of tellurium, 39.6 %. What rises above the frozen window is left to the disentanglement, which is what it is for, and the trial functions are the eigenvectors of
+
+   rho_(mu,nu) = sum_k w_k sum_n f(e_nk) conj(C(n,mu)) C(n,nu)
+
+over a channel set fixed at s,p,d,f on every atom. The band index is contracted away, so the eigenvectors are hybrids of the channels and each eigenvalue is that hybrid's weight inside the window, between 0 and 1. The heaviest num_wann of them are taken.
+
+f is up to the frozen window alone, so a band outside it contributes EXACTLY zero: the shell WEIGHTS therefore do not depend on numBands, as long as the band window covers the frozen one. The two bounds are counted over the bands of the window, so they do depend on it - which is not circular as long as numBands is wide enough to hold the outer window, and the recipe for it, 2*num_wann, is. That is what keeps this from being circular - numBands would otherwise have to be known before num_wann, and the recipe for it is 2*num_wann.
+
+On a spinor run the channels carry spin as well, so the hybrids are spin-orbitals like the states they project and the trial functions come out spin-mixed.</xsd:documentation>
+      </xsd:annotation>
+      <xsd:attribute default="rho" name="from" type="WannierlibProjSourceType" use="optional"/>
+   </xsd:complexType>
+
    <xsd:complexType name="WannierlibOutputType">
       <xsd:annotation>
          <xsd:documentation>Wannier90 library-mode controls for in-memory wannierization.</xsd:documentation>
@@ -3916,6 +3937,13 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
          <xsd:element maxOccurs="1" minOccurs="0" name="export" type="WannierlibExportType"/>
          <xsd:element maxOccurs="1" minOccurs="0" name="interpolation" type="WannierlibInterpolationType"/>
          <xsd:element maxOccurs="1" minOccurs="0" name="transport" type="WannierlibTransportType"/>
+         <xsd:element maxOccurs="1" minOccurs="0" name="projections" type="WannierlibProjectionsType">
+            <xsd:annotation>
+               <xsd:documentation>Where the trial functions come from, when they are not written out one by one as &lt;wannierproj&gt; under each species. The element is here and not next to the species because what it decides is a property of the wannierization, not of an atom, and because reading this block alone then says where the functions came from.
+
+Leaving it out is the behaviour that has always been: the projections are the &lt;wannierproj&gt; list and num_wann is its length. Present, it replaces the trial functions. The two may be stated together, and then they divide the question between them: the list says HOW MANY functions there are, rho says WHICH channel combinations they are. With no list, the count comes from the frozen window as well.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:element>
       </xsd:all>
       <xsd:attribute default="F" name="wannierize" type="FleurBool" use="optional"/>
    </xsd:complexType>
