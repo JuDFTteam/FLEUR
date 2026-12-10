@@ -54,6 +54,7 @@ MODULE m_wannierlib_main
    USE m_wannierlib_chkinfo, ONLY: wl_chkinfo_set, wl_chkinfo_stamp
    USE m_wgauge_check_mw, ONLY: wgauge_check_mw
    USE m_wgauge_window, ONLY: wgauge_unpack_gauge
+   USE m_wannierlib_centre_orbit, ONLY: wannierlib_centre_orbit
    USE m_wannierlib_export_basis, ONLY: wannierlib_export_basis
    USE m_wannierlib_export_orbitrans, ONLY: wannierlib_export_orbitrans, orbitrans_assemble_2n
    USE m_wannierlib_export_paths, ONLY: wannierlib_export_dir_set
@@ -408,6 +409,11 @@ CONTAINS
          !> operators, the interpolation and the gauge that goes to results -- reads one
          !> row per band as it already assumes.
          CALL wgauge_unpack_gauge(u_opt, lwindow, fmpi%irank)
+
+         !> And the signal that the subspace residual above cannot give: are the centres
+         !> the gauge produced on an orbit of the space group? This is what catches an
+         !> outer window that reached too far.
+         CALL wannierlib_centre_orbit(wl, sym, cell, atoms, fmpi%irank)
 
          !> Wannier90 rotated its own copy of the overlaps all the way to the final
          !> gauge, and the operator side is about to build the same quantity from the

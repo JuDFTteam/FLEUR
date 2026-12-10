@@ -45,6 +45,8 @@ MODULE m_wannierlib_w90_adapter
   PRIVATE
   PUBLIC :: init_w90, run_w90, wannierlib_get_bmesh, report_w90, WANNIERLIB_SEARCH_SHELLS
   PUBLIC :: wl_w90_seedname
+  !> for the centre-orbit diagnostic, which needs the centres the gauge produced
+  PUBLIC :: gauge_centres
 #ifdef CPP_WANNLIB_API
   TYPE(lib_common_type), SAVE, PUBLIC :: wannierlib_w90main
 #endif
