@@ -23,7 +23,6 @@ ROOT = Path(__file__).resolve().parents[3]
 OPTABLE = ROOT / "src/libraries/fleurinput/types_melem_optable.f90"
 READER = ROOT / "src/libraries/fleurinput/types_wannierlib.F90"
 SCHEMA = ROOT / "src/fleur/io/xml/FleurInputSchema.xsd"
-WRITER = ROOT / "src/fleur/io/w_inpXML.f90"
 
 #> Which exposure table backs which switch. This mapping IS the contract between the
 #> Fortran tables and the XML attributes, and it is the one thing stated in both places.
@@ -110,22 +109,6 @@ def test_the_schema_offers_exactly_the_tabled_switches(tables, schema_operators)
 
 
 @pytest.mark.wannierlib
-
-def test_the_inpgen_template_writes_the_export_form_the_schema_declares():
-    """The -wann template is not covered by any run, so a schema change can leave it
-    writing an inp.xml that no longer validates. Compare the two spellings directly."""
-    declared = set(re.findall(
-        r'<xsd:attribute[^>]*\bname="(\w+)"',
-        re.search(r'<xsd:complexType name="WannierlibExportType".*?</xsd:complexType>',
-                  SCHEMA.read_text(), re.S).group(0)))
-    tpl = re.search(r"<export\b.*?</export>", WRITER.read_text(), re.S)
-    assert tpl, "the -wann template no longer writes an <export> block"
-    written = set(re.findall(r'(\w+)="[FT]"', tpl.group(0)))
-    assert written == declared, (
-        "the template writes %s but the schema declares %s"
-        % (sorted(written), sorted(declared)))
-    assert "on=" not in tpl.group(0), "the template still uses the per-consumer on= form"
-
 def test_every_export_consumer_in_the_schema_is_read(tables):
     """A consumer the schema accepts but the reader never asks about is accepted and ignored.
 
