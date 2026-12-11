@@ -97,7 +97,7 @@ pyfleur, which fleur-install installs together with an 'inpgen' command:
 
 Documentation: https://www.flapw.de/develop/ecosystem/fleur-install/
 "
-    echo -e "${GREEN}${message}${NC}"
+    echo -e "${RED}${message}${NC}"
     echo "$message" > $DIR/.configure_message
     if [ -t 0 ]
     then
