@@ -422,8 +422,10 @@ CONTAINS
       !> single such point makes the spin label inconsistent everywhere and forces the gauge
       !> to mix. Whenever the premise does not hold the routine writes why and returns
       !> .FALSE., and the ordinary disentanglement runs as before.
+      CALL timestart('w90: disentangle')
       CALL w90_disentangle(wannierlib_w90main, oUnit, oUnit, ierr)
       IF (ierr /= 0) CALL juDFT_error('w90_disentangle failed in wannierlib adapter', calledby='run_w90')
+      CALL timestop('w90: disentangle')
 
       !> Taken here, while it is still the record of the disentanglement that produced the
       !> gauge in hand. Read from the library and never written back: it is Wannier90's own
@@ -440,16 +442,20 @@ CONTAINS
       lwindow = wannierlib_w90main%dis_manifold%lwindow
     END IF
 
+    CALL timestart('w90: project')
     CALL w90_project_overlap(wannierlib_w90main, oUnit, oUnit, ierr)
     IF (ierr /= 0) CALL juDFT_error('w90_project_overlap failed in wannierlib adapter', calledby='run_w90')
+    CALL timestop('w90: project')
 
     !> The point a reader resumes the minimisation from, so it is written here rather than
     !> straight after the disentanglement: this is the state w90_wannierise is about to be
     !> handed. Every rank calls it -- the writer gathers the distributed matrices itself.
     IF (this%export%w90) CALL wannierlib_write_chkpt('postdis')
 
+    CALL timestart('w90: wannierise')
     CALL w90_wannierise(wannierlib_w90main, oUnit, oUnit, ierr)
     IF (ierr /= 0) CALL juDFT_error('w90_wannierise failed in wannierlib adapter', calledby='run_w90')
+    CALL timestop('w90: wannierise')
 
     !> Again at the end, to the same file: the minimised gauge replaces the projected one,
     !> which is what wannier90.x leaves behind and what its restart expects to find.
