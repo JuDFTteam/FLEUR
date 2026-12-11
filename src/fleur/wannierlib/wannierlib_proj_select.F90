@@ -968,10 +968,18 @@ CONTAINS
       !> Below this fraction of the largest eigenvalue a channel carries no weight the
       !> window can see, and it is no scale to compare a difference against.
       REAL, PARAMETER :: EPS_EV    = 1.0e-6
+      !> A component below this carries nothing worth reading, and listing it would bury
+      !> the ones that matter. The cap is on vectors, not components: the channel set is
+      !> 16 per atom per spin, so a large cell would otherwise flood the output.
+      REAL, PARAMETER :: EPS_VEC   = 0.01
+      INTEGER, PARAMETER :: N_VEC_MAX = 32
       CHARACTER(LEN=1), PARAMETER :: L_NAME(0:L_MAX_SEL) = ['s', 'p', 'd', 'f']
 
       REAL    :: wl(0:L_MAX_SEL), cum, tiny_ev
       INTEGER :: n, i, mu, lm, l, l_dom, n_floor, n_wann
+      INTEGER :: m, n_comp
+      REAL    :: w
+      CHARACTER(LEN=3) :: sp_lab
 
       n = this%n_chan
       IF (n < 2 .OR. tr <= 0.0) RETURN
@@ -1004,6 +1012,46 @@ CONTAINS
          l_dom = MAXLOC(wl, DIM=1) - 1
          WRITE (unit, '(a,i5,f14.6,f17.6,a,a1,f7.3,a)') '    ', i, this%ev(i), cum / tr, &
             '        ', L_NAME(l_dom), wl(l_dom), ' of it'
+      END DO
+
+      !> The eigenvectors themselves. The character letter above is a projection onto l and
+      !> says nothing about WHICH atom carries the weight, which is the whole question when
+      !> more than one atom offers the same shell: on Si the valence hybrids come out spread
+      !> half and half over the two atoms, where a hand-written one-atom s+p projection puts
+      !> all of it on one. Reading the basis off the output is not possible without this.
+      WRITE (unit, '(/,a)') '    the eigenvectors of rho, on the channel basis'
+      IF (this%n_sp > 1) THEN
+         WRITE (unit, '(a)') '      a channel is (atom, l, m, spin): these channels carry spin'
+      ELSE
+         WRITE (unit, '(a)') '      a channel is (atom, l, m): these channels do not carry spin'
+      END IF
+      WRITE (unit, '(a,f5.2,a,i0,a)') '      components under ', EPS_VEC, &
+         ' are left out; at most ', N_VEC_MAX, ' eigenvectors are listed'
+      WRITE (unit, '(a)')   '       i   eigenvalue   atom  l   m   sp       |c|^2'
+      DO i = 1, MIN(n, N_VEC_MAX)
+         n_comp = 0
+         DO mu = 1, n
+            w = REAL(this%vec(mu, i))**2 + AIMAG(this%vec(mu, i))**2
+            IF (w < EPS_VEC) CYCLE
+            lm = chan_lm(mu, this%n_sp)
+            l = INT(SQRT(REAL(lm)))
+            m = lm - l * (l + 1)
+            IF (this%n_sp > 1) THEN
+               WRITE (sp_lab, '(i3)') chan_isp(mu, this%n_sp)
+            ELSE
+               sp_lab = '  -'
+            END IF
+            IF (n_comp == 0) THEN
+               WRITE (unit, '(a,i5,f13.6,i7,2x,a1,i4,2x,a3,f12.4)') '    ', i, this%ev(i), &
+                  chan_atom(mu, this%n_sp), L_NAME(l), m, sp_lab, w
+            ELSE
+               WRITE (unit, '(a,18x,i7,2x,a1,i4,2x,a3,f12.4)') '    ', &
+                  chan_atom(mu, this%n_sp), L_NAME(l), m, sp_lab, w
+            END IF
+            n_comp = n_comp + 1
+         END DO
+         IF (n_comp == 0) WRITE (unit, '(a,i5,f13.6,a)') '    ', i, this%ev(i), &
+            '        (no component reaches the cut)'
       END DO
 
       !> THE COUNT. It is the frozen window that decides it: num_wann is the most bands

@@ -169,12 +169,20 @@ CONTAINS
     IF (this%dis_conv_window > 0) CALL w90_set_option(wannierlib_w90main, 'dis_conv_window', this%dis_conv_window)
     IF (this%conv_window > 0)     CALL w90_set_option(wannierlib_w90main, 'conv_window', this%conv_window)
     !> Projectability disentanglement: set only when asked, so silence leaves Wannier90 on
-    !> its own energy-window default. The two thresholds go with it -- W90 validates both
-    !> to [0,1] and aborts on anything else.
+    !> its own energy-window default. Either the thresholds or the automatic search goes
+    !> over, never both: W90 validates the thresholds to [0,1] and aborts outright when an
+    !> explicit dis_proj_auto arrives beside them. Handing over neither is not an option
+    !> here, because W90 defaults dis_proj_auto to true and would then choose for us.
     IF (this%dis_froz_proj) THEN
        CALL w90_set_option(wannierlib_w90main, 'dis_froz_proj', .TRUE.)
-       CALL w90_set_option(wannierlib_w90main, 'dis_proj_min', this%dis_proj_min)
-       CALL w90_set_option(wannierlib_w90main, 'dis_proj_max', this%dis_proj_max)
+       IF (this%dis_proj_auto) THEN
+          CALL w90_set_option(wannierlib_w90main, 'dis_proj_auto', .TRUE.)
+          CALL w90_set_option(wannierlib_w90main, 'dis_proj_auto_num_classes', &
+                              this%dis_proj_auto_num_classes)
+       ELSE
+          CALL w90_set_option(wannierlib_w90main, 'dis_proj_min', this%dis_proj_min)
+          CALL w90_set_option(wannierlib_w90main, 'dis_proj_max', this%dis_proj_max)
+       END IF
     END IF
     IF (this%precond) CALL w90_set_option(wannierlib_w90main, 'precond', .TRUE.)                            ! MLWF/wannierise (XML precond)
     !> The order of the finite-difference stencil Wannier90 builds its b-shells with.

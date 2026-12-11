@@ -228,6 +228,13 @@ MODULE m_types_wannierlib
     LOGICAL :: dis_froz_proj = .FALSE.
     REAL :: dis_proj_min = 0.01
     REAL :: dis_proj_max = 0.95
+    !> W90 can pick proj_min/proj_max itself, by multi-Otsu thresholding of the
+    !> projectability histogram. When it does, the two above are NOT handed over: W90
+    !> rejects explicit thresholds together with an explicit dis_proj_auto, so the two
+    !> routes are exclusive. Its own default is ON; ours is off, so that silence keeps
+    !> the behaviour every stored reference was made with.
+    LOGICAL :: dis_proj_auto = .FALSE.
+    INTEGER :: dis_proj_auto_num_classes = 5
     REAL :: dis_mix_ratio = 0.0
     REAL :: dis_conv_tol = 0.0
     REAL :: conv_tol = 0.0       ! MLWF/wannierise convergence (W90 conv_tol); XML @wannConvTol
@@ -590,6 +597,8 @@ CONTAINS
     CALL mpi_bc(this%dis_froz_proj, rank, mpi_comm)
     CALL mpi_bc(this%dis_proj_min, rank, mpi_comm)
     CALL mpi_bc(this%dis_proj_max, rank, mpi_comm)
+    CALL mpi_bc(this%dis_proj_auto, rank, mpi_comm)
+    CALL mpi_bc(this%dis_proj_auto_num_classes, rank, mpi_comm)
     CALL mpi_bc(this%dis_mix_ratio, rank, mpi_comm)
     CALL mpi_bc(this%dis_conv_tol, rank, mpi_comm)
     CALL mpi_bc(this%conv_tol, rank, mpi_comm)
@@ -739,6 +748,17 @@ CONTAINS
       this%dis_froz_proj = evaluateFirstBoolOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@disFrozProj'))
       this%dis_proj_min = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@disProjMin'))
       this%dis_proj_max = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@disProjMax'))
+      !> A document of an older fleurInputVersion is validated against the frozen schema of
+      !> that version, which cannot know an attribute added after it, so libxml2 inserts no
+      !> default and the read comes back empty. Ask before reading: six wannier fixtures are
+      !> still 0.39 and every one of them aborted in calculator without this.
+      IF (xml%GetNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@disProjAuto') == 1) THEN
+        this%dis_proj_auto = evaluateFirstBoolOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@disProjAuto'))
+      END IF
+      IF (xml%GetNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@disProjAutoNumClasses') == 1) THEN
+        this%dis_proj_auto_num_classes = &
+          evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@disProjAutoNumClasses'))
+      END IF
       this%dis_num_iter = evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@disNumIter'))
       this%dis_mix_ratio = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@disMixRatio'))
       this%dis_conv_tol = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@disConvTol'))

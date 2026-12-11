@@ -3597,6 +3597,15 @@
       <xsd:attribute default="F" name="disFrozProj" type="FleurBool" use="optional"/>
       <xsd:attribute default="0.01" name="disProjMin" type="FleurDouble" use="optional"/>
       <xsd:attribute default="0.95" name="disProjMax" type="FleurDouble" use="optional"/>
+      <xsd:attribute default="F" name="disProjAuto" type="FleurBool" use="optional"/>
+      <xsd:attribute default="5" name="disProjAutoNumClasses" use="optional">
+         <xsd:simpleType>
+            <xsd:restriction base="xsd:integer">
+               <xsd:minInclusive value="3"/>
+               <xsd:maxInclusive value="8"/>
+            </xsd:restriction>
+         </xsd:simpleType>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="WannierlibWannierizationType">
