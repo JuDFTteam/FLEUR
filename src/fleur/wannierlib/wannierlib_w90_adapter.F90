@@ -20,7 +20,8 @@ MODULE m_wannierlib_w90_adapter
                           w90_get_nn, w90_get_nnkp, w90_get_gkpb, w90_set_eigval, &
                           w90_set_u_opt, w90_set_m_local, w90_set_u_matrix, &
                           w90_disentangle, w90_project_overlap, w90_wannierise, w90_create_kmesh, &
-                          w90_get_centres, w90_get_spreads, w90_transport
+                          w90_get_centres, w90_get_spreads, w90_transport, &
+                          w90_print_info
   USE w90_library_extra, ONLY : write_chkpt
 #endif
   IMPLICIT NONE
@@ -262,6 +263,22 @@ CONTAINS
     seedname = 'WF1'
     CALL w90_input_setopt(wannierlib_w90main, seedname, oUnit, oUnit, ierr)
     IF (ierr /= 0) CALL juDFT_error('w90_input_setopt failed in wannierlib adapter', calledby='set_w90_options')
+
+    !> Wannier90's own setup header: lattice and reciprocal vectors, cell volume, the sites,
+    !> the k-point grid, and the MAIN and WANNIERISE parameter blocks. A standalone
+    !> wannier90.x puts all of it at the top of its .wout and a reader looks for it there,
+    !> but in library mode none of it is written unless asked, which left the record of a run
+    !> split between this file and the structure in out.xml, in different units. Only the
+    !> reciprocal vectors were nowhere at all.
+    !>
+    !> Rank 0 alone: the routine guards its banner that way but not the body, so every rank
+    !> would repeat the header. Neither of the two routines it calls takes a communicator,
+    !> so there is nothing collective here to deadlock on.
+    IF (fmpi%irank == 0) THEN
+       CALL w90_print_info(wannierlib_w90main, oUnit, oUnit, ierr)
+       IF (ierr /= 0) CALL juDFT_error('w90_print_info failed in wannierlib adapter', &
+                                       calledby='set_w90_options')
+    END IF
   END SUBROUTINE set_w90_options
 
   !> The neighbour topology Wannier90 chose, read back out. It is available only once the
