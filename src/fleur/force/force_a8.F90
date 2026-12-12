@@ -51,7 +51,8 @@ CONTAINS
       ! Local arrays
       COMPLEX forc_a8(3), gv(3), f_sum(3), grd1(3,-1:1)
       REAL    rhoaux(atoms%jmtd), rhodif(atoms%jmtd)
-      REAL, ALLOCATABLE :: vr(:,:,:)
+      REAL, ALLOCATABLE :: vr(:,:,:), drho(:,:)
+      COMPLEX, ALLOCATABLE :: forc_all(:,:)
 
       ! Statement functions
       REAL    alpha, beta, delta, epslon, gamma, phi 
@@ -90,7 +91,16 @@ CONTAINS
       grd1(3,1) = czero
 
       WRITE  (oUnit,*)
- 
+
+      ! gaunt1 fills its tables on the first call: do that outside the threaded loop
+      a8_1 = gaunt1(0,0,0,0,0,0,atoms%lmaxd)
+      ALLOCATE(forc_all(3,atoms%ntype))
+      forc_all = czero
+
+      ! Types are independent; only pairs with |l1-l2|=1 contribute (gradient selection rule)
+      !$OMP PARALLEL DO DEFAULT(shared) SCHEDULE(dynamic) &
+      !$OMP PRIVATE(n,na,nd,i,ir,lh,lh1,lh2,l1,l2,mem,mem1,mem2,m1,m2,gv,forc_a8) &
+      !$OMP PRIVATE(xi,rr,qval,a8_1,a8_2,truev,truerho,aaa,bbb,ccc,ddd,eee,fff,rhoaux,rhodif,drho)
       DO n = 1, atoms%ntype
          na = atoms%firstAtom(n)
          IF (atoms%l_geo(n)) THEN
@@ -98,6 +108,22 @@ CONTAINS
 
             DO i = 1,3
                forc_a8(i) = czero
+            END DO
+
+            ! Radial derivative of the true density, per lattice harmonic
+            ALLOCATE(drho(atoms%jmtd,0:sphhar%nlh(nd)))
+            DO lh2 = 0, sphhar%nlh(nd)
+               DO ir = 1, atoms%jri(n)
+                  rhoaux(ir) = rho(ir,lh2,n,jsp)/ (atoms%rmsh(ir,n)**2)
+               END DO
+               drho(1,lh2) = difcub(atoms%rmsh(1,n),rhoaux(1),atoms%rmsh(1,n))
+               DO ir = 2, atoms%jri(n) - 2
+                  drho(ir,lh2) = difcub(atoms%rmsh(ir-1,n),rhoaux(ir-1),atoms%rmsh(ir,n))
+               END DO
+               drho(atoms%jri(n)-1,lh2) = difcub(atoms%rmsh(atoms%jri(n)-3,n), &
+                                                 rhoaux(atoms%jri(n)-3),atoms%rmsh(atoms%jri(n)-1,n))
+               drho(atoms%jri(n),lh2) = difcub(atoms%rmsh(atoms%jri(n)-3,n), &
+                                               rhoaux(atoms%jri(n)-3),atoms%rmsh(atoms%jri(n),n))
             END DO
 
             ! TODO: There is no output for this. Do we want some?
@@ -116,6 +142,7 @@ CONTAINS
                l1 = sphhar%llh(lh1,nd)
                DO lh2 = 0, sphhar%nlh(nd)
                   l2 = sphhar%llh(lh2,nd)
+                  IF (ABS(l1-l2) /= 1) CYCLE
 
                   DO i = 1, 3
                      gv(i) = czero
@@ -140,36 +167,13 @@ CONTAINS
                      END DO
                   END DO
 
-                  ! Note that in general also all l>0 components of the density
-                  ! have been multiplied by r**2.
-                  ! Here we need the true radial denisity for performing the
-                  ! derivative. Rherefore we divide by r**2.
-                  DO ir = 1, atoms%jri(n)
-                     rhoaux(ir) = rho(ir,lh2,n,jsp)/ (atoms%rmsh(ir,n)**2)
-                  END DO
-
+                  ! d/dr of the true density (rho/r**2, precomputed above) times vr
                   ! NOTE: Here we should have: vr  = vtrue
-                  ! difcub performs the analytic derivative of Lagrangian of 3rd order
-                  xi = atoms%rmsh(1,n)
-                  rr = xi*xi
-                  rhodif(1) = difcub(atoms%rmsh(1,n),rhoaux(1),xi)*vr(1,lh1,n)*rr
-                  DO ir = 2, atoms%jri(n) - 2
+                  DO ir = 1, atoms%jri(n)
                      xi = atoms%rmsh(ir,n)
                      rr = xi*xi
-                     rhodif(ir) = difcub(atoms%rmsh(ir-1,n),rhoaux(ir-1),xi)*vr(ir,lh1,n)*rr
+                     rhodif(ir) = drho(ir,lh2)*vr(ir,lh1,n)*rr
                   END DO
-
-                  xi = atoms%rmsh(atoms%jri(n)-1,n)
-                  rr = xi*xi
-                  rhodif(atoms%jri(n)-1) = difcub(atoms%rmsh(atoms%jri(n)-3,n), &
-                                                   rhoaux(atoms%jri(n)-3),xi) * &
-                                                   vr(atoms%jri(n)-1,lh1,n)*rr
-
-                  xi = atoms%rmsh(atoms%jri(n),n)
-                  rr = xi*xi
-                  rhodif(atoms%jri(n)) = difcub(atoms%rmsh(atoms%jri(n)-3,n), &
-                                                 rhoaux(atoms%jri(n)-3),xi) * &
-                                                 vr(atoms%jri(n),lh1,n)*rr
 
                   ! NOTE: vr(l=0) is EXPLICITELY multiplied by r/sqrt(4pi) to be
                   ! the TRUE r*V which is needed for the radial Schrödinger eq.
@@ -197,6 +201,7 @@ CONTAINS
                l1 = sphhar%llh(lh1,nd)
                DO lh2 = 0, sphhar%nlh(nd)
                   l2 = sphhar%llh(lh2,nd)
+                  IF (ABS(l1-l2) /= 1) CYCLE
                   DO ir = 1, atoms%jri(n)
                      truev = vr(ir,lh1,n)
                      truerho = rho(ir,lh2,n,jsp)/ (atoms%rmsh(ir,n)**2)
@@ -280,20 +285,25 @@ CONTAINS
                                          (a8_1 + rho(atoms%jri(n),lh,n,jsp)/atoms%rmt(n))*gv(:)
             END DO
 
-            ! Add onto existing forces.
-
-            DO i = 1, 3
-               results%force(i,n,jsp) = results%force(i,n,jsp) + REAL(forc_a8(i))
-            END DO
-
-            ! Write out result.
-            WRITE (oUnit,FMT=8010) n
-            WRITE (oUnit,FMT=8020) (forc_a8(i),i=1,3)
-8010        FORMAT (' FORCES: EQUATION A8 FOR ATOM TYPE',i4)
-8020        FORMAT (' FX_A8=',2f10.6,' FY_A8=',2f10.6,' FZ_A8=',2f10.6)
-
+            forc_all(:,n) = forc_a8(:)
+            DEALLOCATE(drho)
          END IF
       END DO
+      !$OMP END PARALLEL DO
+
+      ! Add onto existing forces and write out the result, in type order.
+      DO n = 1, atoms%ntype
+         IF (atoms%l_geo(n)) THEN
+            DO i = 1, 3
+               results%force(i,n,jsp) = results%force(i,n,jsp) + REAL(forc_all(i,n))
+            END DO
+            WRITE (oUnit,FMT=8010) n
+            WRITE (oUnit,FMT=8020) (forc_all(i,n),i=1,3)
+8010        FORMAT (' FORCES: EQUATION A8 FOR ATOM TYPE',i4)
+8020        FORMAT (' FX_A8=',2f10.6,' FY_A8=',2f10.6,' FZ_A8=',2f10.6)
+         END IF
+      END DO
+      DEALLOCATE(forc_all)
 
       ! Write out the result of a12 (LAPW) or b8 (APW+lo)
       ! here as well.

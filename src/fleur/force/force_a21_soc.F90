@@ -47,7 +47,7 @@ CONTAINS
       COMPLEX :: sig(2,2,3)
       COMPLEX, ALLOCATABLE :: lam(:,:,:,:)
       COMPLEX, ALLOCATABLE :: co(:,:,:,:,:), vc(:,:,:,:,:,:)
-      REAL,    ALLOCATABLE :: a21(:,:)
+      REAL,    ALLOCATABLE :: a21(:,:), contrib(:,:)
 
       IF (.NOT.atoms%l_geo(itype)) RETURN
       CALL timestart("force_a21_soc")
@@ -57,6 +57,7 @@ CONTAINS
       ALLOCATE(vc(3,ne,0:atoms%lmax(itype)*(atoms%lmax(itype)+2),nr,atoms%neq(itype),2),source=CMPLX(0.0,0.0))
       ALLOCATE(lam(-atoms%lmax(itype):atoms%lmax(itype),-atoms%lmax(itype):atoms%lmax(itype),2,2))
       ALLOCATE(a21(3,atoms%nat),source=0.0)
+      ALLOCATE(contrib(3,ne))
 
       co(:,:,:,:,1) = abcUp%cof(:ne,:,:nr,:)
       co(:,:,:,:,2) = abcDn%cof(:ne,:,:nr,:)
@@ -77,18 +78,24 @@ CONTAINS
                      DO p1 = 1, abcUp%n_r(l)
                         rso = rsoc%rso(p1,p2,itype,l,j1,j2)
                         IF (ABS(rso) < 1.0e-14) CYCLE
+                        ! <l mr|L|l mc> vanishes for |mr-mc|>1; the band sum is added in order below
+                        !$OMP PARALLEL DO DEFAULT(shared) PRIVATE(ie,acc,mr,lmr,t,mc,lmc)
                         DO ie = 1, ne
                            acc = CMPLX(0.0,0.0)
                            DO mr = -l, l
                               lmr = l*(l+1) + mr
                               t = CMPLX(0.0,0.0)
-                              DO mc = -l, l
+                              DO mc = MAX(-l,mr-1), MIN(l,mr+1)
                                  lmc = l*(l+1) + mc
                                  t(:) = t(:) + lam(mr,mc,j1,j2)*vc(:,ie,lmc,p2,iat,j2)
                               END DO
                               acc(:) = acc(:) + CONJG(co(ie,lmr,p1,iat,j1))*t(:)
                            END DO
-                           a21(:,na) = a21(:,na) + 2.0*rso*AIMAG(acc(:))*we(ie)/atoms%neq(itype)
+                           contrib(:,ie) = 2.0*rso*AIMAG(acc(:))*we(ie)/atoms%neq(itype)
+                        END DO
+                        !$OMP END PARALLEL DO
+                        DO ie = 1, ne
+                           a21(:,na) = a21(:,na) + contrib(:,ie)
                         END DO
                      END DO
                   END DO

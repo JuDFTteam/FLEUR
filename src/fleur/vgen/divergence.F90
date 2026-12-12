@@ -10,6 +10,7 @@ MODULE m_divergence
 #endif
    USE m_lattHarmsSphHarmsConv
    USE m_gradYlm
+   USE m_gaunt, ONLY: gaunt1
    USE m_constants
    USE m_grdchlh
    USE m_fft2d
@@ -56,38 +57,49 @@ CONTAINS
       TYPE(t_parallelLoop)           :: mpiLoop
 
       INTEGER :: i, iType, lh, iAtom, length, ierr
+      REAL    :: g0
 
       COMPLEX, ALLOCATABLE :: grsflm(:,:,:,:)
       COMPLEX, ALLOCATABLE :: divflm(:,:)
       COMPLEX, ALLOCATABLE :: flm(:,:)
       REAL, ALLOCATABLE :: tempArray(:,:,:)
 
-      ALLOCATE(grsflm(atoms%jmtd,(atoms%lmaxd + 2 )**2, 3, 3))
-      ALLOCATE(divflm(atoms%jmtd,(atoms%lmaxd+2)**2))
-      ALLOCATE(flm(atoms%jmtd,(atoms%lmaxd+2)**2))
       ALLOCATE(tempArray(SIZE(div%mt,1),0:SIZE(div%mt,2)-1,SIZE(div%mt,3)))
 
       CALL timestart("MT divergence")
       tempArray = 0.0
       CALL mpiLoop%init(fmpi%irank,fmpi%isize,1,atoms%nat)
-      DO iAtom = mpiLoop%bunchMinIndex, mpiLoop%bunchMaxIndex
-         iType = atoms%itype(iAtom)
-         grsflm = CMPLX(0.0,0.0)
-         DO i = 1, 3
-            CALL lattHarmsRepToSphHarms(sym, atoms, sphhar, iType, bxc(i)%mt(:,:,iType,1), flm)
-            CALL gradYlm(atoms,iAtom,flm,grsflm(:,:,:,i))
+      ! gaunt1 (used in gradYlm) fills its tables on the first call
+      g0 = gaunt1(0,0,0,0,0,0,atoms%lmaxd)
+      ! Threads over types; the atoms of one type keep their order, as each writes tempArray(:,:,iType)
+      !$OMP PARALLEL DEFAULT(shared) PRIVATE(iType,iAtom,i,grsflm,divflm,flm)
+      ALLOCATE(grsflm(atoms%jmtd,(atoms%lmaxd + 2 )**2, 3, 3))
+      ALLOCATE(divflm(atoms%jmtd,(atoms%lmaxd+2)**2))
+      ALLOCATE(flm(atoms%jmtd,(atoms%lmaxd+2)**2))
+      !$OMP DO SCHEDULE(dynamic)
+      DO iType = 1, atoms%ntype
+         DO iAtom = atoms%firstAtom(iType), atoms%firstAtom(iType) + atoms%neq(iType) - 1
+            IF (iAtom < mpiLoop%bunchMinIndex .OR. iAtom > mpiLoop%bunchMaxIndex) CYCLE
+            grsflm = CMPLX(0.0,0.0)
+            DO i = 1, 3
+               CALL lattHarmsRepToSphHarms(sym, atoms, sphhar, iType, bxc(i)%mt(:,:,iType,1), flm)
+               CALL gradYlm(atoms,iAtom,flm,grsflm(:,:,:,i))
+            END DO
+            divflm = CMPLX(0.0,0.0)
+            CALL divYlm(grsflm, divflm)
+            CALL sphHarmsRepToLattHarms(sym, atoms, sphhar, iType, divflm, tempArray(:,0:,iType))
          END DO
-         divflm = CMPLX(0.0,0.0)
-         CALL divYlm(grsflm, divflm)
-         CALL sphHarmsRepToLattHarms(sym, atoms, sphhar, iType, divflm, tempArray(:,0:,iType))
       END DO
+      !$OMP END DO
+      DEALLOCATE(grsflm,divflm,flm)
+      !$OMP END PARALLEL
       length = SIZE(div%mt,1) * SIZE(div%mt,2) * SIZE(div%mt,3)
 #ifdef CPP_MPI
       CALL MPI_ALLREDUCE(tempArray(:,0:,:),div%mt(:,0:,:,1),length,MPI_DOUBLE_PRECISION,MPI_SUM,fmpi%mpi_comm,ierr)
 #else
       div%mt(:,0:,:,1) = tempArray(:,0:,:)
 #endif
-      DEALLOCATE(tempArray,flm,divflm,grsflm)
+      DEALLOCATE(tempArray)
 
       CALL timestop("MT divergence")
 
