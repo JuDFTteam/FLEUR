@@ -40,6 +40,7 @@ CONTAINS
     WRITE(*,'(a)')"Output options:"
     CALL print_argument("-no_out")
     CALL print_argument("-minimalOutput")
+    CALL print_argument("-verbose")
     CALL print_argument("-genEnpara")
     CALL print_argument("-h")
     call print_argument("-version")
@@ -140,7 +141,8 @@ CONTAINS
     !Output
     CALL new_argument(0,"-mix_io","Do not store mixing history in memory but do IO in each iteration","")
     CALL new_argument(0,"-no_out","Do not open the 'out' file but write to stdout","")
-    CALL new_argument(0,"-minimalOutput","Reduce the amount of output in the out.xml file","")
+    CALL new_argument(0,"-minimalOutput","Reduce the amount of output in the out.xml file and set -verbose minimal","")
+    CALL new_argument(1,"-verbose","Amount of output in the 'out' file: minimal, normal, detailed or debug (or 0-3)","")
     CALL new_argument(0,"-genEnpara","Generate an 'enpara' file for the energy parameters","")
     CALL new_argument(0,"-h","Print this message","")
     CALL new_argument(0,"-version","Show important version information about the fleur executable","")

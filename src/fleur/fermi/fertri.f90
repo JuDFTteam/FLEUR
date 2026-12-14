@@ -9,6 +9,7 @@ MODULE m_fertri
    !
    USE m_juDFT
    USE m_constants
+   USE m_outfile
    USE m_tetraef
    USE m_dosef
    USE m_dosint
@@ -47,7 +48,7 @@ MODULE m_fertri
       REAL, PARAMETER :: de = 5.0e-3 !Step for initial search
 
       IF (irank == 0 .and. l_output) THEN
-         WRITE (oUnit,FMT=8000)
+         WRITE (out_unit(OUT_DETAILED),FMT=8000)
 8000     FORMAT (/,/,10x,'linear triangular method')
       END IF
       w=0.0
@@ -102,7 +103,7 @@ MODULE m_fertri
             ENDIF
 
             IF (irank==0 .AND. ic.GT.100) THEN
-               WRITE (oUnit,FMT=8050) ei,ef,emin,emax,ct,zc
+               WRITE (out_unit(OUT_DETAILED),FMT=8050) ei,ef,emin,emax,ct,zc
 8050           FORMAT (/,/,10x,'error fertri: initial guess of ef off by 25 mry',&
                         ' ei,ef,emin,emax,ct,zc',/,10x,6e16.7,/,10x,&
                         'check number of bands')
@@ -134,7 +135,7 @@ MODULE m_fertri
          dez = zc - ct
          workf = -hartree_to_ev_const*ef
          IF (irank == 0 .and. l_output) THEN
-            WRITE (oUnit,FMT=8030) ef,workf,del,dez
+            WRITE (out_unit(OUT_DETAILED),FMT=8030) ef,workf,del,dez
 8030        FORMAT(/,10x,'fermi energy=',f10.5,' har',/,10x,'work function='&
                     ,f10.5,' ev',/,10x,'uncertainity in energy and weights=',&
                      2e16.6)
@@ -212,7 +213,7 @@ MODULE m_fertri
          WRITE(attributes(1),'(f20.10)') seigvTemp
          WRITE(attributes(2),'(a)') 'Htr'
          CALL writeXMLElement('sumValenceSingleParticleEnergies',(/'value','units'/),attributes)
-         WRITE (oUnit,FMT=8040) seigvTemp,s1,chmom
+         WRITE (out_unit(OUT_DETAILED),FMT=8040) seigvTemp,s1,chmom
 8040     FORMAT (/,10x,'sum of valence eigenvalues=',f20.10,5x,&
                   'sum of weights=',f10.6,/,10x,'moment=',f12.6)
       END IF

@@ -6,6 +6,7 @@
       MODULE m_efield
       USE m_juDFT
       USE m_constants
+      USE m_outfile
       USE m_fft2d
       USE m_starf, ONLY: starf2
       USE m_types_atoms
@@ -69,16 +70,16 @@
       DO n = 1,atoms%ntype
          IF (atoms%zatom(n).GE.1.0) THEN
             qe=qe+atoms%neq(n)*atoms%econf(n)%core_electrons
-            WRITE (oUnit,*) 'neq= ',atoms%neq(n),'  ncore= ',qe
+            WRITE (out_unit(OUT_DETAILED),*) 'neq= ',atoms%neq(n),'  ncore= ',qe
          ENDIF
       ENDDO
 !---> semi-core and valence electrons
       qe=qe+input%zelec
-      WRITE (oUnit,"(A, F16.8)") 'zelec=  ',input%zelec
+      WRITE (out_unit(OUT_DETAILED),"(A, F16.8)") 'zelec=  ',input%zelec
 
-      WRITE (oUnit, '(/,/,a)') ' parameters for external electric field:'
-      WRITE (oUnit, '(3x,a,f12.5)') 'total electronic charge   =', qe
-      WRITE (oUnit, '(3x,a,f12.5)') 'total nuclear charge      =', qn
+      WRITE (out_unit(OUT_DETAILED), '(/,/,a)') ' parameters for external electric field:'
+      WRITE (out_unit(OUT_DETAILED), '(3x,a,f12.5)') 'total electronic charge   =', qe
+      WRITE (out_unit(OUT_DETAILED), '(3x,a,f12.5)') 'total nuclear charge      =', qn
 
       CALL read_efield (efield, stars%mx1, stars%mx2, vacuum%nvac, cell%area)
       efield%qexcess = qe - qn

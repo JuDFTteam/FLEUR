@@ -7,6 +7,7 @@
 MODULE m_chkmt
    USE m_juDFT
    USE m_constants
+   USE m_outfile
    USE m_sort
    USE m_inv3
    USE m_types_atoms
@@ -318,21 +319,21 @@ MODULE m_chkmt
          END DO
       END DO
 
-      WRITE(ounit,*) ''
+      WRITE(out_unit(OUT_DEBUG),*) ''
       DO i = 1, atoms%ntype
          IF(numNearestNeighbors(i).GE.1) THEN
             nearestAtoms(i) = nearestNeighborRefsSorted(1,i)
             nearestAtomDists(i) = nearestNeighborDists(1,i)
-            WRITE(ounit,'(a,i6,a)') 'Nearest atoms, shifts for reference of atom type ', i, ":"
-            WRITE(ounit,'(a)') '   atom       shifts'
-            WRITE(ounit,'(4i6)') nearestNeighborAtomsSorted(1,i), nearestNeighborShiftsSorted(:,1,i)
+            WRITE(out_unit(OUT_DEBUG),'(a,i6,a)') 'Nearest atoms, shifts for reference of atom type ', i, ":"
+            WRITE(out_unit(OUT_DEBUG),'(a)') '   atom       shifts'
+            WRITE(out_unit(OUT_DEBUG),'(4i6)') nearestNeighborAtomsSorted(1,i), nearestNeighborShiftsSorted(:,1,i)
             DO j = 2, numNearestNeighbors(i)
               IF ((nearestNeighborDists(j,i) - nearestAtomDists(i)).GT.0.0001) THEN
                  numNextNearestNeighbors(i) = j - 1
                  EXIT
               END IF
               IF (j.EQ.numNearestNeighbors(i)) numNextNearestNeighbors(i) = j
-              WRITE(ounit,'(4i6)') nearestNeighborAtomsSorted(j,i), nearestNeighborShiftsSorted(:,j,i)
+              WRITE(out_unit(OUT_DEBUG),'(4i6)') nearestNeighborAtomsSorted(j,i), nearestNeighborShiftsSorted(:,j,i)
             END DO
          ELSE
             nearestAtoms(i) = -1

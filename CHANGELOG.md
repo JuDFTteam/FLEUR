@@ -2,6 +2,8 @@
 
 ## Changed
 
+- The text output file `out` was restructured. It starts with a description of the calculation (calculation type, Bravais and reciprocal matrix, atom types, all atoms with element, type and internal and Cartesian positions, basis cutoffs, XC functional, symmetry, k-points, self-consistency and parallelization settings) and has a header and a short summary (energies, Fermi energy, band gap, density distance, runtime) for each iteration. Sections start with `## Title`, values are written as `key ..... : value  unit`, so the file reads well as plain text and as markdown. The lines that scripts commonly search for (`total energy=`, `free energy=`, `distance of charge densities`) are unchanged.
+- The amount of information in `out` is controlled by the new attribute `verbosity` of the `<output>` element in `inp.xml` (`minimal`, `normal` (default), `detailed`, `debug`) and by the command line option `-verbose <level>`, which overrides it. Debug output that was written on every run (multipole moments, lattice harmonics, symmetry multiplication tables, nearest-neighbour shifts, radial-function tables, k-point eigenvalues, the Fermi-energy search, the spin-orbit matrices, the density-potential integrals) is only written at `detailed` or `debug`. `-verbose debug` also switches on the continuity checks of the potential (`vchk`). `-minimalOutput` now also sets the level `minimal`.
 - `configure.sh` points to fleur-install, the recommended way to install FLEUR, on its first run. Run from a terminal, it stops after the message; run it again to configure. The message is kept in `.configure_message` in the source directory, whose presence suppresses it. fleur-install creates this file before it calls `configure.sh`.
 
 ## Removed

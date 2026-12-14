@@ -26,6 +26,7 @@ module m_mpmom
   !     ***********************************************************
 
    use m_constants
+   use m_outfile
    use m_intgr, only: intgr3
    use m_DoubleFactorial
    use m_SphBessel
@@ -118,11 +119,11 @@ contains
       ! output section
       do n = 1, atoms%ntype
          nat = atoms%firstAtom(n)
-         write(oUnit, fmt=8000 ) n
+         write(out_unit(OUT_DEBUG), fmt=8000 ) n
          do l = 0, atoms%lmax(n)
             do m = -l, l
                if ( qlmo(m,l,n)/=CMPLX(0.0) .or. qlmp(m,l,n)/=CMPLX(0.0) ) then
-                  write(oUnit, fmt=8010 ) l, m, qlmo(m,l,n), qlmp(m,l,n)
+                  write(out_unit(OUT_DEBUG), fmt=8010 ) l, m, qlmo(m,l,n), qlmp(m,l,n)
                end if
             end do
          end do

@@ -6,6 +6,7 @@
       MODULE m_convn
         use m_juDFT
         use m_constants
+        use m_outfile
         use m_types_atoms
         use m_types_stars
         implicit none
@@ -66,14 +67,14 @@
 !--->    output and make sure ncv(n).le.ncvd
 30    CONTINUE
       IF (.not.l_write) return   
-      WRITE (oUnit,FMT=8010)
+      WRITE (out_unit(OUT_DETAILED),FMT=8010)
       DO 40 n = 1,atoms%ntype
          nc = atoms%ncv(n)
          l = nc - 1
-         WRITE (oUnit,FMT=8020) n,nc,l
+         WRITE (out_unit(OUT_DETAILED),FMT=8020) n,nc,l
    40 CONTINUE
       RETURN
-   60 WRITE (oUnit,FMT=8040) n,sck
+   60 WRITE (out_unit(OUT_DETAILED),FMT=8040) n,sck
        CALL juDFT_error("ncv",calledby="convn")
  8000 FORMAT (10i5)
  8010 FORMAT (/,/,10x,'convergence parameters for the pseudocharge',&

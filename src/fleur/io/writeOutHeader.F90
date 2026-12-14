@@ -10,6 +10,7 @@ MODULE m_writeOutHeader
    USE m_utility
    USE m_constants
    USE m_compile_descr
+   USE m_outfile
    IMPLICIT NONE
    PRIVATE
    PUBLIC :: writeoutheader
@@ -43,7 +44,7 @@ CONTAINS
             &         ,calledby ="dimens")
     ENDIF
     IF (i == 0) THEN
-       WRITE (oUnit,*) 'No system architecture specified in Makefile'
+       WRITE (out_unit(OUT_DETAILED),*) 'No system architecture specified in Makefile'
        cppflag(1) = 'GEN'
     ENDIF
     !

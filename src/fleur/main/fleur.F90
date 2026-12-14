@@ -30,6 +30,7 @@ MODULE m_fleur
    !!                            g.bihlmayer, s.bluegel 1999
    USE m_types_forcetheo_extended
    USE m_constants
+   USE m_writeOutIteration
    USE m_optional
    USE m_cdn_io
    USE m_mixing_history
@@ -341,8 +342,7 @@ CONTAINS
 
          CALL timestart("Iteration")
          IF (fmpi%irank==0) THEN
-            WRITE (oUnit, FMT=8100) iter
-8100        FORMAT(/, 10x, '   iter=  ', i5)
+            CALL writeOutIterationStart(iter)
          END IF !fmpi%irank==0
 
          ! Forces only from a nearly converged density or in the last iteration; distance < 0 means unknown
@@ -728,8 +728,7 @@ CONTAINS
          iterRuntime = cputime() - iterRuntime
                          
          IF (fmpi%irank==0) THEN
-            WRITE (oUnit, FMT=8130) iter
-8130        FORMAT(/, 5x, '******* it=', i3, '  is completed********', /,/)
+            CALL writeOutIterationSummary(iter, results, iterRuntime)
             call log%add("Iteration",int2str(iter))
             IF (fi%hybinp%l_hybrid) THEN
                WRITE (*, *) "Iteration:", iter, " Distance:", results%last_distance, " hyb distance:", hybdat%results%last_distance

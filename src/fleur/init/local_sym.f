@@ -35,6 +35,7 @@
       USE m_ptsym
       USE m_lhcal
       USE m_constants
+      USE m_outfile
       IMPLICIT NONE
       PRIVATE
       PUBLIC :: local_sym
@@ -78,7 +79,7 @@
       nlhd_max = (lmaxd+1)**2
       ALLOCATE ( typsym(natd) )
 
-      if (l_write) THEN
+      if (l_write .and. l_dim .and. out_enabled(OUT_DETAILED)) THEN
          WRITE (oUnit,'(//," Local symmetries:",/,1x,17("-"))')
       END IF
 !
@@ -90,7 +91,7 @@
      >           ntype,natd,neq,pos,nops,mrot,tau,lmax,
      <           nsymt,typsym,nrot,locops)
 
-      if (l_write) THEN
+      if (l_write .and. l_dim .and. out_enabled(OUT_DETAILED)) THEN
         WRITE (oUnit,'("   symmetry kinds =",i4)') nsymt
         DO nsym = 1, nsymt
           WRITE (oUnit,'(/,"   symmetry",i3,":",i4," operations in",
@@ -189,7 +190,7 @@
 
 
 !---> output results
-      if (.not.l_write) return
+      if (.not.(l_write .and. out_enabled(OUT_DEBUG))) return
       DO n = 1, nsymt
         WRITE (oUnit,'(/," --- Local symmetry",i3,":",i4,
      &       " lattice harmonics ",30("-"))') n,nlh(n)+1

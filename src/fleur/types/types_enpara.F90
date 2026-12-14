@@ -9,6 +9,7 @@ MODULE m_types_enpara
   use m_types_enparaxml
   use m_types_atoms
   use m_constants
+  use m_outfile
   use m_types_vacuum
   use m_types_input
   use m_xmlOutput
@@ -211,8 +212,8 @@ CONTAINS
 #endif
 
        IF (fmpi%irank==0) THEN
-         WRITE(oUnit,*)
-         WRITE(oUnit,*) "Updated energy parameters for spin:",jsp
+         WRITE(out_unit(OUT_DETAILED),*)
+         WRITE(out_unit(OUT_DETAILED),*) "Updated energy parameters for spin:",jsp
          !Same loop for IO
          DO n = 1, atoms%ntype
            DO l = 0,3
@@ -237,7 +238,7 @@ CONTAINS
              rj = atoms%rmt(n)*EXP(atoms%dx(n)* (j-atoms%jri(n)))
              vbar = v%mt(j,0,n,jsp)/rj
              IF (fmpi%irank.EQ.0) THEN
-                WRITE (oUnit,'('' spin'',i2,'', atom type'',i3,'' ='',f12.6,''   r='',f8.5)') jsp,n,vbar,rj
+                WRITE (out_unit(OUT_DETAILED),'('' spin'',i2,'', atom type'',i3,'' ='',f12.6,''   r='',f8.5)') jsp,n,vbar,rj
              ENDIF
              DO l = 0,atoms%lmax(n)
                 IF ( .NOT.l_done(l,n,jsp) ) THEN
@@ -271,7 +272,7 @@ CONTAINS
              IF (enpara%floating) THEN
                 vz0 = REAL(v%vac(1,1,ivac,jsp))
                 IF (fmpi%irank.EQ.0) THEN
-                   WRITE (oUnit,'('' spin'',i2,'', vacuum   '',i3,'' ='',f12.6)') jsp,ivac,vz0
+                   WRITE (out_unit(OUT_DETAILED),'('' spin'',i2,'', vacuum   '',i3,'' ='',f12.6)') jsp,ivac,vz0
                 ENDIF
              ENDIF
              enpara%evac(ivac,jsp) = enpara%evac0(ivac,jsp) + vz0
@@ -370,13 +371,13 @@ CONTAINS
        READ (40,FMT ='(48x,f10.6)',END=200) enpara%enmix(jsp)
        READ (40,*)                       ! skip next line
        IF (enpara%enmix(jsp).EQ.0.0) enpara%enmix(jsp) = 1.0
-       WRITE (oUnit,FMT=8001) jsp
-       WRITE (oUnit,FMT=8000)
+       WRITE (out_unit(OUT_DETAILED),FMT=8001) jsp
+       WRITE (out_unit(OUT_DETAILED),FMT=8000)
        skip_t = 0
        DO n = 1,atoms%ntype
           READ (40,FMT=8040,END=200) (enpara%el0(l,n,jsp),l=0,3),&
                (enpara%lchange(l,n,jsp),l=0,3),enpara%skiplo(n,jsp)
-          WRITE (oUnit,FMT=8140) n,(enpara%el0(l,n,jsp),l=0,3),&
+          WRITE (out_unit(OUT_DETAILED),FMT=8140) n,(enpara%el0(l,n,jsp),l=0,3),&
                (enpara%lchange(l,n,jsp),l=0,3),enpara%skiplo(n,jsp)
           !
           !--->    energy parameters for the local orbitals
@@ -385,11 +386,11 @@ CONTAINS
              skip_t = skip_t + enpara%skiplo(n,jsp) * atoms%neq(n)
              READ (40,FMT=8039,END=200)  (enpara%ello0(lo,n,jsp),lo=1,atoms%nlo(n))
              READ (40,FMT=8038,END=200) (enpara%llochg(lo,n,jsp),lo=1,atoms%nlo(n))
-             WRITE (oUnit,FMT=8139)          (enpara%ello0(lo,n,jsp),lo=1,atoms%nlo(n))
-             WRITE (oUnit,FMT=8138)         (enpara%llochg(lo,n,jsp),lo=1,atoms%nlo(n))
+             WRITE (out_unit(OUT_DETAILED),FMT=8139)          (enpara%ello0(lo,n,jsp),lo=1,atoms%nlo(n))
+             WRITE (out_unit(OUT_DETAILED),FMT=8138)         (enpara%llochg(lo,n,jsp),lo=1,atoms%nlo(n))
           ELSEIF (enpara%skiplo(n,jsp).GT.0) THEN
-             WRITE (oUnit,*) "for atom",n," no LO's were specified"
-             WRITE (oUnit,*) 'but skiplo was set to',enpara%skiplo
+             WRITE (out_unit(OUT_DETAILED),*) "for atom",n," no LO's were specified"
+             WRITE (out_unit(OUT_DETAILED),*) 'but skiplo was set to',enpara%skiplo
              CALL juDFT_error("No LO's but skiplo",calledby ="enpara",&
                   hint="If no LO's are set skiplo must be 0 in enpara")
           END IF
@@ -419,7 +420,7 @@ CONTAINS
        IF (film) THEN
           enpara%lchg_v = .TRUE.
           READ (40,FMT=8050,END=200) enpara%evac0(1,jsp),enpara%lchg_v(1,jsp),enpara%evac0(2,jsp)
-          WRITE (oUnit,FMT=8150)         enpara%evac0(1,jsp),enpara%lchg_v(1,jsp),enpara%evac0(2,jsp)
+          WRITE (out_unit(OUT_DETAILED),FMT=8150)         enpara%evac0(1,jsp),enpara%lchg_v(1,jsp),enpara%evac0(2,jsp)
        ENDIF
       ! IF (atoms%nlod.GE.1) THEN
       !    WRITE (oUnit,FMT=8090) jsp,skip_t
@@ -484,7 +485,7 @@ CONTAINS
           DO l = 0, 3
              IF (enpara%qn_el(l,n,jspin).NE.0) el0Temp(l) =  REAL(enpara%qn_el(l,n,jspin))
           END DO
-          WRITE (oUnit,FMT=8040)  n, (el0Temp(l),l=0,3),&
+          WRITE (out_unit(OUT_DETAILED),FMT=8040)  n, (el0Temp(l),l=0,3),&
                &                          (enpara%lchange(l,n,jspin),l=0,3),enpara%skiplo(n,jspin)
           WRITE (40,FMT=8040) n, (el0Temp(l),l=0,3),&
                &                          (enpara%lchange(l,n,jspin),l=0,3),enpara%skiplo(n,jspin)
@@ -494,8 +495,8 @@ CONTAINS
              DO lo = 1, atoms%nlo(n)
                 IF (enpara%qn_ello(lo,n,jspin).NE.0) ello0Temp(lo) = enpara%qn_ello(lo,n,jspin)
              END DO
-             WRITE (oUnit,FMT=8039) (ello0Temp(lo),lo=1,atoms%nlo(n))
-             WRITE (oUnit,FMT=8038) (enpara%llochg(lo,n,jspin),lo=1,atoms%nlo(n))
+             WRITE (out_unit(OUT_DETAILED),FMT=8039) (ello0Temp(lo),lo=1,atoms%nlo(n))
+             WRITE (out_unit(OUT_DETAILED),FMT=8038) (enpara%llochg(lo,n,jspin),lo=1,atoms%nlo(n))
              WRITE (40,FMT=8039) (ello0Temp(lo),lo=1,atoms%nlo(n))
              WRITE (40,FMT=8038) (enpara%llochg(lo,n,jspin),lo=1,atoms%nlo(n))
           END IF
@@ -507,7 +508,7 @@ CONTAINS
 
        IF (film) THEN
           WRITE (40,FMT=8050) enpara%evac(1,jspin),enpara%lchg_v(1,jspin),enpara%evac(2,jspin)
-          WRITE (oUnit,FMT=8050)  enpara%evac(1,jspin),enpara%lchg_v(1,jspin),enpara%evac(2,jspin)
+          WRITE (out_unit(OUT_DETAILED),FMT=8050)  enpara%evac(1,jspin),enpara%lchg_v(1,jspin),enpara%evac(2,jspin)
 8050      FORMAT ('  vacuum parameter=',f9.5,' change: ',l1,&
                &           ' second vacuum=',f9.5)
        ENDIF

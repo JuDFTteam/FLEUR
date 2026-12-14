@@ -6,6 +6,7 @@
 MODULE m_totale
    USE m_intgr, ONLY: intgr3
    USE m_constants
+   USE m_outfile
    USE m_force_a4
    USE m_force_a3
    USE m_force_a4_add
@@ -104,32 +105,31 @@ CONTAINS
     !CALL den%init(stars,atoms,sphhar,vacuum,noco ,input%jspins,.FALSE.,POTDEN_TYPE_DEN)
     IF (fmpi%irank==0) THEN
        CALL timestart("totale: energy terms")
-       WRITE (oUnit,FMT=8000)
-8000   FORMAT (/,/,/,5x,'t o t a l  e n e r g y')
+       CALL out_section('Total energy')
        !
        !      ---> sum of eigenvalues (core, semicore and valence states)
        !
        eigSum = results%seigv + results%seigc
        results%tote = eigSum
-       WRITE (oUnit,FMT=8010) results%tote
+       WRITE (out_unit(OUT_DETAILED),FMT=8010) results%tote
 8010   FORMAT (/,10x,'sum of eigenvalues =',t40,f20.10)
        !
        !      ---> add contribution of coulomb potential
        !
        results%tote = results%tote + 0.5e0*results%te_vcoul
-       WRITE (oUnit,FMT=8020) results%te_vcoul
+       WRITE (out_unit(OUT_DETAILED),FMT=8020) results%te_vcoul
 8020   FORMAT (/,10x,'density-coulomb potential integral =',t40,f20.10)
        !
        !      ---> add contribution of effective potential
        !
        results%tote = results%tote - results%te_veff
-       WRITE (oUnit,FMT=8030) results%te_veff
+       WRITE (out_unit(OUT_DETAILED),FMT=8030) results%te_veff
 8030   FORMAT (/,10x,'density-effective potential integral =',t40,f20.10)
        !
        !      ---> add contribution of exchange-correlation energy
        !
        results%tote = results%tote + results%te_exc
-       WRITE (oUnit,FMT=8040) results%te_exc
+       WRITE (out_unit(OUT_DETAILED),FMT=8040) results%te_exc
 8040   FORMAT (/,10x,'charge density-ex.-corr.energy density integral=', t40,f20.10)
        !
        !      ---> subtract MetaGGA double counting of V_tau
@@ -139,7 +139,7 @@ CONTAINS
        !      te_vtau is zero whenever no MetaGGA V_tau entered the Hamiltonian.
        IF (results%te_vtau.NE.0.0) THEN
           results%tote = results%tote - results%te_vtau
-          WRITE (oUnit,FMT=8041) results%te_vtau
+          WRITE (out_unit(OUT_DETAILED),FMT=8041) results%te_vtau
        END IF
 8041   FORMAT (/,10x,'kinetic energy density-V_tau integral=', t40,f20.10)
        !
@@ -148,7 +148,7 @@ CONTAINS
        !
        IF (results%te_core_mgga.NE.0.0) THEN
           results%tote = results%tote + results%te_core_mgga
-          WRITE (oUnit,FMT=8042) results%te_core_mgga
+          WRITE (out_unit(OUT_DETAILED),FMT=8042) results%te_core_mgga
        END IF
 8042   FORMAT (/,10x,'MetaGGA core double counting =', t40,f20.10)
        !
@@ -160,8 +160,8 @@ CONTAINS
           !ELSE
           results%tote = results%tote - 0.5e0*results%te_hfex%valence + 0.5e0*results%te_hfex%core
           !END IF
-          write (oUnit,*)  'Fock-exchange energy (valence)= ' // float2str(0.5e0*results%te_hfex%valence)
-          write (oUnit,*)  'Fock-exchange energy (core)=    ' // float2str(0.5e0*results%te_hfex%core)
+          write (out_unit(OUT_DETAILED),*)  'Fock-exchange energy (valence)= ' // float2str(0.5e0*results%te_hfex%valence)
+          write (out_unit(OUT_DETAILED),*)  'Fock-exchange energy (core)=    ' // float2str(0.5e0*results%te_hfex%core)
        ENDIF
 
 
@@ -214,11 +214,11 @@ CONTAINS
           zintn_r(n) = atoms%neq(n)*atoms%zatom(n)*sfp_const*rhs/2.
           results%tote = results%tote - zintn_r(n)
           !
-          WRITE (oUnit,FMT=8045) zintn_r(n)
+          WRITE (out_unit(OUT_DETAILED),FMT=8045) zintn_r(n)
           CALL intgr3(mt(1,n),atoms%rmsh(1,n),atoms%dx(n),atoms%jri(n),totz)
           vmd(n) = atoms%rmt(n)*vCoul%mt(atoms%jri(n),0,n,1)/sfp_const + atoms%zatom(n) - totz*sfp_const
           vmd(n) = -atoms%neq(n)*atoms%zatom(n)*vmd(n)/ (2.*atoms%rmt(n))
-          WRITE (oUnit,FMT=8050) n,vmd(n)
+          WRITE (out_unit(OUT_DETAILED),FMT=8050) n,vmd(n)
           results%tote = results%tote + vmd(n)
        ENDDO
        IF (atoms%n_u+atoms%n_hia.GT.0) THEN

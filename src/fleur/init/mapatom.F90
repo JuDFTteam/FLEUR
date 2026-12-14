@@ -12,6 +12,7 @@
       use m_types_noco
       use m_types_gfinp
       use m_constants
+      use m_outfile
       use m_socsym
       implicit none
       private
@@ -90,7 +91,7 @@
         error(:) = .false.
       ENDIF
 
-      WRITE (oUnit,FMT=8000)
+      WRITE (out_unit(OUT_DEBUG),FMT=8000)
  8000 FORMAT (/,/,5x,'group operations on equivalent atoms:')
       DO n = 1,atoms%ntype
          nat1 = atoms%firstAtom(n)
@@ -161,7 +162,7 @@
              write(oUnit,*) "No of symmetries tested:",sym%nop
              CALL juDFT_error("mapatom",calledby="mapatom")
            ENDIF
-            WRITE (oUnit,FMT=8010) nat1,na,sym%ngopr(na)
+            WRITE (out_unit(OUT_DEBUG),FMT=8010) nat1,na,sym%ngopr(na)
  8010       FORMAT (5x,'atom',i5,' can be mapped into atom',i5,&
      &             ' through group  operation',i4)
 !
@@ -175,10 +176,10 @@
       !
       IF (input%l_f.OR.(atoms%n_denmat+gfinp%n.GT.0)) THEN
 
-      WRITE (oUnit,FMT=&
+      WRITE (out_unit(OUT_DEBUG),FMT=&
      &  '(//,"list of operations which leave taual invariant",/)')
       DO na = 1,nat2
-         WRITE (oUnit,FMT='("atom nr.",i3,3x,(t14,"ops are:",24i3))') na,&
+         WRITE (out_unit(OUT_DEBUG),FMT='("atom nr.",i3,3x,(t14,"ops are:",24i3))') na,&
      &     (sym%invarop(na,nb),nb=1,sym%invarind(na))
       END DO
 
@@ -220,9 +221,9 @@
             ENDDO
          ENDDO
 
-         WRITE (oUnit,FMT='(//,"list of atoms, which are mapped to by symmetry operations",/)')
+         WRITE (out_unit(OUT_DEBUG),FMT='(//,"list of atoms, which are mapped to by symmetry operations",/)')
          DO na = 1,atoms%nat
-            WRITE (oUnit,FMT='("atom nr.",i3,3x,(t14,"mapped atoms are:",24i3))') na,(sym%mapped_atom(nb,na),nb=1,sym%nop)
+            WRITE (out_unit(OUT_DEBUG),FMT='("atom nr.",i3,3x,(t14,"mapped atoms are:",24i3))') na,(sym%mapped_atom(nb,na),nb=1,sym%nop)
          END DO
       !ENDIF
 
@@ -233,7 +234,7 @@
       !
       !--->    loop over all operations
       !
-      WRITE (oUnit,FMT=8040)
+      WRITE (out_unit(OUT_DEBUG),FMT=8040)
  8040 FORMAT (/,/,' multiplication table',/,/)
       sym%multab = 0
       DO j=1,sym%nop
@@ -268,12 +269,12 @@
       ENDDO
 
       DO n1 = 1,sym%nop
-         WRITE (oUnit,FMT=8060) (sym%multab(n1,n2),n2=1,sym%nop)
+         WRITE (out_unit(OUT_DEBUG),FMT=8060) (sym%multab(n1,n2),n2=1,sym%nop)
       END DO
  8060 FORMAT (1x,48i3)
-      WRITE (oUnit,FMT='(//," inverse operations",//)')
+      WRITE (out_unit(OUT_DEBUG),FMT='(//," inverse operations",//)')
       DO n1 = 1,sym%nop
-         WRITE (oUnit,FMT=8060) n1,sym%invtab(n1)
+         WRITE (out_unit(OUT_DEBUG),FMT=8060) n1,sym%invtab(n1)
       END DO
 
       DO na = 1,atoms%nat
@@ -283,7 +284,7 @@
 
       IF (.not.(noco%l_soc.and.atoms%n_u+atoms%n_opc>0) .and. atoms%n_hia==0) THEN
       IF (sym%invs) THEN
-         WRITE (oUnit,FMT=*)
+         WRITE (out_unit(OUT_DEBUG),FMT=*)
          DO n = 1,atoms%ntype
             nat1 = atoms%firstAtom(n)
             nat2 = nat1 + atoms%neq(n) - 1
@@ -305,7 +306,7 @@
                               sym%invsat(na2) = 2
                               sym%invsatnr(na)  = na2
                               sym%invsatnr(na2) = na
-                              WRITE (oUnit,FMT=9000) n,na,na2
+                              WRITE (out_unit(OUT_DEBUG),FMT=9000) n,na,na2
                               cycle naloop
                            END IF
                         END DO
@@ -315,7 +316,7 @@
                END IF
             END DO
          END DO
-      WRITE (oUnit,FMT=*) sym%invsat
+      WRITE (out_unit(OUT_DEBUG),FMT=*) sym%invsat
  9000 FORMAT ('atom type',i3,': atom',i3,' can be mapped into atom',i3,&
      &       ' via 3d inversion')
       END IF

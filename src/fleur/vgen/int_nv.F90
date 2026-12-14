@@ -9,6 +9,7 @@ MODULE m_intnv
   !     and potential in the unit cell
   !     ************************************************
    USE m_constants
+   USE m_outfile
    USE m_intgr, ONLY: intgr3, intgz0
    USE m_types_atoms
    USE m_types_cell
@@ -59,7 +60,7 @@ CONTAINS
     !
     tis = cell%omtil * REAL( DOT_PRODUCT(vpot%pw_w(:stars%ng3,ispin),den%pw(:stars%ng3,ispin)))
 
-    WRITE (oUnit,FMT=8020) tis
+    WRITE (out_unit(OUT_DETAILED),FMT=8020) tis
 8020 FORMAT (/,10x,'interstitial :',t40,ES20.10)
 
     RESULT = RESULT + tis
@@ -77,7 +78,7 @@ CONTAINS
           tmt = tmt + dpdot*atoms%neq(n)
        ENDDO
     ENDDO
-    WRITE (oUnit,FMT=8030) tmt
+    WRITE (out_unit(OUT_DETAILED),FMT=8030) tmt
 8030 FORMAT (/,10x,'muffin tin spheres :',t40,ES20.10)
     RESULT = RESULT + tmt
     !
@@ -105,7 +106,7 @@ CONTAINS
           CALL intgz0(dpz,vacuum%delz,vacuum%nmz,tvac,tail)
           tvact = tvact + cell%area*tvac*facv
        ENDDO
-       WRITE (oUnit,FMT=8040) tvact
+       WRITE (out_unit(OUT_DETAILED),FMT=8040) tvact
 8040   FORMAT (/,10x,'vacuum :',t40,f20.10)
        RESULT = RESULT + tvact
     

@@ -8,6 +8,7 @@ USE m_juDFT
    USE m_juDFT_init
    USE m_types_xcpot_inbuild
    USE m_constants
+   USE m_outfile
    USE m_qsf
    USE m_checkdopall
    USE m_cdnovlp
@@ -133,7 +134,7 @@ SUBROUTINE stden(fmpi,sphhar,stars,atoms,sym,vacuum,input,cell,field,xcpot,noco 
          !qdel = 2.*input%sigma/natot
       END IF
 
-      WRITE (oUnit,FMT=8000)
+      WRITE (out_unit(OUT_DETAILED),FMT=8000)
       8000 FORMAT (/,/,/,' superposition of atomic densities',/,/,' original atomic densities:',/)
       DO n = 1,atoms%ntype
          r = atoms%rmsh(1,n)
@@ -202,7 +203,7 @@ SUBROUTINE stden(fmpi,sphhar,stars,atoms,sym,vacuum,input,cell,field,xcpot,noco 
          END IF
          ! list atomic density
          iza = atoms%zatom(n) + 0.0001
-         WRITE (oUnit,FMT=8030) namat_const(iza)
+         WRITE (out_unit(OUT_DETAILED),FMT=8030) namat_const(iza)
          8030 FORMAT (/,/,' atom: ',a2,/)
          8040 FORMAT (4 (3x,i5,f8.5,f12.6))
          70 CONTINUE

@@ -7,6 +7,7 @@ MODULE m_cored
    USE m_juDFT
    USE m_intgr, ONLY: intgr3, intgr0, intgr1, intgr2
    USE m_constants
+   USE m_outfile
    USE m_differ
    USE m_types_moessbauerParams
    USE m_cdn_io
@@ -108,7 +109,7 @@ CONTAINS
          nm = atoms%jri(iType)
          CALL intgr3(rhoc,atoms%rmsh(1,iType),atoms%dx(iType),nm,rhos)
          sea = tec(iType,jspin) + rhos
-         WRITE (oUnit,FMT=8030) iType,jspin,tec(iType,jspin),sea
+         WRITE (out_unit(OUT_DETAILED),FMT=8030) iType,jspin,tec(iType,jspin),sea
          seig = seig + atoms%neq(iType)*sea
       END IF
       
@@ -156,7 +157,7 @@ CONTAINS
       ncmsh = NINT( LOG( (atoms%rmt(iType)+10.0)/rnot ) / dxx + 1 )
       ncmsh = MIN( ncmsh, atoms%msh )
       rn = rnot* (d** (ncmsh-1))
-      WRITE (oUnit,FMT=8000) z,rnot,dxx,atoms%jri(iType)
+      WRITE (out_unit(OUT_DETAILED),FMT=8000) z,rnot,dxx,atoms%jri(iType)
       DO j = 1,atoms%jri(iType)
          rhoss(j)     = 0.0
          if(present(EnergyDen)) rhoss_aux(j) = 0.0
@@ -215,7 +216,7 @@ CONTAINS
 
             CALL differ(fn,fl,fj,c,z,dxx,rnot,rn,d,ncmsh,vrd, eig, a,b,ierr)
             stateEnergies(korb) = eig
-            WRITE (oUnit,FMT=8010) fn,fl,fj,eig,weight
+            WRITE (out_unit(OUT_DETAILED),FMT=8010) fn,fl,fj,eig,weight
 
             IF (ierr/=0)  CALL juDFT_error("error in core-level routine" ,calledby ="cored")
             IF (input%gw==1 .OR. input%gw==3) WRITE (15) NINT(fl),weight,eig,&
@@ -333,7 +334,7 @@ CONTAINS
       ENDDO
       CALL intgr3(rhoc,atoms%rmsh(1,iType),atoms%dx(iType),nm,rhs)
       tec(iType,jspin) = sume - rhs
-      WRITE (oUnit,FMT=8030) iType,jspin,tec(iType,jspin),sume
+      WRITE (out_unit(OUT_DETAILED),FMT=8030) iType,jspin,tec(iType,jspin),sume
 
       !     ---> simpson integration
       rad = atoms%rmt(iType)
@@ -347,7 +348,7 @@ CONTAINS
       ENDDO
       qOutside = 2*qOutside*dxx/3
       !+sb
-      WRITE (oUnit,FMT=8020) qOutside/input%jspins
+      WRITE (out_unit(OUT_DETAILED),FMT=8020) qOutside/input%jspins
       !-sb
       qint(iType,jspin) = qOutside*atoms%neq(iType)
       attributes = ''

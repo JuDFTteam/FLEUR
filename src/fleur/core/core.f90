@@ -6,6 +6,7 @@
 MODULE m_core
 
    USE m_constants
+   USE m_outfile
    USE m_felim
    USE m_findlim
    USE m_cnodes
@@ -88,11 +89,11 @@ MODULE m_core
          ferro = .true.
       ELSE
          ferro = .false.
-         WRITE (oUnit,FMT='(''  PARAMAGNETIC CASE'',/,''  *****************'')')
+         WRITE (out_unit(OUT_DETAILED),FMT='(''  PARAMAGNETIC CASE'',/,''  *****************'')')
       END IF
 
-      WRITE (oUnit,FMT='(/,''  ATOMIC NUMBER  : '',F6.2,/,''  CORE ELECTRONS : '',I5,/,''  VAL. ELECTRONS : '',I5)') zz,ncor,nval
-      WRITE (oUnit,FMT='(  /,''  MESH    RC(1)  : '',F12.6,//10x,''MUE  KAP ITER    ENERGY '',''(Hart)'', " HF (KG)      IS (e/Bohr^3)")') rc(1)
+      WRITE (out_unit(OUT_DETAILED),FMT='(/,''  ATOMIC NUMBER  : '',F6.2,/,''  CORE ELECTRONS : '',I5,/,''  VAL. ELECTRONS : '',I5)') zz,ncor,nval
+      WRITE (out_unit(OUT_DETAILED),FMT='(  /,''  MESH    RC(1)  : '',F12.6,//10x,''MUE  KAP ITER    ENERGY '',''(Hart)'', " HF (KG)      IS (e/Bohr^3)")') rc(1)
 
       nucRad = r0_const*(atomicMasses_const(NINT(zz))**(1.0/3.0))
       iRad = 0
@@ -348,9 +349,9 @@ MODULE m_core
                ectab(ic) = ec + 2*ec_sv
 
                IF (ish.LT.nsh) THEN
-                  WRITE (oUnit,FMT=8000) nqn,txtl(l),txtk(iabs(kap(s))),(2*muem05+1),kap(s),iter,ec/2.
+                  WRITE (out_unit(OUT_DETAILED),FMT=8000) nqn,txtl(l),txtk(iabs(kap(s))),(2*muem05+1),kap(s),iter,ec/2.
                ELSE
-                  WRITE (oUnit,FMT=8000) nqn,txtl(l),txtk(iabs(kap(s))),(2*muem05+1),kap(s),iter,ec/2.
+                  WRITE (out_unit(OUT_DETAILED),FMT=8000) nqn,txtl(l),txtk(iabs(kap(s))),(2*muem05+1),kap(s),iter,ec/2.
 
                   !----------------------------
                   ! CHECK CONSISTENCY OF RESULTS
@@ -393,9 +394,9 @@ MODULE m_core
       isomerShift_out(1:nlshell) = isomerShift(1:nlshell)
 
       qcor = rsimp(mrad,rhochr,rc,jtop,dx)
-      WRITE (oUnit,FMT=8020) 'charge',qcor
+      WRITE (out_unit(OUT_DETAILED),FMT=8020) 'charge',qcor
       spcor = rsimp(mrad,rhospn,rc,jtop,dx)
-      WRITE (oUnit,FMT=8020) 'spin',spcor
+      WRITE (out_unit(OUT_DETAILED),FMT=8020) 'spin',spcor
 
       ! that's all
 

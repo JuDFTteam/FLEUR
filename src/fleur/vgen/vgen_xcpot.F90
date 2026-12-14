@@ -10,6 +10,7 @@ MODULE m_vgen_xcpot
    use mpi
 #endif
    use m_constants
+   use m_outfile
    use m_intnv
    use m_vmt_xc
    use m_vvac_xc
@@ -185,7 +186,7 @@ CONTAINS
 
             results%te_veff = 0.0
             DO ispin = 1, input%jspins
-               WRITE (oUnit, FMT=8050) ispin
+               WRITE (out_unit(OUT_DETAILED), FMT=8050) ispin
 8050           FORMAT(/, 10x, 'density-effective potential integrals for spin ', i2,/)
                CALL int_nv(ispin, stars, vacuum, atoms, sphhar, cell, sym, input,   veff, workden, results%te_veff)
             END DO
@@ -210,7 +211,7 @@ CONTAINS
 
             END IF
 
-            WRITE (oUnit, FMT=8060) results%te_veff
+            WRITE (out_unit(OUT_DETAILED), FMT=8060) results%te_veff
 8060        FORMAT(/, 10x, 'total density-effective potential integral :', t40, ES20.10)
 
             ! CALCULATE THE INTEGRAL OF n*exc
@@ -218,12 +219,12 @@ CONTAINS
             ! perform spin summation of charge densities for the calculation of Exc
             CALL workden%sum_both_spin()
 
-            WRITE (oUnit, FMT=8070)
+            WRITE (out_unit(OUT_DETAILED), FMT=8070)
 8070        FORMAT(/, 10x, 'charge density-energy density integrals',/)
 
             results%te_exc = 0.0
             CALL int_nv(1, stars, vacuum, atoms, sphhar, cell, sym, input,   exc, workDen, results%te_exc)
-            WRITE (oUnit, FMT=8080) results%te_exc
+            WRITE (out_unit(OUT_DETAILED), FMT=8080) results%te_exc
 
 8080        FORMAT(/, 10x, 'total charge density-energy density integral :', t40, ES20.10)
 
@@ -240,7 +241,7 @@ CONTAINS
                         CALL int_nv(ispin, stars, vacuum, atoms, sphhar, cell, sym, input, &
                                     vTau, EnergyDen, results%te_vtau)
                      END DO
-                     WRITE (oUnit, FMT=8090) results%te_vtau
+                     WRITE (out_unit(OUT_DETAILED), FMT=8090) results%te_vtau
 8090                 FORMAT(/, 10x, 'kinetic energy density-V_tau integral :', t40, ES20.10)
                   END IF
                END IF

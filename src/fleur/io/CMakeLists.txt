@@ -23,6 +23,8 @@ src/fleur/io/writeOutHeader.F90
 src/fleur/io/wrtdop.f90
 src/fleur/io/libxc_xctyp.F90
 src/fleur/io/writeOutParameters.f90
+src/fleur/io/writeOutSetup.F90
+src/fleur/io/writeOutIteration.F90
 src/fleur/io/xsf_io.f90
 src/fleur/io/xmlOutput.F90
 src/fleur/io/hubbard1_io.f90

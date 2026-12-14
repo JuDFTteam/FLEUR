@@ -9,6 +9,7 @@ MODULE m_fermie
    use mpi 
 #endif 
    use m_constants
+   use m_outfile
    use m_eig66_io, only: read_eig, write_eig
    use m_sort
    use m_fertri
@@ -122,7 +123,7 @@ CONTAINS
       l_output = l_output_param
     ENDIF
 
-    IF ( fmpi%irank == 0 .and. l_output) WRITE (oUnit,FMT=8000)
+    IF ( fmpi%irank == 0 .and. l_output) WRITE (out_unit(OUT_DETAILED),FMT=8000)
 8000 FORMAT (/,/,1x,'fermi energy and band-weighting factors:')
     !
     !---> READ IN EIGENVALUES
@@ -150,9 +151,9 @@ CONTAINS
           IF (fmpi%irank == 0) THEN
              if(input%eig66(1))CALL read_eig(eig_id,k,jsp,neig=results%neig(k,jsp),eig=results%eig(:,k,jsp))
              if (l_output) then
-             WRITE (oUnit,'(a2,3f10.5,a12,f12.6)') 'at',kpts%bk(:,k), " k-weight:", kpts%wtkpt(k)
-             WRITE (oUnit,'(i5,a14)') results%neig(k,jsp),' eigenvalues :'
-             WRITE (oUnit,'(8f12.6)') (results%eig(i,k,jsp),i=1,results%neig(k,jsp))
+             WRITE (out_unit(OUT_DETAILED),'(a2,3f10.5,a12,f12.6)') 'at',kpts%bk(:,k), " k-weight:", kpts%wtkpt(k)
+             WRITE (out_unit(OUT_DETAILED),'(i5,a14)') results%neig(k,jsp),' eigenvalues :'
+             WRITE (out_unit(OUT_DETAILED),'(8f12.6)') (results%eig(i,k,jsp),i=1,results%neig(k,jsp))
              end if
              IF(.NOT.judft_was_argument("-minimalOutput") .and. l_output) THEN
                 attributes = ''
@@ -282,7 +283,7 @@ CONTAINS
             end if 
          ENDIF
 
-         IF ( fmpi%irank == 0 .and. l_output) WRITE (oUnit,FMT=8020) results%ef,nstef,seigv,ws,ssc
+         IF ( fmpi%irank == 0 .and. l_output) WRITE (out_unit(OUT_DETAILED),FMT=8020) results%ef,nstef,seigv,ws,ssc
 
          !+po
          results%ts = 0.0
@@ -392,8 +393,8 @@ CONTAINS
          endif
       ENDDO kloop
       if (k==kpts%nkpt+1) then
-         write(oUnit,*) "Direct bandgap for spin ",j,": ",bandgap," Htr"
-         write(oUnit,*) "at k-point ",min_kpt," with k-vector ",kpts%bk(:,min_kpt)
+         write(out_unit(OUT_DETAILED),*) "Direct bandgap for spin ",j,": ",bandgap," Htr"
+         write(out_unit(OUT_DETAILED),*) "at k-point ",min_kpt," with k-vector ",kpts%bk(:,min_kpt)
       endif
    enddo
 
@@ -414,7 +415,7 @@ CONTAINS
          END DO
       END DO
    END IF
-   IF (l_output) WRITE (oUnit,'(/,10x,a,f20.10,a)') &
+   IF (l_output) WRITE (out_unit(OUT_DETAILED),'(/,10x,a,f20.10,a)') &
       'density of states at E_F (Gauss, both spins): ',results%dos_ef,' states/Htr'
 
    END IF

@@ -7,6 +7,7 @@
 MODULE m_types_input
   USE m_judfT
   USE m_constants
+  USE m_outfile, ONLY: out_level_from_string
   USE m_types_fleurinput_base
   USE m_mpi_bc_tool
   USE m_types_xml
@@ -27,6 +28,7 @@ MODULE m_types_input
   LOGICAL :: strho =.FALSE.
   LOGICAL :: cdinf =.FALSE.
   LOGICAL :: vchk =.FALSE.
+  INTEGER :: verbosity = 1 ! amount of output in the out file, see m_outfile
   LOGICAL :: l_f =.FALSE.
   INTEGER :: vdW=0 !bit pattern describing vdW treatment vdW=1->Grimme(D3), vdW=2->Soler
   REAL    :: vdW_tol=0.005 !tolerance in vdW Energy (eV)
@@ -127,6 +129,7 @@ SUBROUTINE mpi_bc_input(this,mpi_comm,irank)
    CALL mpi_bc(this%strho,rank,mpi_comm)
    CALL mpi_bc(this%cdinf,rank,mpi_comm)
    CALL mpi_bc(this%vchk,rank,mpi_comm)
+   CALL mpi_bc(this%verbosity,rank,mpi_comm)
    CALL mpi_bc(this%l_f,rank,mpi_comm)
    CALL mpi_bc(this%vdW,rank,mpi_comm)
    CALL mpi_bc(this%vdW_tol,rank,mpi_comm)
@@ -437,6 +440,11 @@ SUBROUTINE read_xml_input(this,xml)
       ! Read in general output switches
       this%l_coreSpec = evaluateFirstBoolOnly(xml%GetAttributeValue(TRIM(ADJUSTL(xPathA))//'/@coreSpec'))
       IF (xml%versionNumber > 31)this%eig66(1) = evaluateFirstBoolOnly(xml%GetAttributeValue(TRIM(ADJUSTL(xPathA))//'/@eig66'))
+      IF (xml%versionNumber > 39) THEN
+         valueString = TRIM(ADJUSTL(xml%GetAttributeValue(TRIM(ADJUSTL(xPathA))//'/@verbosity')))
+         this%verbosity = out_level_from_string(valueString)
+         IF (this%verbosity < 0) CALL judft_error('unknown output verbosity: '//TRIM(valueString))
+      END IF
       ! Read in optional switches for checks
       xPathA = '/fleurInput/output/checks'
       numberNodes = xml%GetNumberOfNodes(xPathA)

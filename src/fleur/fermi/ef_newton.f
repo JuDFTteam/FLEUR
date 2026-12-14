@@ -1,6 +1,7 @@
       MODULE m_efnewton
       use m_juDFT
       use m_constants
+      use m_outfile
       implicit none
       private
       public :: ef_newton
@@ -79,8 +80,10 @@ c***********************************************************************
      + calledby="ef_newton")
       ELSE
          rec_level=0
-         IF ( irank == 0 ) WRITE (oUnit,FMT='(/,5x,''EF_NEWTON:  '',
+         IF ( irank == 0 .and. out_enabled(OUT_DETAILED) ) THEN
+            WRITE (oUnit,FMT='(/,5x,''EF_NEWTON:  '',
      +''Adjust Fermi-Energy by Newton-Method.'',/)')
+         END IF
       ENDIF
 c     
 c     --->    NEWTON CYCLE
@@ -118,7 +121,9 @@ c
          IF (abs(sff).LT.eps) THEN
             !Converged, so do some output and return
             w_near_ef = sff + w_near_ef
-            IF (irank == 0) WRITE (oUnit,FMT=8010) icnt,sff,-sff/sdff
+            IF (irank == 0 .and. out_enabled(OUT_DETAILED)) THEN
+               WRITE (oUnit,FMT=8010) icnt,sff,-sff/sdff
+            END IF
 
             DO idim = inkem + 1,nocst
                we(index(idim)) = ff(idim)

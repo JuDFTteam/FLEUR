@@ -6,6 +6,7 @@
 MODULE m_vac_tofrom_grid
       USE m_juDFT
       USE m_constants
+      USE m_outfile
       USE m_grdrsvac
       USE m_grdchlh
       USE m_mkgz
@@ -119,8 +120,8 @@ CONTAINS
     IF (ALLOCATED(grad%gr)) grad%gr = 0.0
     IF (ALLOCATED(grad%laplace)) grad%laplace = 0.0
     IF (ALLOCATED(grad%sigma)) grad%sigma = 0.0
-    WRITE (oUnit,'(/'' ifftd2,vacuum%nmz='',2i7)') ifftd2,vacuum%nmz
-    WRITE (oUnit,'('' 9990nmzxy='',2i5)') vacuum%nmzxy
+    WRITE (out_unit(OUT_DEBUG),'(/'' ifftd2,vacuum%nmz='',2i7)') ifftd2,vacuum%nmz
+    WRITE (out_unit(OUT_DEBUG),'('' 9990nmzxy='',2i5)') vacuum%nmzxy
 
     ALLOCATE ( rxydz(vacuum%nmzxy,stars%ng2,jspins),rxydzz(vacuum%nmzxyd,stars%ng2,jspins) )
     ALLOCATE ( rhtdz(vacuum%nmzd,jspins),rhtdzz(vacuum%nmzd,jspins) )
@@ -389,7 +390,7 @@ CONTAINS
        nmz0= max(1,vacuum%nmzxy+1+(fixed_ndvgrd/2)-fixed_ndvgrd)
        nmzdiff = vacuum%nmz - nmz0+1
        !       WRITE(oUnit,'(/'' 9992excz''/(8f15.7))') (excz(ip,1),ip=1,nmz)
-       WRITE(oUnit,'(/'' 9992nmzdiff='',i5)') nmzdiff
+       WRITE(out_unit(OUT_DEBUG),'(/'' 9992nmzdiff='',i5)') nmzdiff
 
 
        !idx = (ivac-1)* ( vacuum%nmzxy * ifftd2 + nmzdiff ) + ip*ifftd2 + 1

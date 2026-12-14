@@ -7,6 +7,7 @@ module m_types_rsoc
    use m_judft
    use m_types_atoms
    use m_constants
+   use m_outfile
    use m_types_input
    use m_types_noco
    use m_types_nococonv
@@ -159,11 +160,11 @@ module m_types_rsoc
     !DO some IO into out file
     IF ((first_k).AND.(fmpi%irank.EQ.0)) THEN
        DO n = 1,atoms%ntype
-          WRITE (oUnit,FMT=8000)
-          WRITE (oUnit,FMT=9000)
-          WRITE (oUnit,FMT=8001) (2*rsoc%rso(1,1,n,l,1,1),l=1,3)
-          WRITE (oUnit,FMT=8001) (2*rsoc%rso(1,1,n,l,2,2),l=1,3)
-          WRITE (oUnit,FMT=8001) (2*rsoc%rso(1,1,n,l,2,1),l=1,3)
+          WRITE (out_unit(OUT_DETAILED),FMT=8000)
+          WRITE (out_unit(OUT_DETAILED),FMT=9000)
+          WRITE (out_unit(OUT_DETAILED),FMT=8001) (2*rsoc%rso(1,1,n,l,1,1),l=1,3)
+          WRITE (out_unit(OUT_DETAILED),FMT=8001) (2*rsoc%rso(1,1,n,l,2,2),l=1,3)
+          WRITE (out_unit(OUT_DETAILED),FMT=8001) (2*rsoc%rso(1,1,n,l,2,1),l=1,3)
        ENDDO
        IF (noco%l_spav) WRITE(oUnit,fmt='(A)') 'SOC Hamiltonian is constructed by neglecting B_xc.'
        first_k=.FALSE.
@@ -261,12 +262,12 @@ module m_types_rsoc
     ENDIF
 
     IF (fmpi%irank.EQ.0) THEN
-       WRITE (oUnit,FMT=8002)
+       WRITE (out_unit(OUT_DEBUG),FMT=8002)
        DO jspin1 = 1,2
           DO jspin2 = 1,2
-             WRITE (oUnit,FMT=*) 'd-states:is1=',jspin1,',is2=',jspin2
-             WRITE (oUnit,FMT='(7x,7i8)') (m1,m1=-3,3,1)
-             WRITE (oUnit,FMT=8003) (m2, (this%soangl(3,m1,jspin1,3,m2,jspin2),m1=-3,3,1),m2=-3,3,1)
+             WRITE (out_unit(OUT_DEBUG),FMT=*) 'd-states:is1=',jspin1,',is2=',jspin2
+             WRITE (out_unit(OUT_DEBUG),FMT='(7x,7i8)') (m1,m1=-3,3,1)
+             WRITE (out_unit(OUT_DEBUG),FMT=8003) (m2, (this%soangl(3,m1,jspin1,3,m2,jspin2),m1=-3,3,1),m2=-3,3,1)
           ENDDO
        ENDDO
     ENDIF

@@ -25,6 +25,8 @@ MODULE m_fleur_init
    use m_mixing_history
    use m_checks
    use m_writeOutHeader
+   use m_writeOutSetup
+   use m_outfile
    use m_types_xcpot_inbuild
    use m_make_stars
    use m_make_sphhar
@@ -42,6 +44,7 @@ MODULE m_fleur_init
    use m_types_enpara
    use m_types_enparaxml
    use m_types_fleurinput
+   use m_types_input
    use m_types_forcetheo
    use m_types_forcetheo_data
    use m_types_hybdat
@@ -109,6 +112,7 @@ CONTAINS
 #else
       fmpi%irank = 0; fmpi%isize = 1; fmpi%mpi_comm = 1
 #endif
+      CALL out_set_active(fmpi%irank == 0)
       l_skip_setupmpi_loc = .FALSE.
       IF (PRESENT(l_skip_setupmpi)) l_skip_setupmpi_loc = l_skip_setupmpi
       CALL check_command_line(fmpi)
@@ -167,6 +171,7 @@ CONTAINS
                                   wannierlib=fi%wannierlib, &
                                   xcpot=xcpot, forcetheo_data=forcetheo_data, kpts=fi%kpts, kptsSelection=kptsSelection, kptsArray=kptsArray, &
                                   enparaXML=enparaXML, gfinp=fi%gfinp, hub1inp=fi%hub1inp, dfpt=fi%dfpt)
+         CALL set_output_level(fi%input)
          CALL fleurinput_postprocess(fi%cell, fi%sym, fi%atoms, fi%input, fi%noco, fi%vacuum, &
                                      fi%banddos, fi%hybinp,  Xcpot, fi%kpts, fi%gfinp, fi%wannierlib)
          CALL check_apw(fi%atoms, fi%input, fi%noco, fi%banddos, fi%hybinp, fi%gfinp, fi%dfpt, fi%wannierlib)
@@ -176,6 +181,7 @@ CONTAINS
                              fi%sliceplot, fi%banddos, fi%xas, fi%mpinp, fi%hybinp,   fi%coreSpecInput, &
                              Xcpot, Forcetheo_data, fi%kpts, Enparaxml, fi%gfinp, fi%hub1inp, fmpi%Mpi_comm, fi%dfpt, wannierlib=fi%wannierlib)
       CALL timestop("init: read+bcast input")
+      CALL set_output_level(fi%input)
       !Remaining init is done using all PE
       CALL timestart("init: structure/sphhar/lapw_dim")
       !Checks that emit a warning and continue must run here, not in fleurinput_postprocess above: see check_input_switches_all_pe.
@@ -224,6 +230,7 @@ CONTAINS
          CALL writeOutParameters(fmpi, fi%input, fi%sym, stars, fi%atoms, fi%vacuum, fi%kpts, &
                                    fi%hybinp, fi%cell, fi%banddos, fi%sliceplot, xcpot, &
                                  fi%noco, enpara, sphhar)
+         CALL writeOutSetup(fmpi, fi%input, fi%sym, stars, fi%atoms, fi%vacuum, fi%kpts, fi%hybinp, fi%cell, fi%banddos, xcpot, fi%noco, fi%field)
          CALL fleur_info(fi%kpts)
          CALL deleteDensities()
       END IF
@@ -278,4 +285,24 @@ CONTAINS
       CALL MPI_BARRIER(fmpi%mpi_comm, ierr(1))
 #endif
    END SUBROUTINE fleur_init
+
+   ! Output level: inp.xml, overridden by -minimalOutput and -verbose
+   SUBROUTINE set_output_level(input)
+      TYPE(t_input), INTENT(INOUT) :: input
+
+      INTEGER :: lvl
+      CHARACTER(LEN=1000) :: arg
+
+      lvl = input%verbosity
+      IF (judft_was_argument("-minimalOutput")) lvl = OUT_MINIMAL
+      IF (judft_was_argument("-verbose")) THEN
+         arg = judft_string_for_argument("-verbose")
+         lvl = out_level_from_string(arg)
+         IF (lvl < 0) CALL judft_error("Invalid argument for -verbose: "//TRIM(arg), hint="Use minimal, normal, detailed, debug or 0-3")
+      END IF
+      CALL out_set_level(lvl)
+      input%verbosity = out_level()
+      ! the continuity checks are part of the debug output
+      IF (out_level() >= OUT_DEBUG) input%vchk = .TRUE.
+   END SUBROUTINE set_output_level
 END MODULE m_fleur_init

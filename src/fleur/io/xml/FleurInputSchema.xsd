@@ -4636,6 +4636,28 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
       </xsd:attribute>
       <xsd:attribute default="F" name="coreSpec" type="FleurBool" use="optional"/>
       <xsd:attribute default="F" name="eig66" type="FleurBool" use="optional"/>
+      <xsd:attribute default="normal" name="verbosity" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>
+               Amount of information written to the text output file 'out'. The command line
+               option -verbose overrides this value.
+
+               - minimal: setup and one summary per iteration
+               - normal: default
+               - detailed: additionally per-atom and per-spin information (basis functions,
+                 energy parameters, core states, local symmetries)
+               - debug: everything, including multipole moments and symmetry tables
+            </xsd:documentation>
+         </xsd:annotation>
+         <xsd:simpleType>
+            <xsd:restriction base="xsd:string">
+               <xsd:enumeration value="minimal"/>
+               <xsd:enumeration value="normal"/>
+               <xsd:enumeration value="detailed"/>
+               <xsd:enumeration value="debug"/>
+            </xsd:restriction>
+         </xsd:simpleType>
+      </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="XASOutputType">
