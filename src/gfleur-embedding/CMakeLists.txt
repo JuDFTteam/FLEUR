@@ -127,6 +127,7 @@ src/gfleur-embedding/prep/gfprep_bulk.F90
 src/gfleur-embedding/prep/gfprep_layer.F90
 src/gfleur-embedding/prep/gfprep_potconv.F90
 src/gfleur-embedding/prep/gfprep_setup.F90
+src/gfleur-embedding/prep/gfprep_winpxml.F90
 src/gfleur-embedding/prep/gfprep_write.F90
 src/gfleur-embedding/prep/gfprep.F90
 )

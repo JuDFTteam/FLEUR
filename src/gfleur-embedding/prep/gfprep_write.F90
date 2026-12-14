@@ -13,8 +13,7 @@ MODULE m_gfprep_write
    USE m_juDFT
    USE m_constants
    USE m_types_kpts
-   USE m_types_forcetheo
-   USE m_winpXML
+   USE m_gfprep_winpxml, ONLY: gfprep_winpxml
    USE m_gf_types, ONLY: t_embinp
    USE m_gf_iodop, ONLY: gf_wrtdop, gf_wrtcoul, gf_iodop_writevacemb, GF_POTFILE, GF_CDNFILE
    USE m_gfprep_inp, ONLY: t_layergeo
@@ -32,17 +31,9 @@ CONTAINS
       TYPE(t_gfprep_layer), INTENT(IN)  :: lay
       TYPE(t_kpts), INTENT(IN)          :: kpts
 
-      TYPE(t_forcetheo) :: forcetheo
-      TYPE(t_kpts)      :: kptsArray(1)
-      CHARACTER(LEN=40) :: kptsSelection(3)
-
-      kptsArray(1) = kpts
-      kptsSelection = ""
-      kptsSelection(1) = kpts%kptsName
-      CALL w_inpXML(lay%atoms, lay%vacuum, lay%input, b%stars, b%fi%sliceplot, forcetheo, b%fi%banddos, &
-                    b%fi%dfpt, lay%cell, lay%sym, b%xcpot, lay%noco, b%fi%mpinp, b%fi%hybinp, kptsArray, &
-                    kptsSelection, lay%enpara, b%fi%gfinp, b%fi%hub1inp, .FALSE., [.TRUE., .TRUE., .TRUE., .TRUE.], &
-                    filename=filename, add_filename="")
+      CALL gfprep_winpxml(lay%atoms, lay%vacuum, lay%input, b%fi%sliceplot, b%fi%banddos, b%fi%dfpt, lay%cell, &
+                          lay%sym, b%xcpot, lay%noco, b%fi%mpinp, b%fi%hybinp, kpts, lay%enpara, b%fi%gfinp, &
+                          b%fi%hub1inp, filename)
    END SUBROUTINE gfprep_write_inpxml
 
    SUBROUTINE gfprep_write_gfinp(prefix, geo)

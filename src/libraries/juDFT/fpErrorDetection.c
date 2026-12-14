@@ -1,5 +1,18 @@
-#if defined(__APPLE__) && (defined(__x86_64__) || defined(__i386__))
-/* macOS does not provide feenableexcept/fedisableexcept (Linux/glibc extensions). */
+#if defined(__GLIBC__)
+/* platforms with glibc (eg. most Linux distributions) */
+#include <fenv.h>
+
+int startFPErrorDetection()
+{
+   return feenableexcept(FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW);
+}
+
+int stopFPErrorDetection()
+{
+   return fedisableexcept(FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW);
+}
+#elif defined(__x86_64__) || defined(__i386__)
+/* no provided feenableexcept/fedisableexcept extension (eg. x86 macOS, x86 musl) */
 #include <xmmintrin.h>
 
 int startFPErrorDetection()
@@ -15,20 +28,8 @@ int stopFPErrorDetection()
       (_MM_MASK_INVALID | _MM_MASK_DIV_ZERO | _MM_MASK_OVERFLOW));
    return 0;
 }
-#elif defined(__GLIBC__)
-/* Linux and other platforms with glibc */
-#include <fenv.h>
-int startFPErrorDetection()
-{
-   return feenableexcept(FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW);
-}
-
-int stopFPErrorDetection()
-{
-   return fedisableexcept(FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW);
-}
 #else
-/* ARM64 macOS: fenv exception trapping not reliably supported */
+/* floating-point exception trapping not reliably supported (eg. ARM macOS, ARM musl) */
 int startFPErrorDetection() { return -1; }
 int stopFPErrorDetection()  { return -1; }
 #endif
