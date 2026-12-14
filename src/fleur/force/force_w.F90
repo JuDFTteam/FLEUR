@@ -12,6 +12,7 @@ MODULE m_forcew
    USE mpi 
 #endif
    USE m_constants
+   USE m_outfile
    USE m_xmlOutput
    USE m_relaxation
    USE m_rotate_forces
@@ -57,7 +58,7 @@ CONTAINS
             IF (atoms%l_geo(n)) THEN
                IF (input%jspins.EQ.2) THEN
                   DO jsp = 1,input%jspins
-                     WRITE (oUnit,FMT=8000) jsp, n, (atoms%pos(i,nat1),i=1,3), &
+                     WRITE (out_unit(OUT_DETAILED),FMT=8000) jsp, n, (atoms%pos(i,nat1),i=1,3), &
                                                     (results%force(i,n,jsp),i=1,3)
                   END DO
                END IF
@@ -69,14 +70,12 @@ CONTAINS
          END DO
 
          ! Write total forces
-         WRITE  (oUnit,8005)
-
-8005     FORMAT (/,' ***** TOTAL FORCES ON ATOMS ***** ',/)
+         CALL out_section('Forces on atoms (Htr/bohr)')
          IF (input%l_f) CALL openXMLElement('totalForcesOnRepresentativeAtoms',(/'units'/),(/'Htr/bohr'/))
          forcetot = 0.0
          if (allocated(results%force_vdw)) THEN
             forcetot=forcetot+results%force_vdw
-            write(oUnit,*) "vdW forces included in total force"
+            CALL out_note('vdW forces included in total force')
          endif
 
          DO n = 1,atoms%ntype
@@ -124,7 +123,7 @@ CONTAINS
 
          IF (.NOT.l_forceConverged) THEN
             WRITE (oUnit,8020) input%force_converged,maxAbsForceDist
-8020        FORMAT ('No new postions, force convergence required=',f8.5,'; max force distance=',f8.5)
+8020        FORMAT ('No new positions, force convergence required=',f8.5,'; max force distance=',f8.5)
          END IF
       END IF
 

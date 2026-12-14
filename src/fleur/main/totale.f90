@@ -105,7 +105,7 @@ CONTAINS
     !CALL den%init(stars,atoms,sphhar,vacuum,noco ,input%jspins,.FALSE.,POTDEN_TYPE_DEN)
     IF (fmpi%irank==0) THEN
        CALL timestart("totale: energy terms")
-       CALL out_section('Total energy')
+       CALL out_section('Total energy', trailing_text=.TRUE.)
        !
        !      ---> sum of eigenvalues (core, semicore and valence states)
        !

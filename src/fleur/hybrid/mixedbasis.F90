@@ -38,6 +38,7 @@ MODULE m_mixedbasis
 
    USE m_judft
    USE m_constants
+   USE m_outfile
    USE m_loddop, ONLY: loddop
    USE m_intgrf, ONLY: intgrf_init, intgrf
    USE m_hybrid_core
@@ -113,7 +114,7 @@ CONTAINS
                                                          'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x'/)
 
 
-      IF (fmpi%irank == 0) WRITE (oUnit, '(//A,I2,A)') '### subroutine: mixedbasis ###'
+      IF (fmpi%irank == 0) WRITE (out_unit(OUT_DETAILED), '(//A,I2,A)') '### subroutine: mixedbasis ###'
 
       IF (xcpot%is_name("exx")) CALL judft_error("EXX is not implemented in this version", calledby='mixedbasis')
 
@@ -162,8 +163,8 @@ CONTAINS
       IF (iterHF <= 1) THEN
 
       IF (fmpi%irank == 0) THEN
-         WRITE (oUnit, '(A)') 'MT product basis for non-local exchange potential:'
-         WRITE (oUnit, '(A)') 'Reduction due to overlap (quality of orthonormality, should be < 1.0E-06)'
+         WRITE (out_unit(OUT_DETAILED), '(A)') 'MT product basis for non-local exchange potential:'
+         WRITE (out_unit(OUT_DETAILED), '(A)') 'Reduction due to overlap (quality of orthonormality, should be < 1.0E-06)'
       END IF
 
       allocate(mpdata%num_radbasfn(0:maxval(hybinp%lcutm1), atoms%ntype), source=0)
@@ -247,7 +248,7 @@ CONTAINS
             ! allow for zero product-basis functions for
             ! current l-quantum number
             IF (n_radbasfn == 0) THEN
-               IF (fmpi%irank == 0) WRITE (oUnit, '(6X,A,'':   0 ->   0'')') lchar(l)
+               IF (fmpi%irank == 0) WRITE (out_unit(OUT_DETAILED), '(6X,A,'':   0 ->   0'')') lchar(l)
                CYCLE
             END IF
 
@@ -291,7 +292,7 @@ CONTAINS
 
 
          END DO !l
-         IF (fmpi%irank == 0) WRITE (oUnit, '(6X,A,I7)') 'Total:', SUM(mpdata%num_radbasfn(0:hybinp%lcutm1(itype), itype))
+         IF (fmpi%irank == 0) WRITE (out_unit(OUT_DETAILED), '(6X,A,I7)') 'Total:', SUM(mpdata%num_radbasfn(0:hybinp%lcutm1(itype), itype))
       END DO ! itype
 
       !normalize radbasfn_mt
@@ -312,18 +313,18 @@ CONTAINS
       ! such that they possess no moment except one radial function in each l-channel
       !
       IF (fmpi%irank == 0) THEN
-         WRITE (oUnit, '(/,A,/,A)') 'Build linear combinations of radial '// &
+         WRITE (out_unit(OUT_DETAILED), '(/,A,/,A)') 'Build linear combinations of radial '// &
             'functions in each l-channel,', &
             'such that they possess no multipolmoment'// &
             ' except the last function:'
 
-         WRITE (oUnit, '(/,17x,A)') 'moment  (quality of orthonormality)'
+         WRITE (out_unit(OUT_DETAILED), '(/,17x,A)') 'moment  (quality of orthonormality)'
       END IF
 
       DO itype = 1, atoms%ntype
          n_grid_pt = atoms%jri(itype)
 
-         IF (atoms%ntype > 1 .AND. fmpi%irank == 0) WRITE (oUnit, '(6X,A,I3)') 'Atom type', itype
+         IF (atoms%ntype > 1 .AND. fmpi%irank == 0) WRITE (out_unit(OUT_DETAILED), '(6X,A,I3)') 'Atom type', itype
 
          DO l = 0, hybinp%lcutm1(itype)
             ! determine radial function with the largest moment
@@ -350,10 +351,10 @@ CONTAINS
 
 
          DO l = 0, hybinp%lcutm1(itype)
-            IF (fmpi%irank == 0) WRITE (oUnit, '(6X,A)') lchar(l)//':'
+            IF (fmpi%irank == 0) WRITE (out_unit(OUT_DETAILED), '(6X,A)') lchar(l)//':'
 
             IF (mpdata%num_radbasfn(l, itype) == 0) THEN
-               IF (fmpi%irank == 0) WRITE (oUnit, '(6X,A,'':   0 ->    '')') lchar(l)
+               IF (fmpi%irank == 0) WRITE (out_unit(OUT_DETAILED), '(6X,A,'':   0 ->    '')') lchar(l)
                CYCLE
             END IF
 
@@ -386,7 +387,7 @@ CONTAINS
 
                IF (rdum1 > 1E-10) call judft_error('moment of radial function does not vanish', calledby='mixedbasis')
 
-               IF (fmpi%irank == 0) WRITE (oUnit, '(6x,I4,'' ->  '',F22.18)') i, rdum1
+               IF (fmpi%irank == 0) WRITE (out_unit(OUT_DETAILED), '(6x,I4,'' ->  '',F22.18)') i, rdum1
             END DO
             call mpdata%check_orthonormality(atoms, fmpi, l, itype, gridf)
          ENDDO

@@ -7,6 +7,7 @@
 MODULE m_etabinit
   USE m_juDFT
   USE m_constants
+  USE m_outfile
   USE m_differ
   USE m_types_atoms
   USE m_types_input
@@ -49,7 +50,7 @@ CONTAINS
 
     CALL atoms%econf(iType)%get_core(nst, nprnc, kappa, occ)
 
-    WRITE (oUnit,FMT=8000) z, rnot, dxx, atoms%jri(iType)
+    WRITE (out_unit(OUT_DETAILED),FMT=8000) z, rnot, dxx, atoms%jri(iType)
 
     DO j = 1, atoms%jri(iType)
        vrd(j) = vr(j)
@@ -81,7 +82,7 @@ CONTAINS
        e      = -2.0 * (z/(fn+fl))**2
        CALL differ(fn, fl, fj, c, z, dxx, rnot, rn, d, atoms%msh, vrd, e, a, b, ierr)
        IF (ierr /= 0) CALL juDFT_error("error in core-levels", calledby="etabinit")
-       WRITE (oUnit,FMT=8010) fn, fl, fj, e, weight
+       WRITE (out_unit(OUT_DETAILED),FMT=8010) fn, fl, fj, e, weight
        eig(korb) = e
     END DO
 
@@ -108,7 +109,7 @@ CONTAINS
     nkmust(iType) = ic
 
     DO i = 1, nkmust(iType)
-       WRITE(oUnit,'(f12.6,2i3)') etab(i,iType), ntab(i,iType), ltab(i,iType)
+       WRITE(out_unit(OUT_DETAILED),'(f12.6,2i3)') etab(i,iType), ntab(i,iType), ltab(i,iType)
     END DO
 
 8000 FORMAT (/,/,10x,'z=',f4.0,5x,'r(1)=',e14.6,5x,'dx=',f8.6,5x,&

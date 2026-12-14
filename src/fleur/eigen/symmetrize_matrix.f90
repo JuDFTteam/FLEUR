@@ -7,6 +7,7 @@
 MODULE m_symmetrize_matrix
   USE m_juDFT
   USE m_constants
+  USE m_outfile
   USE m_types_kpts
   USE m_types_mat
   USE m_types_mpi
@@ -38,7 +39,7 @@ CONTAINS
 
              IF (fmpi%irank==0.AND..NOT.force_sym) THEN
                 PRINT *,"Complex matrix made real"
-                WRITE(oUnit,*) "Complex matrix made real"
+                WRITE(out_unit(OUT_DETAILED),*) "Complex matrix made real"
              END IF
 
              !We are using Gamma point, so matrix should be real

@@ -5,6 +5,7 @@
 !--------------------------------------------------------------------------------
 MODULE m_denMultipoleExp
    USE m_constants
+   USE m_outfile
    USE m_mpmom
    USE m_types_atoms
    USE m_types_cell
@@ -39,48 +40,48 @@ SUBROUTINE denMultipoleExp(input, fmpi, atoms, sphhar, stars, sym, cell,   den)
 
    IF(input%jspins == 2) THEN
       IF(fmpi%irank.EQ.0) THEN
-         WRITE(oUnit,*) 'Multipole expansion for spin-up density:'
-         WRITE(oUnit,*) '======================================='
+         WRITE(out_unit(OUT_DETAILED),*) 'Multipole expansion for spin-up density:'
+         WRITE(out_unit(OUT_DETAILED),*) '======================================='
       END IF
       qlm = CMPLX(0.0,0.0)
       workDen = den
       CALL mpmom(input,fmpi,atoms,sphhar,stars,sym,cell ,workDen,POTDEN_TYPE_DEN,qlm,1,l_coreCharge=.FALSE.)
       IF(fmpi%irank.EQ.0) THEN
-         WRITE(oUnit,*) '======================================='
+         WRITE(out_unit(OUT_DETAILED),*) '======================================='
       END IF
 
       IF(fmpi%irank.EQ.0) THEN
-         WRITE(oUnit,*) 'Multipole expansion for spin-down density:'
-         WRITE(oUnit,*) '======================================='
+         WRITE(out_unit(OUT_DETAILED),*) 'Multipole expansion for spin-down density:'
+         WRITE(out_unit(OUT_DETAILED),*) '======================================='
       END IF
       qlm = CMPLX(0.0,0.0)
       CALL mpmom(input,fmpi,atoms,sphhar,stars,sym,cell ,workDen,POTDEN_TYPE_DEN,qlm,2,l_coreCharge=.FALSE.)
       IF(fmpi%irank.EQ.0) THEN
-         WRITE(oUnit,*) '======================================='
+         WRITE(out_unit(OUT_DETAILED),*) '======================================='
       END IF
    END IF
 
    IF(fmpi%irank.EQ.0) THEN
-      WRITE(oUnit,*) 'Multipole expansion for charge density:'
-      WRITE(oUnit,*) '======================================='
+      WRITE(out_unit(OUT_DETAILED),*) 'Multipole expansion for charge density:'
+      WRITE(out_unit(OUT_DETAILED),*) '======================================='
    END IF
    qlm = CMPLX(0.0,0.0)
    workDen = den
    IF(input%jspins == 2) CALL workDen%SpinsToChargeAndMagnetisation()
    CALL mpmom(input,fmpi,atoms,sphhar,stars,sym,cell ,workDen,POTDEN_TYPE_DEN,qlm,1,l_coreCharge=.FALSE.)
    IF(fmpi%irank.EQ.0) THEN
-      WRITE(oUnit,*) '======================================='
+      WRITE(out_unit(OUT_DETAILED),*) '======================================='
    END IF
 
    IF(input%jspins == 2) THEN
       IF(fmpi%irank.EQ.0) THEN
-         WRITE(oUnit,*) 'Multipole expansion for magnetization density:'
-         WRITE(oUnit,*) '======================================='
+         WRITE(out_unit(OUT_DETAILED),*) 'Multipole expansion for magnetization density:'
+         WRITE(out_unit(OUT_DETAILED),*) '======================================='
       END IF
       qlm = CMPLX(0.0,0.0)
       CALL mpmom(input,fmpi,atoms,sphhar,stars,sym,cell ,workDen,POTDEN_TYPE_DEN,qlm,2,l_coreCharge=.FALSE.)
       IF(fmpi%irank.EQ.0) THEN
-         WRITE(oUnit,*) '======================================='
+         WRITE(out_unit(OUT_DETAILED),*) '======================================='
       END IF
    END IF
 

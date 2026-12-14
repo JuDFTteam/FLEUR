@@ -6,6 +6,7 @@
 
 MODULE m_fleur_vdW
   USE m_constants
+  USE m_outfile
   USE m_psqpw
   USE m_fft3d
   USE m_qpwtonmt
@@ -171,23 +172,23 @@ CONTAINS
     omega=cell%vol
     tpibya = 2.0*pi_const/omega
 
-    WRITE(oUnit,*)
-    WRITE(oUnit,'(A)')      'lattice vectors in Bohr:'
-    WRITE(oUnit,'(3F16.8)') a1(:)
-    WRITE(oUnit,'(3F16.8)') a2(:)
-    WRITE(oUnit,'(3F16.8)') a3(:)
-    WRITE(oUnit,*)
+    WRITE(out_unit(OUT_DETAILED),*)
+    WRITE(out_unit(OUT_DETAILED),'(A)')      'lattice vectors in Bohr:'
+    WRITE(out_unit(OUT_DETAILED),'(3F16.8)') a1(:)
+    WRITE(out_unit(OUT_DETAILED),'(3F16.8)') a2(:)
+    WRITE(out_unit(OUT_DETAILED),'(3F16.8)') a3(:)
+    WRITE(out_unit(OUT_DETAILED),*)
 
-    WRITE(oUnit,'(A)')     'reciprocal lattice vectors in Bohr:'
-    WRITE(oUnit,'(3F16.8)') b1(:)
-    WRITE(oUnit,'(3F16.8)') b2(:)
-    WRITE(oUnit,'(3F16.8)') b3(:)
-    WRITE(oUnit,'(3F16.8)')
+    WRITE(out_unit(OUT_DETAILED),'(A)')     'reciprocal lattice vectors in Bohr:'
+    WRITE(out_unit(OUT_DETAILED),'(3F16.8)') b1(:)
+    WRITE(out_unit(OUT_DETAILED),'(3F16.8)') b2(:)
+    WRITE(out_unit(OUT_DETAILED),'(3F16.8)') b3(:)
+    WRITE(out_unit(OUT_DETAILED),'(3F16.8)')
 
-    WRITE(oUnit,'(A,F18.12)') '(2 pi/a) in 1/Bohr^3:',tpibya
-    WRITE(oUnit,'(A,F18.12)') 'omega in 1/Bohr^3:   ',omega
-    WRITE(oUnit,*)
-    WRITE(oUnit,'(A,F18.12)') 'G_cut: ',G_cut
+    WRITE(out_unit(OUT_DETAILED),'(A,F18.12)') '(2 pi/a) in 1/Bohr^3:',tpibya
+    WRITE(out_unit(OUT_DETAILED),'(A,F18.12)') 'omega in 1/Bohr^3:   ',omega
+    WRITE(out_unit(OUT_DETAILED),*)
+    WRITE(out_unit(OUT_DETAILED),'(A,F18.12)') 'G_cut: ',G_cut
 
     CALL soler(n_pseudo,e_vdW,v_vdW)
 

@@ -6,6 +6,7 @@
 
 module m_magmoments
     USE m_constants
+    USE m_outfile
     USE m_xmlOutput
     USE m_intgr, ONLY: intgr3
     USE m_types_noco
@@ -47,14 +48,8 @@ module m_magmoments
 
 
         !Header of output
-        write(ounit,*)
-        write(oUnit,'(a,19x,a,19x,a,19x,a)') "Spin Magn. mom.  |","Global Frame","  | ","Local Frame"
-        write(oUnit,*) "------------------------------------------------------------------------------------------------------------------------"
-        IF(.NOT.(noco%l_noco.or.noco%l_soc)) THEN
-           write(oUnit,'(a,5x,a,2(" | ",5(a,5x)))') "Atom "," m    ","mx   ","my   ","mz   ","alpha","beta ","mx   ","my   ","mz   ","alpha","beta "
-        ELSE
-           write(oUnit,'(a,5x,a,2(" | ",5(a,5x)))') "Atom ","|m|   ","mx   ","my   ","mz   ","alpha","beta ","mx   ","my   ","mz   ","alpha","beta "
-        END IF   
+        CALL out_subsection('Spin magnetic moments in the muffin-tin spheres (muBohr)')
+        CALL priv_moment_header(noco%l_noco.or.noco%l_soc)
         CALL openXMLElement('magneticMomentsInMTSpheres',(/'units'/),(/'muBohr'/))
 
 
@@ -96,9 +91,7 @@ module m_magmoments
         enddo   
      
         CALL closeXMLElement('magneticMomentsInMTSpheres')
-        write(oUnit,*) "------------------------------------------------------------------------------------------------------------------------"
-        write(oUnit,*)
-        if (noco%l_soc) write(ounit,*) "SOC calculation: Global frame aligned to lattice"
+        if (noco%l_soc) CALL out_note('SOC calculation: global frame aligned to lattice')
         
 
     END SUBROUTINE 
@@ -120,10 +113,8 @@ module m_magmoments
         
 
         !Header of output
-        write(ounit,*)
-        write(oUnit,'(a,19x,a,19x,a,19x,a)') "Orbital  moments |","Global Frame","  | ","Local Frame"
-        write(oUnit,*) "------------------------------------------------------------------------------------------------------------------------"
-        write(oUnit,'(a,5x,a,2(" | ",5(a,5x)))') "Atom ","|m|   ","mx   ","my   ","mz   ","alpha","beta ","mx   ","my   ","mz   ","alpha","beta "
+        CALL out_subsection('Orbital moments in the muffin-tin spheres (muBohr)')
+        CALL priv_moment_header(.TRUE.)
            
         CALL openXMLElement('orbitalMomentsInMTSpheres',(/'units'/),(/'muBohr'/))
 
@@ -153,9 +144,7 @@ module m_magmoments
         enddo   
      
         CALL closeXMLElement('orbitalMomentsInMTSpheres')
-        write(oUnit,*) "------------------------------------------------------------------------------------------------------------------------"
-        write(oUnit,*)
-        
+
     END SUBROUTINE 
      
     subroutine priv_print_mt_moment(itype,l_noco,l_offdiag,l_soc,magmomL,magmom,grepstring)
@@ -168,6 +157,7 @@ module m_magmoments
         
      
         character(len=15):: label 
+        character(len=32) :: c(12)
         character(len=30):: attributes(2)      
         real :: alphal,betal,alpha,beta
 
@@ -175,15 +165,24 @@ module m_magmoments
         CALL pol_angle(magmomL(1),magmomL(2),magmomL(3),betal,alphal,.true.)
         CALL pol_angle(magmom(1),magmom(2),magmom(3),beta,alpha,.true.)
                 
-        if (l_offdiag) THEN
-           write(oUnit,'(i6,1x,f9.6,2(" | ",5(f9.6,1x)),a)') itype,sqrt(dot_product(magmom(1:3),magmom(1:3))),magmom,alpha,beta,magmomL,alphaL,betaL,grepstring
-        elseif (l_noco.or.l_soc) THEN
-           write(oUnit,'(i6,1x,f9.6," | ",5(f9.6,1x)," |    ---       ---    ",f9.6,"    ---          ---           ",a)') &
-            itype,sqrt(dot_product(magmom(1:3),magmom(1:3))),magmom,alpha,beta,magmomL(3),grepstring
-        else
-           write(oUnit,'(i6,1x,f9.6," |    ---       ---       ---       ---         ---   |    ---       ---       ---       ---          ---           ",a)') &
-           itype,magmom(3),grepstring
-        endif
+        c(1) = out_cell(itype)
+        IF (l_offdiag) THEN
+           c(2) = out_cell(SQRT(DOT_PRODUCT(magmom, magmom)), 6)
+           c(3) = out_cell(magmom(1), 6); c(4) = out_cell(magmom(2), 6); c(5) = out_cell(magmom(3), 6)
+           c(6) = out_cell(alpha, 6); c(7) = out_cell(beta, 6)
+           c(8) = out_cell(magmomL(1), 6); c(9) = out_cell(magmomL(2), 6); c(10) = out_cell(magmomL(3), 6)
+           c(11) = out_cell(alphaL, 6); c(12) = out_cell(betaL, 6)
+           CALL out_table_row(c)
+        ELSEIF (l_noco .OR. l_soc) THEN
+           c(2) = out_cell(SQRT(DOT_PRODUCT(magmom, magmom)), 6)
+           c(3) = out_cell(magmom(1), 6); c(4) = out_cell(magmom(2), 6); c(5) = out_cell(magmom(3), 6)
+           c(6) = out_cell(alpha, 6); c(7) = out_cell(beta, 6)
+           c(8) = '---'; c(9) = '---'; c(10) = out_cell(magmomL(3), 6); c(11) = '---'; c(12) = '---'
+           CALL out_table_row(c)
+        ELSE
+           c(2) = out_cell(magmom(3), 6)
+           CALL out_table_row(c(1:2))
+        ENDIF
 
         WRITE(attributes(1),'(i0)') iType
         WRITE(attributes(2),'(3(f9.5,1x))') magmom(1),magmom(2),magmom(3)
@@ -197,22 +196,38 @@ module m_magmoments
                                
      
     end subroutine
+    subroutine priv_moment_header(l_full)
+        logical,intent(in):: l_full
+
+        if (l_full) then
+           call out_table_header([character(len=8) :: 'atom','|m|','mx','my','mz','alpha','beta','mx_l','my_l','mz_l','alpha_l','beta_l'],&
+                                 [4,9,9,9,9,9,9,9,9,9,9,9])
+        else
+           call out_table_header([character(len=8) :: 'atom','m'],[4,9])
+        endif
+    end subroutine
+
     subroutine priv_print_spin_density_at_nucleus(input,atoms,moments)
         TYPE(t_input), INTENT(IN)           :: input
         TYPE(t_atoms), INTENT(IN)           :: atoms
         TYPE(t_moments),INTENT(IN)          :: moments
         INTEGER                       :: iType
         REAL                          :: sval,stot,scor
-        WRITE (oUnit,FMT=8000)
+        character(len=32) :: c(6)
+        CALL out_subsection('Spin density at the nucleus', OUT_DETAILED)
+        CALL out_table_header([character(len=12) :: 'type','total','valence','core','maj. valence','maj. total'],&
+                              [4,16,16,16,16,16], OUT_DETAILED)
         DO iType = 1,atoms%ntype
          sval = moments%svdn(iType,1) - moments%svdn(iType,input%jspins)
          stot = moments%stdn(iType,1) - moments%stdn(iType,input%jspins)
          scor = stot - sval
-         WRITE (oUnit,FMT=8010) iType,stot,sval,scor,moments%svdn(iType,1),moments%stdn(iType,1)
+         c(1) = out_cell(iType)
+         WRITE (c(2),'(es16.8)') stot
+         WRITE (c(3),'(es16.8)') sval
+         WRITE (c(4),'(es16.8)') scor
+         WRITE (c(5),'(es16.8)') moments%svdn(iType,1)
+         WRITE (c(6),'(es16.8)') moments%stdn(iType,1)
+         CALL out_table_row(c, OUT_DETAILED)
         END DO
-        8000 FORMAT (/,/,10x,'spin density at the nucleus:',/,10x,'type',t25,&
-                 'total',t42,'valence',t65,'core',t90,&
-                 'majority valence and total density',/)
-        8010 FORMAT (i13,2x,3e20.8,5x,2e20.8)
     end subroutine
 end module    

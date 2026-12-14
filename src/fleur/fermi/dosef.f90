@@ -8,6 +8,7 @@ MODULE m_dosef
    !---  >    obtain dos at ei (here: ef)
    !
    USE m_constants
+   USE m_outfile
    USE m_trisrt
    USE m_types_kpts
 
@@ -64,7 +65,7 @@ MODULE m_dosef
          !gb  s = (2./jspins)*s
          s = sfac * s
          if (l_output) then
-            WRITE (oUnit,FMT=8000) ei,jspin,s
+            WRITE (out_unit(OUT_DETAILED),FMT=8000) ei,jspin,s
 8000        FORMAT (/,10x,'density of states at',f12.6,&
                     ' har for spin',i2,'=',e20.8,' states/har')
          end if

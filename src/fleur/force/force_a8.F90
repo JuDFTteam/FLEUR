@@ -6,6 +6,7 @@
 MODULE m_forcea8
    USE m_intgr, ONLY: intgr3
    USE m_constants
+   USE m_outfile
    USE m_gaunt, ONLY: gaunt1
    USE m_differentiate, ONLY: difcub
    USE m_juDFT
@@ -89,7 +90,7 @@ CONTAINS
       grd1(2,1) = CMPLX(0.0,-s38)
       grd1(3,1) = czero
 
-      WRITE  (oUnit,*)
+      WRITE  (out_unit(OUT_DETAILED),*)
  
       DO n = 1, atoms%ntype
          na = atoms%firstAtom(n)
@@ -287,8 +288,8 @@ CONTAINS
             END DO
 
             ! Write out result.
-            WRITE (oUnit,FMT=8010) n
-            WRITE (oUnit,FMT=8020) (forc_a8(i),i=1,3)
+            WRITE (out_unit(OUT_DETAILED),FMT=8010) n
+            WRITE (out_unit(OUT_DETAILED),FMT=8020) (forc_a8(i),i=1,3)
 8010        FORMAT (' FORCES: EQUATION A8 FOR ATOM TYPE',i4)
 8020        FORMAT (' FX_A8=',2f10.6,' FY_A8=',2f10.6,' FZ_A8=',2f10.6)
 
@@ -300,41 +301,41 @@ CONTAINS
 
       IF (.NOT.input%l_useapw) THEN
 
-         WRITE  (oUnit,*)
+         WRITE  (out_unit(OUT_DETAILED),*)
         
          IF (fmpi%isize.EQ.1) THEN
             DO n=1, atoms%ntype
                IF (atoms%l_geo(n)) THEN
-                  WRITE  (oUnit,FMT=8030) n
-                  WRITE  (oUnit,FMT=8040) (force%f_a12(i,n),i=1,3)
+                  WRITE  (out_unit(OUT_DETAILED),FMT=8030) n
+                  WRITE  (out_unit(OUT_DETAILED),FMT=8040) (force%f_a12(i,n),i=1,3)
                END IF
 8030           FORMAT (' FORCES: EQUATION A12 FOR ATOM TYPE',i4)
 8040           FORMAT (' FX_A12=',2f10.6,' FY_A12=',2f10.6,' FZ_A12=',2f10.6)
             END DO
          ELSE
-            WRITE (oUnit,*) "If this was a serial calculation, the A12 force component would be written out here. In parallel it holds no meaning."
+            WRITE (out_unit(OUT_DETAILED),*) "If this was a serial calculation, the A12 force component would be written out here. In parallel it holds no meaning."
          END IF
       ELSE
 
-         WRITE  (oUnit,*)
+         WRITE  (out_unit(OUT_DETAILED),*)
 
          DO n=1,atoms%ntype
             IF (atoms%l_geo(n)) THEN
-               WRITE  (oUnit,FMT=8090) n
-               WRITE  (oUnit,FMT=8100) (force%f_b8(i,n),i=1,3)
+               WRITE  (out_unit(OUT_DETAILED),FMT=8090) n
+               WRITE  (out_unit(OUT_DETAILED),FMT=8100) (force%f_b8(i,n),i=1,3)
             END IF
 8090        FORMAT (' FORCES: EQUATION B8 FOR ATOM TYPE',i4)
 8100        FORMAT (' FX_B8=',2f10.6,' FY_B8=',2f10.6,' FZ_B8=',2f10.6)
          END DO
       END IF
 
-      WRITE  (oUnit,*)
+      WRITE  (out_unit(OUT_DETAILED),*)
 
       IF (fmpi%isize.EQ.1) THEN
          DO n=1,atoms%ntype
             IF (atoms%l_geo(n)) THEN
-               WRITE  (oUnit,FMT=8050) n
-               WRITE  (oUnit,FMT=8060) (force%f_a21(i,n),i=1,3)
+               WRITE  (out_unit(OUT_DETAILED),FMT=8050) n
+               WRITE  (out_unit(OUT_DETAILED),FMT=8060) (force%f_a21(i,n),i=1,3)
             END IF
 8050        FORMAT (' FORCES: EQUATION A21 FOR ATOM TYPE',i4)
 8060        FORMAT (' FX_A21=',2f10.6,' FY_A21=',2f10.6,' FZ_A21=',2f10.6)
@@ -342,15 +343,15 @@ CONTAINS
          IF (ANY(ABS(force%f_a21_soc)>0.0)) THEN
             DO n=1,atoms%ntype
                IF (atoms%l_geo(n)) THEN
-                  WRITE  (oUnit,FMT=8070) n
-                  WRITE  (oUnit,FMT=8080) (force%f_a21_soc(i,n),i=1,3)
+                  WRITE  (out_unit(OUT_DETAILED),FMT=8070) n
+                  WRITE  (out_unit(OUT_DETAILED),FMT=8080) (force%f_a21_soc(i,n),i=1,3)
                END IF
 8070           FORMAT (' FORCES: EQUATION A21 (SOC) FOR ATOM TYPE',i4)
 8080           FORMAT (' FX_A21SOC=',2f10.6,' FY_A21SOC=',2f10.6,' FZ_A21SOC=',2f10.6)
             END DO
          END IF
       ELSE
-         WRITE (oUnit,*) "If this was a serial calculation, the A21 force component would be written out here. In parallel it holds no meaning."
+         WRITE (out_unit(OUT_DETAILED),*) "If this was a serial calculation, the A21 force component would be written out here. In parallel it holds no meaning."
       END IF
 
 

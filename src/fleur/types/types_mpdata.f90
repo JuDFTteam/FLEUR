@@ -9,6 +9,7 @@ module m_types_mpdata
    use m_types_mpi
    use m_types_mpinp
    use m_constants
+   use m_outfile
    use m_intgrf, only: intgrf_init, intgrf
    use m_sort
    use m_types_hybinp
@@ -213,11 +214,11 @@ contains
       enddo
 
       if(mpi%irank == 0) THEN
-         WRITE(oUnit, '(/A)') 'Mixed basis'
-         WRITE(oUnit, '(A,I5)') 'Number of unique G-vectors: ', mpdata%num_gpts()
-         WRITE(oUnit, *)
-         WRITE(oUnit, '(3x,A)') 'IR Plane-wave basis with cutoff of gcutm (mpinp%g_cutoff/2*input%rkmax):'
-         WRITE(oUnit, '(5x,A,I5)') 'Maximal number of G-vectors:', maxval(mpdata%n_g)
+         WRITE(out_unit(OUT_DETAILED), '(/A)') 'Mixed basis'
+         WRITE(out_unit(OUT_DETAILED), '(A,I5)') 'Number of unique G-vectors: ', mpdata%num_gpts()
+         WRITE(out_unit(OUT_DETAILED), *)
+         WRITE(out_unit(OUT_DETAILED), '(3x,A)') 'IR Plane-wave basis with cutoff of gcutm (mpinp%g_cutoff/2*input%rkmax):'
+         WRITE(out_unit(OUT_DETAILED), '(5x,A,I5)') 'Maximal number of G-vectors:', maxval(mpdata%n_g)
       END if
    end subroutine mpdata_gen_gvec
 

@@ -274,11 +274,11 @@ CONTAINS
             idxjsp = 1 !assume single spin in following calculations
             if (l_output) then 
                IF (mspin == 1) THEN
-                  WRITE(oUnit,*) "Fixed total moment calculation"
-                  WRITE(oUnit,*) "Moment:",input%fixed_moment
-                  write(oUnit,*) "First Spin:"
+                  WRITE(out_unit(OUT_DETAILED),*) "Fixed total moment calculation"
+                  WRITE(out_unit(OUT_DETAILED),*) "Moment:",input%fixed_moment
+                  write(out_unit(OUT_DETAILED),*) "First Spin:"
                ELSE
-                  WRITE(oUnit,*) "Second Spin:"
+                  WRITE(out_unit(OUT_DETAILED),*) "Second Spin:"
                ENDIF
             end if 
          ENDIF
@@ -332,12 +332,12 @@ CONTAINS
       enddo !loop over possible excited occupations
 
       if (allocated(w_iks)) then 
-         if (l_output) write(oUnit,*) "Non-standard occupation:"
-         if (l_output) write(oUnit,*) "charge_exited:",input%charge_excited
-         if (l_output) write(oUnit,*) "charge_shift:",input%charge_shift
-         if (l_output) write(oUnit,*) "ef(+charge):",ef_stored(3)
-         if (l_output) write(oUnit,*) "ef(-charge-shift):",ef_stored(2)
-         if (l_output) write(oUnit,*) "ef(-shift):",ef_stored(1)
+         if (l_output) write(out_unit(OUT_DETAILED),*) "Non-standard occupation:"
+         if (l_output) write(out_unit(OUT_DETAILED),*) "charge_exited:",input%charge_excited
+         if (l_output) write(out_unit(OUT_DETAILED),*) "charge_shift:",input%charge_shift
+         if (l_output) write(out_unit(OUT_DETAILED),*) "ef(+charge):",ef_stored(3)
+         if (l_output) write(out_unit(OUT_DETAILED),*) "ef(-charge-shift):",ef_stored(2)
+         if (l_output) write(out_unit(OUT_DETAILED),*) "ef(-shift):",ef_stored(1)
          results%w_iks=w_iks
          results%seigv=seigv_stored
       endif   

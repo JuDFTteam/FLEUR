@@ -6,6 +6,8 @@
 module m_slater
 
    use m_constants
+
+   use m_outfile
    use m_juDFT
    use m_differ
    use m_intgr
@@ -66,7 +68,7 @@ contains
          ncmsh = nint(log((atoms%rmt(atomType) + 10.0)/rnot)/dxx + 1)
          ncmsh = min(ncmsh, atoms%msh)
          rn = rnot*(d**(ncmsh - 1))
-         if (l_write_arg) write (oUnit, fmt=8000) z, rnot, dxx, atoms%jri(atomType)
+         if (l_write_arg) write (out_unit(OUT_DETAILED), fmt=8000) z, rnot, dxx, atoms%jri(atomType)
          vrd(:atoms%jri(atomType)) = vr(:atoms%jri(atomType), atomType)
 
          !
@@ -100,7 +102,7 @@ contains
 
             eig = -2*(z/(fn + fl))**2
             call differ(fn, fl, fj, c, z, dxx, rnot, rn, d, ncmsh, vrd, eig, a, b, ierr)
-            if (l_write_arg) write (oUnit, fmt=8010) fn, fl, fj, eig
+            if (l_write_arg) write (out_unit(OUT_DETAILED), fmt=8010) fn, fl, fj, eig
 
             if (ierr /= 0) call juDFT_error("error in slater routine", calledby="slater")
 
@@ -130,9 +132,9 @@ contains
          end do
          f(0:l, :, i_opc) = f(0:l, :, i_opc)*2
          if (l_write_arg) then
-            write (oUnit, fmt=8020) n, l, jspin, lambda
-            write (oUnit, '(12x,i3,f7.1,4f20.10)') l, fj, (f(kk, 1, i_opc)*hartree_to_ev_const, kk=0, l)
-            write (oUnit, '(12x,i3,f7.1,4f20.10)') l, fj, (f(kk, 2, i_opc)*hartree_to_ev_const, kk=0, l)
+            write (out_unit(OUT_DETAILED), fmt=8020) n, l, jspin, lambda
+            write (out_unit(OUT_DETAILED), '(12x,i3,f7.1,4f20.10)') l, fj, (f(kk, 1, i_opc)*hartree_to_ev_const, kk=0, l)
+            write (out_unit(OUT_DETAILED), '(12x,i3,f7.1,4f20.10)') l, fj, (f(kk, 2, i_opc)*hartree_to_ev_const, kk=0, l)
          end if
 
          if (l_write_arg) then

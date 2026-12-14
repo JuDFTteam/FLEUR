@@ -358,7 +358,7 @@ SUBROUTINE stden(fmpi,sphhar,stars,atoms,sym,vacuum,input,cell,field,xcpot,noco 
       ! Check continuity
       IF (input%vchk) THEN
          DO ispin = 1, input%jspins
-            WRITE (oUnit,'(a8,i2)') 'spin No.',ispin
+            WRITE (out_unit(OUT_DETAILED),'(a8,i2)') 'spin No.',ispin
             CALL checkDOPAll(input,sphhar,stars,atoms,sym,vacuum ,&
                            cell,den,ispin)
          END DO ! ispin = 1, input%jspins

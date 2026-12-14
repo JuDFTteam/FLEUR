@@ -113,12 +113,15 @@ CONTAINS
    END SUBROUTINE out_blank
 
    ! '## Title' preceded and followed by an empty line
-   SUBROUTINE out_section(title, lvl)
+   ! trailing_text: plain WRITEs follow, so a later subsection keeps its blank line
+   SUBROUTINE out_section(title, lvl, trailing_text)
       CHARACTER(LEN=*), INTENT(IN)  :: title
       INTEGER, INTENT(IN), OPTIONAL :: lvl
+      LOGICAL, INTENT(IN), OPTIONAL :: trailing_text
       IF (.NOT. wanted(lvl)) RETURN
       WRITE (oUnit, '(/,2a,/)') '## ', TRIM(title)
       after_section = .TRUE.
+      IF (PRESENT(trailing_text)) after_section = .NOT. trailing_text
    END SUBROUTINE out_section
 
    ! '### Title'

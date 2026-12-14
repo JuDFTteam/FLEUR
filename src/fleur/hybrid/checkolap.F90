@@ -9,6 +9,7 @@ MODULE m_checkolap
    use m_intgrf, only: intgrf, intgrf_init
    use m_calc_cmt
    use m_constants
+   use m_outfile
    use m_io_hybrid
    use m_types_hybdat
    use m_calc_l_m_from_lm
@@ -101,7 +102,7 @@ CONTAINS
          call z(ikpt)%alloc(sym%invs, nbasfcn, input%neig)
       ENDDO
 
-      IF(fmpi%irank == 0) WRITE(oUnit, '(//A)') '### checkolap ###'
+      IF(fmpi%irank == 0) WRITE(out_unit(OUT_DETAILED), '(//A)') '### checkolap ###'
 
       cmt = 0
 
@@ -126,26 +127,26 @@ CONTAINS
                        cmt(:hybdat%nbands(ikpt,jsp), :, :, ikpt))
       END DO
 
-      IF(fmpi%irank == 0) WRITE(oUnit, '(/A)') ' Overlap <core|core>'
+      IF(fmpi%irank == 0) WRITE(out_unit(OUT_DETAILED), '(/A)') ' Overlap <core|core>'
       DO itype = 1, atoms%ntype
          IF(atoms%ntype > 1 .AND. fmpi%irank == 0) &
-            WRITE(oUnit, '(A,I3)') ' Atom type', itype
+            WRITE(out_unit(OUT_DETAILED), '(A,I3)') ' Atom type', itype
          DO l = 0, hybdat%lmaxc(itype)
             DO i = 1, hybdat%nindxc(l, itype)
                IF(fmpi%irank == 0) &
-                  WRITE(oUnit, '(1x,I1,A,2X)', advance='no') i + l, lchar(l)
+                  WRITE(out_unit(OUT_DETAILED), '(1x,I1,A,2X)', advance='no') i + l, lchar(l)
                DO j = 1, i
                   integrand = hybdat%core1(:, i, l, itype)*hybdat%core1(:, j, l, itype) &
                               + hybdat%core2(:, i, l, itype)*hybdat%core2(:, j, l, itype)
-                  IF(fmpi%irank == 0) WRITE(oUnit, '(F10.6)', advance='no') &
+                  IF(fmpi%irank == 0) WRITE(out_unit(OUT_DETAILED), '(F10.6)', advance='no') &
                      intgrf(integrand, atoms, itype, hybdat%gridf)
                END DO
-               IF(fmpi%irank == 0) WRITE(oUnit, *)
+               IF(fmpi%irank == 0) WRITE(out_unit(OUT_DETAILED), *)
             END DO
          END DO
       END DO
 
-      IF(fmpi%irank == 0) WRITE(oUnit, '(/A)') ' Overlap <core|basis>'
+      IF(fmpi%irank == 0) WRITE(out_unit(OUT_DETAILED), '(/A)') ' Overlap <core|basis>'
       allocate(olapcb(maxval(mpdata%num_radfun_per_l)), olapcv(maxval(hybdat%nbands), nkpti), &
                olapcv_avg(-hybdat%lmaxcd:hybdat%lmaxcd, hybdat%maxindxc, 0:hybdat%lmaxcd, atoms%ntype), &
                olapcv_max(-hybdat%lmaxcd:hybdat%lmaxcd, hybdat%maxindxc, 0:hybdat%lmaxcd, atoms%ntype), &
@@ -153,15 +154,15 @@ CONTAINS
 
       DO itype = 1, atoms%ntype
          IF(atoms%ntype > 1 .AND. fmpi%irank == 0) &
-            WRITE(oUnit, '(A,I3)') ' Atom type', itype
+            WRITE(out_unit(OUT_DETAILED), '(A,I3)') ' Atom type', itype
          DO l = 0, hybdat%lmaxc(itype)
             IF(l > atoms%lmax(itype)) EXIT ! very improbable case
             IF(fmpi%irank == 0) &
-               WRITE(oUnit, "(9X,'u(',A,')',4X,'udot(',A,')',:,3X,'ulo(',A,"// &
+               WRITE(out_unit(OUT_DETAILED), "(9X,'u(',A,')',4X,'udot(',A,')',:,3X,'ulo(',A,"// &
                      "') ...')")(lchar(l), i=1, min(3, mpdata%num_radfun_per_l(l, itype)))
             DO i = 1, hybdat%nindxc(l, itype)
                IF(fmpi%irank == 0) &
-                  WRITE(oUnit, '(1x,I1,A,2X)', advance='no') i + l, lchar(l)
+                  WRITE(out_unit(OUT_DETAILED), '(1x,I1,A,2X)', advance='no') i + l, lchar(l)
                DO j = 1, mpdata%num_radfun_per_l(l, itype)
 
                   integrand = hybdat%core1(:, i, l, itype)*hybdat%bas1(:, j, l, itype) &
@@ -171,7 +172,7 @@ CONTAINS
                      intgrf(integrand, atoms, itype, hybdat%gridf)
 
                   IF(fmpi%irank == 0) &
-                     WRITE(oUnit, '(F10.6)', advance='no') olapcb(j)
+                     WRITE(out_unit(OUT_DETAILED), '(F10.6)', advance='no') olapcb(j)
                END DO
 
                lm = sum([(mpdata%num_radfun_per_l(j, itype)*(2*j + 1), j=0, l - 1)])
@@ -191,32 +192,32 @@ CONTAINS
                   olapcv_max(m, i, l, itype) = rdum1
                   olapcv_loc(:, m, i, l, itype) = iarr
                END DO
-               IF(fmpi%irank == 0) WRITE(oUnit, *)
+               IF(fmpi%irank == 0) WRITE(out_unit(OUT_DETAILED), *)
 
             END DO
          END DO
       END DO
 
       IF(fmpi%irank == 0) THEN
-         WRITE(oUnit, '(/A)') ' Average overlap <core|val>'
+         WRITE(out_unit(OUT_DETAILED), '(/A)') ' Average overlap <core|val>'
          DO itype = 1, atoms%ntype
-            IF(atoms%ntype > 1) write(oUnit, '(A,I3)') ' Atom type', itype
+            IF(atoms%ntype > 1) write(out_unit(OUT_DETAILED), '(A,I3)') ' Atom type', itype
             DO l = 0, hybdat%lmaxc(itype)
                DO i = 1, hybdat%nindxc(l, itype)
-                  WRITE(oUnit, '(1x,I1,A,2X)', advance='no') i + l, lchar(l)
-                  WRITE(oUnit, '('//chr(2*l + 1)//'F10.6)') &
+                  WRITE(out_unit(OUT_DETAILED), '(1x,I1,A,2X)', advance='no') i + l, lchar(l)
+                  WRITE(out_unit(OUT_DETAILED), '('//chr(2*l + 1)//'F10.6)') &
                      olapcv_avg(-l:l, i, l, itype)
                END DO
             END DO
          END DO
 
-         WRITE(oUnit, '(/A)') ' Maximum overlap <core|val> at (band/kpoint)'
+         WRITE(out_unit(OUT_DETAILED), '(/A)') ' Maximum overlap <core|val> at (band/kpoint)'
          DO itype = 1, atoms%ntype
-            IF(atoms%ntype > 1) write(oUnit, '(A,I3)') ' Atom type', itype
+            IF(atoms%ntype > 1) write(out_unit(OUT_DETAILED), '(A,I3)') ' Atom type', itype
             DO l = 0, hybdat%lmaxc(itype)
                DO i = 1, hybdat%nindxc(l, itype)
-                  WRITE(oUnit, '(1x,I1,A,2X)', advance='no') i + l, lchar(l)
-                  WRITE(oUnit, '('//chr(2*l + 1)// &
+                  WRITE(out_unit(OUT_DETAILED), '(1x,I1,A,2X)', advance='no') i + l, lchar(l)
+                  WRITE(out_unit(OUT_DETAILED), '('//chr(2*l + 1)// &
                         '(F10.6,'' ('',I3.3,''/'',I4.3,'')''))') &
                      (olapcv_max(m, i, l, itype), &
                       olapcv_loc(:, m, i, l, itype), m=-l, l)
@@ -227,38 +228,38 @@ CONTAINS
 
       deallocate(olapcb, olapcv, olapcv_avg, olapcv_max, olapcv_loc)
 
-      IF(fmpi%irank == 0) WRITE(oUnit, '(/A)') ' Overlap <basis|basis>'
+      IF(fmpi%irank == 0) WRITE(out_unit(OUT_DETAILED), '(/A)') ' Overlap <basis|basis>'
 
       DO itype = 1, atoms%ntype
          IF(atoms%ntype > 1 .AND. fmpi%irank == 0) &
-            WRITE(oUnit, '(A,I3)') ' Atom type', itype
+            WRITE(out_unit(OUT_DETAILED), '(A,I3)') ' Atom type', itype
          DO l = 0, atoms%lmax(itype)
             DO i = 1, mpdata%num_radfun_per_l(l, itype)
                IF(fmpi%irank == 0) THEN
                   SELECT CASE(i)
                   CASE(1)
-                     WRITE(oUnit, '(1x,''   u('',A,'')'')', advance='no') lchar(l)
+                     WRITE(out_unit(OUT_DETAILED), '(1x,''   u('',A,'')'')', advance='no') lchar(l)
                   CASE(2)
-                     WRITE(oUnit, '(1x,''udot('',A,'')'')', advance='no') lchar(l)
+                     WRITE(out_unit(OUT_DETAILED), '(1x,''udot('',A,'')'')', advance='no') lchar(l)
                   CASE DEFAULT
-                     WRITE(oUnit, '(1x,'' ulo('',A,'')'')', advance='no') lchar(l)
+                     WRITE(out_unit(OUT_DETAILED), '(1x,'' ulo('',A,'')'')', advance='no') lchar(l)
                   END SELECT
                END IF
                DO j = 1, i
                   integrand = hybdat%bas1(:, i, l, itype)*hybdat%bas1(:, j, l, itype) &
                               + hybdat%bas2(:, i, l, itype)*hybdat%bas2(:, j, l, itype)
 
-                  IF(fmpi%irank == 0) WRITE(oUnit, '(F10.6)', advance='no') &
+                  IF(fmpi%irank == 0) WRITE(out_unit(OUT_DETAILED), '(F10.6)', advance='no') &
                      intgrf(integrand, atoms, itype, hybdat%gridf)
                END DO
-               IF(fmpi%irank == 0) WRITE(oUnit, *)
+               IF(fmpi%irank == 0) WRITE(out_unit(OUT_DETAILED), *)
             END DO
          END DO
       END DO
 
       IF(l_mism)then
 
-         IF(fmpi%irank == 0) WRITE(oUnit, '(/A)') &
+         IF(fmpi%irank == 0) WRITE(out_unit(OUT_DETAILED), '(/A)') &
             'Mismatch of wave functions at the MT-sphere boundaries'
          allocate(carr1(maxval(hybdat%nbands),(atoms%lmaxd + 1)**2))
          allocate(carr2(maxval(hybdat%nbands),(atoms%lmaxd + 1)**2))
@@ -342,7 +343,7 @@ CONTAINS
                   END DO
                   rarr = sqrt(rarr/(4*pi_const))
 
-                  write (oUnit, '(I6,4X,F14.12,''  ('',F14.12,'')'')') ikpt,sum(rarr(:1)**2/hybdat%nbands(ikpt,jsp)),maxval(rarr(:1))
+                  write (out_unit(OUT_DETAILED), '(I6,4X,F14.12,''  ('',F14.12,'')'')') ikpt,sum(rarr(:1)**2/hybdat%nbands(ikpt,jsp)),maxval(rarr(:1))
                END DO
             END DO
          END DO

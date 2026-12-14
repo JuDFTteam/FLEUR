@@ -11,6 +11,7 @@ MODULE m_tetraef
    ! Adapted for the FLEUR code                                          GB 2000
    ! -----------------------------------------------------------------------
    USE m_constants
+   USE m_outfile
    USE m_juDFT
    USE m_types_kpts
 
@@ -123,7 +124,7 @@ MODULE m_tetraef
          ENDDO
       ENDDO
       IF (dlow.GT.nelec) THEN
-         WRITE (oUnit,180) elow,dlow,nelec
+         WRITE (out_unit(OUT_DETAILED),180) elow,dlow,nelec
 180      FORMAT (' valence band too high ',/,'  elow ',f10.5,' dlow ',f10.5,' nelec ',i5)
          CALL juDFT_error("dos: valence band too high ",calledby="tetra_ef")
       ENDIF
@@ -152,7 +153,7 @@ MODULE m_tetraef
             eup = eup + 0.2
             it  = it + 1
             IF(it .gt. 10) THEN
-               WRITE (oUnit,200) eup,dup,nelec
+               WRITE (out_unit(OUT_DETAILED),200) eup,dup,nelec
 200            FORMAT (' valence band too low ',/,'  eup  ',f10.5,' dup  ',f10.5,' nelec ',i5)
                CALL juDFT_error("dos: valence band too low ",calledby ="tetra_ef")
             END IF
@@ -184,7 +185,7 @@ MODULE m_tetraef
          ENDIF
       ENDDO
       if (l_output) then
-      WRITE (oUnit,220) efermi,dfermi,nelec
+      WRITE (out_unit(OUT_DETAILED),220) efermi,dfermi,nelec
 220   FORMAT (//,'>>> D O S <<<',//,'   fermi energy =',f10.5,' dtot =',f10.5,' nelec =',i5)
       endif
       !

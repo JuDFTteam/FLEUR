@@ -115,10 +115,10 @@ contains
     
 
 
-7900  FORMAT (/,'---->    distance of charge densities for spin ',i2,'                 it=',i5,':',f13.6,' me/bohr**3  ',2f13.6)
-7910  FORMAT (/,'---->    distance of magnetisation for direction ',a5,'   it=',i5,':',f13.6,' me/bohr**3  ',2f13.6)
-8000 FORMAT (/,'---->    distance of charge densities for it=',i5,':', f13.6,' me/bohr**3')
-8010 FORMAT (/,'---->    distance of spin densities for it=',i5,':', f13.6,' me/bohr**3')
+7900  FORMAT ('---->    distance of charge densities for spin ',i2,'                 it=',i5,':',f13.6,' me/bohr**3  ',2f13.6)
+7910  FORMAT ('---->    distance of magnetisation for direction ',a5,'   it=',i5,':',f13.6,' me/bohr**3  ',2f13.6)
+8000 FORMAT ('---->    distance of charge densities for it=',i5,':', f13.6,' me/bohr**3')
+8010 FORMAT ('---->    distance of spin densities for it=',i5,':', f13.6,' me/bohr**3')
 8020 FORMAT (4d25.14)
 8030  FORMAT (10i10)
   end SUBROUTINE distance

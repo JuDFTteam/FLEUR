@@ -9,6 +9,7 @@ MODULE m_cdntot
 #endif
    use m_intgr, only: intgr3
    use m_constants
+   use m_outfile
    use m_qsf
    use m_pwint
    use m_juDFT
@@ -248,6 +249,8 @@ CONTAINS
 !     .. Local Arrays ..
       INTEGER, ALLOCATABLE :: lengths(:,:)
       CHARACTER(LEN=20) :: attributes(6), names(6)
+      CHARACTER(LEN=32) :: c(3), ct(3)
+      INTEGER           :: cw(3)
 
 
       IF (input%film) THEN
@@ -256,9 +259,42 @@ CONTAINS
          ALLOCATE(lengths(4,2))
       END IF
 
+      CALL out_subsection('Charges (electrons)')
+      cw(1) = 12
+      cw(2:1+input%jspins) = 14
+      ct(1) = 'region'
       DO jsp = 1,input%jspins
-         WRITE (oUnit,FMT=8000) jsp,q(jsp),qis(jsp), (qmt(n,jsp),n=1,atoms%ntype)
-            IF (input%film) WRITE (oUnit,FMT=8010) (i,qvac(i,jsp),i=1,vacuum%nvac)
+         WRITE (ct(1+jsp),'(a,i0)') 'spin ',jsp
+      END DO
+      CALL out_table_header(ct(1:1+input%jspins),cw(1:1+input%jspins))
+      c(1) = 'total'
+      DO jsp = 1,input%jspins
+         WRITE (c(1+jsp),'(f14.6)') q(jsp)
+      END DO
+      CALL out_table_row(c(1:1+input%jspins))
+      c(1) = 'interstitial'
+      DO jsp = 1,input%jspins
+         WRITE (c(1+jsp),'(f14.6)') qis(jsp)
+      END DO
+      CALL out_table_row(c(1:1+input%jspins))
+      IF (input%film) THEN
+         DO i = 1,vacuum%nvac
+            WRITE (c(1),'(a,i0)') 'vacuum ',i
+            DO jsp = 1,input%jspins
+               WRITE (c(1+jsp),'(f14.6)') qvac(i,jsp)
+            END DO
+            CALL out_table_row(c(1:1+input%jspins))
+         END DO
+      END IF
+      DO n = 1,atoms%ntype
+         WRITE (c(1),'(a,i0)') 'MT type ',n
+         DO jsp = 1,input%jspins
+            WRITE (c(1+jsp),'(f14.6)') qmt(n,jsp)
+         END DO
+         CALL out_table_row(c(1:1+input%jspins))
+      END DO
+      CALL out_kv('Total charge',qtot,'e','f14.6')
+      DO jsp = 1,input%jspins
             mtCharge = SUM(qmt(1:atoms%ntype,jsp) * atoms%neq(1:atoms%ntype))
             names(1) = 'spin'         ; WRITE(attributes(1),'(i0)')    jsp      ; lengths(1,1)=4  ; lengths(1,2)=1
             names(2) = 'total'        ; WRITE(attributes(2),'(f14.7)') q(jsp)   ; lengths(2,1)=5  ; lengths(2,2)=14
@@ -279,15 +315,9 @@ CONTAINS
                END IF
             END IF
          END DO ! loop over spins
-         WRITE (oUnit,FMT=8020) qtot
          IF(l_printData) THEN
             CALL writeXMLElementFormPoly('totalCharge',(/'value'/),(/qtot/),reshape((/5,20/),(/1,2/)))
          END IF
-8000     FORMAT (/,10x,'total charge for spin',i3,'=',f12.6,/,10x,&
-               'interst. charge =   ',f12.6,/,&
-               (10x,'mt charge=          ',4f12.6,/))
-8010     FORMAT (10x,'vacuum ',i2,'  charge=  ',f12.6)
-8020     FORMAT (/,10x,'total charge  =',f12.6)
 
    END SUBROUTINE cdntot_writings
 

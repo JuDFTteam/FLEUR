@@ -301,8 +301,8 @@ CONTAINS
        !We want the shell where Hubbard 1 is applied to
        !be non spin-polarized
        IF(fmpi%irank.EQ.0) THEN
-          WRITE(oUnit,FMT=*)
-          WRITE(oUnit,"(A)") "For Hubbard 1 we treat the correlated shell to be non spin-polarized"
+          WRITE(out_unit(OUT_DETAILED),FMT=*)
+          WRITE(out_unit(OUT_DETAILED),"(A)") "For Hubbard 1 we treat the correlated shell to be non spin-polarized"
        ENDIF
        DO j = atoms%n_u+1, atoms%n_u+atoms%n_hia
           l = atoms%lda_u(j)%l
@@ -316,15 +316,15 @@ CONTAINS
             enpara%el0(4:,n,1) = enpara%el0(3,n,1)
             enpara%el0(4:,n,2) = enpara%el0(3,n,1)
           ENDIF
-          IF(fmpi%irank.EQ.0) WRITE(oUnit,"(A,I3,A,I1,A,f16.10)") "New energy parameter atom ", n, " l ", l, "--> ", enpara%el0(l,n,1)
+          IF(fmpi%irank.EQ.0) WRITE(out_unit(OUT_DETAILED),"(A,I3,A,I1,A,f16.10)") "New energy parameter atom ", n, " l ", l, "--> ", enpara%el0(l,n,1)
        ENDDO
     ENDIF
 
     IF(input%ldauAdjEnpara.AND.atoms%n_u+atoms%n_hia>0) THEN
        !If requested we can adjust the energy parameters to the LDA+U potential correction
        IF(irank.EQ.0) THEN
-          WRITE(oUnit,FMT=*)
-          WRITE(oUnit,"(A)") "LDA+U corrections for the energy parameters"
+          WRITE(out_unit(OUT_DETAILED),FMT=*)
+          WRITE(out_unit(OUT_DETAILED),"(A)") "LDA+U corrections for the energy parameters"
        ENDIF
        DO j = 1, atoms%n_u+atoms%n_hia
           l = atoms%lda_u(j)%l
@@ -336,7 +336,7 @@ CONTAINS
                 tr = tr + REAL(v%mmpMat(i,i,j,jsp))
              ENDDO
              enpara%el0(l,n,jsp) = enpara%el0(l,n,jsp) + tr/REAL(2*l+1)
-             IF(fmpi%irank.EQ.0) WRITE(oUnit,"(A,I3,A,I1,A,I1,A,f16.10)")&
+             IF(fmpi%irank.EQ.0) WRITE(out_unit(OUT_DETAILED),"(A,I3,A,I1,A,I1,A,f16.10)")&
                                "New energy parameter atom ", n, " l ", l, " spin ", jsp,"--> ", enpara%el0(l,n,jsp)
           ENDDO
        ENDDO
@@ -563,8 +563,8 @@ CONTAINS
              !--->   change energy parameters
              !
              DO l = 0,3
-                WRITE(oUnit,*) 'Type:',ityp,' l:',l
-                WRITE(oUnit,FMT=777) enpara%el0(l,ityp,jsp),enpara%el1(l,ityp,jsp),&
+                WRITE(out_unit(OUT_DETAILED),*) 'Type:',ityp,' l:',l
+                WRITE(out_unit(OUT_DETAILED),FMT=777) enpara%el0(l,ityp,jsp),enpara%el1(l,ityp,jsp),&
                      ABS(enpara%el0(l,ityp,jsp)-enpara%el1(l,ityp,jsp))
                 maxdist=MAX(maxdist,ABS(enpara%el0(l,ityp,jsp)-enpara%el1(l,ityp,jsp)))
                 IF ( enpara%lchange(l,ityp,jsp) ) THEN
@@ -590,8 +590,8 @@ CONTAINS
                          CYCLE
                       ENDIF
                    ENDIF
-                   WRITE(oUnit,*) 'Type:',ityp,' lo:',lo
-                   WRITE(oUnit,FMT=777) enpara%ello0(lo,ityp,jsp),enpara%ello1(lo,ityp,jsp),&
+                   WRITE(out_unit(OUT_DETAILED),*) 'Type:',ityp,' lo:',lo
+                   WRITE(out_unit(OUT_DETAILED),FMT=777) enpara%ello0(lo,ityp,jsp),enpara%ello1(lo,ityp,jsp),&
                         ABS(enpara%ello0(lo,ityp,jsp)-enpara%ello1(lo,ityp,jsp))
                    maxdist=MAX(maxdist,ABS(enpara%ello0(lo,ityp,jsp)-enpara%ello1(lo,ityp,jsp)))
                    IF (enpara%llochg(lo,ityp,jsp) ) THEN
@@ -611,9 +611,9 @@ CONTAINS
 
 
           IF (input%film) THEN
-             WRITE(oUnit,*) 'Vacuum:'
+             WRITE(out_unit(OUT_DETAILED),*) 'Vacuum:'
              DO n=1,vacuum%nvac
-                WRITE(oUnit,FMT=777) enpara%evac(n,jsp),enpara%evac1(n,jsp),ABS(enpara%evac(n,jsp)-enpara%evac1(n,jsp))
+                WRITE(out_unit(OUT_DETAILED),FMT=777) enpara%evac(n,jsp),enpara%evac1(n,jsp),ABS(enpara%evac(n,jsp)-enpara%evac1(n,jsp))
                 maxdist=MAX(maxdist,ABS(enpara%evac(n,jsp)-enpara%evac1(n,jsp)))
                 IF (enpara%lchg_v(n,jsp) ) THEN
                    maxdist2=MAX(maxdist2,ABS(enpara%evac(n,jsp)-enpara%evac1(n,jsp)))
@@ -680,10 +680,10 @@ SUBROUTINE priv_write(lo,l,n,jsp,nqn,e_lo,e_up,e)
          'branchLowest ','branchHighest','value        '/),&
          attributes,RESHAPE((/10,4,6,12,13,5,6,1,3,8,8,16/),(/6,2/)))
     IF (lo) THEN
-       WRITE(oUnit,'(a6,i5,i2,a1,a12,f6.2,a3,f6.2,a13,f8.4)') '  Atom',n,nqn,ch(l),' branch from',&
+       WRITE(out_unit(OUT_DETAILED),'(a6,i5,i2,a1,a12,f6.2,a3,f6.2,a13,f8.4)') '  Atom',n,nqn,ch(l),' branch from',&
          e_lo, ' to',e_up,' htr. ; e_l(lo) =',e
     ELSE
-       WRITE(oUnit,'(a6,i5,i2,a1,a12,f6.2,a3,f6.2,a13,f8.4)') '  Atom',n,nqn,ch(l),' branch from',&
+       WRITE(out_unit(OUT_DETAILED),'(a6,i5,i2,a1,a12,f6.2,a3,f6.2,a13,f8.4)') '  Atom',n,nqn,ch(l),' branch from',&
          e_lo, ' to',e_up,' htr. ; e_l =',e
     END IF
   END SUBROUTINE priv_write

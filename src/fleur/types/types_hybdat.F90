@@ -14,6 +14,7 @@ MODULE m_types_hybdat
    use m_types_fleurinput
    use m_types_mpi
    use m_constants
+   use m_outfile
       
 #ifdef CPP_MPI
    use mpi
@@ -149,8 +150,8 @@ contains
 
       call timestart("degenerate treatment")
       IF (fmpi%irank == 0) THEN
-         WRITE (oUnit, *)
-         WRITE (oUnit, '(A)') "   k-point      |   number of occupied bands  |   maximal number of bands"
+         WRITE (out_unit(OUT_DETAILED), *)
+         WRITE (out_unit(OUT_DETAILED), '(A)') "   k-point      |   number of occupied bands  |   maximal number of bands"
       END IF
 
       do jsp = 1,fi%input%jspins

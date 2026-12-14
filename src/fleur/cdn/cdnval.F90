@@ -10,6 +10,7 @@ MODULE m_cdnval
    use mpi
 #endif
    use m_constants
+   use m_outfile
    use m_eig66_io
    use m_mcdinit
    use m_sympsi
@@ -246,7 +247,7 @@ CONTAINS
       ! calculation of core spectra (EELS) initializations -end-
 
       IF (fmpi%irank == 0) THEN
-         WRITE (oUnit, FMT=8000) jspin
+         WRITE (out_unit(OUT_DETAILED), FMT=8000) jspin
          CALL openXMLElementPoly('mtCharges', (/'spin'/), (/jspin/))
       END IF
 8000  FORMAT(/, /, 10x, 'valence density: spin=', i2)

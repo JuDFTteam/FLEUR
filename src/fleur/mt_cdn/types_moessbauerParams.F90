@@ -6,6 +6,7 @@
 MODULE m_types_moessbauerParams
    USE m_efg
    USE m_constants
+   USE m_outfile
    USE m_juDFT
    USE m_intgr, ONLY: intgr2
    USE m_xmlOutput
@@ -299,9 +300,7 @@ MODULE m_types_moessbauerParams
          e0 = 1.6021892e-19 * 2.997930e+09
          cautog = e0 / (a0*a0)
          bohrMagInCGS = 1.0/(2.0*c_light(1.0))
-         WRITE(oUnit,*) ''
-         WRITE(oUnit,*) ' Hyperfine field valence contributions in kG '
-         WRITE(oUnit,*) ' ========================================================== '
+         CALL out_subsection('Hyperfine field valence contributions in kG')
          WRITE(oUnit,*) ' atom type                          contribution'
          WRITE(oUnit,*) '                    total            s            p            d            f'
          DO iType = 1, atoms%ntype
@@ -323,67 +322,55 @@ MODULE m_types_moessbauerParams
             WRITE(oUnit,'(i7,5x,5f13.5,5x,a)') iType, hyperfineResultsTotal(-1:3), 'all terms'
             allTermsKG(:,iType) = hyperfineResultsTotal(:)
          END DO
-         WRITE(oUnit,*) ' ========================================================== '
       END IF
 
       IF (this%l_coreHFFAvailable) THEN
-         WRITE(oUnit,*) ''
-         WRITE(oUnit,*) ' Core hyperfine field / isomer shift per shell '
-         WRITE(oUnit,*) ' ========================================================== '
+         CALL out_subsection('Core hyperfine field / isomer shift per shell', OUT_DETAILED)
          DO iType = 1, atoms%ntype
             IF (this%nCoreShells(iType) == 0) CYCLE
-            WRITE(oUnit,'(a,i0)') ' atom type ', iType
+            WRITE(out_unit(OUT_DETAILED),'(a,i0)') ' atom type ', iType
             btot = 0.0
             istot = 0.0
             DO iShell = 1, this%nCoreShells(iType)
                l = this%coreShellL(iShell,iType)
-               WRITE(oUnit,'(I4,A1,23X,F13.5,3X,F13.5)') this%coreShellN(iShell,iType), txtl(l), &
+               WRITE(out_unit(OUT_DETAILED),'(I4,A1,23X,F13.5,3X,F13.5)') this%coreShellN(iShell,iType), txtl(l), &
                   this%coreHFF(iShell,iType), this%coreIsomerShift(iShell,iType)
                btot = btot + this%coreHFF(iShell,iType)
                istot = istot + this%coreIsomerShift(iShell,iType)
             END DO
-            WRITE(oUnit,'('' HFFTOT, ISTOT:'',13X,F13.5,3X,F13.5)') btot, istot
+            WRITE(out_unit(OUT_DETAILED),'('' HFFTOT, ISTOT:'',13X,F13.5,3X,F13.5)') btot, istot
          END DO
-         WRITE(oUnit,*) ' ========================================================== '
       ELSE IF (this%l_coreIsomerShiftAvailable) THEN
          ! kcrel=0: no coupled-branch Dirac solver, so no physically
          ! meaningful core hyperfine field is available (see
          ! mPCalcCoreISNonRel) -- only the isomer shift per shell.
-         WRITE(oUnit,*) ''
-         WRITE(oUnit,*) ' Core isomer shift per shell '
-         WRITE(oUnit,*) ' ========================================== '
+         CALL out_subsection('Core isomer shift per shell', OUT_DETAILED)
          DO iType = 1, atoms%ntype
             IF (this%nCoreShells(iType) == 0) CYCLE
-            WRITE(oUnit,'(a,i0)') ' atom type ', iType
+            WRITE(out_unit(OUT_DETAILED),'(a,i0)') ' atom type ', iType
             istot = 0.0
             DO iShell = 1, this%nCoreShells(iType)
                l = this%coreShellL(iShell,iType)
-               WRITE(oUnit,'(I4,A1,23X,F13.5)') this%coreShellN(iShell,iType), txtl(l), &
+               WRITE(out_unit(OUT_DETAILED),'(I4,A1,23X,F13.5)') this%coreShellN(iShell,iType), txtl(l), &
                   this%coreIsomerShift(iShell,iType)
                istot = istot + this%coreIsomerShift(iShell,iType)
             END DO
-            WRITE(oUnit,'('' ISTOT:'',27X,F13.5)') istot
+            WRITE(out_unit(OUT_DETAILED),'('' ISTOT:'',27X,F13.5)') istot
          END DO
-         WRITE(oUnit,*) ' ========================================== '
       END IF
 
       IF (this%l_calcIsomerShift) THEN
-         WRITE(oUnit,*) ''
-         WRITE(oUnit,*) ' Isomer shift output (average charge density over nucleus) '
-         WRITE(oUnit,*) ' ============================================================== '
+         CALL out_subsection('Isomer shift output (average charge density over nucleus)')
          WRITE(oUnit,*) ' atom type     radius of nucleus (Bohr)   smallest radial mesh point (Bohr)   average charge density (e/Bohr^3) '
          DO iType = 1, atoms%ntype
             IF (.NOT.this%l_isomerShiftValid(iType)) CYCLE
             WRITE(oUnit,'(i7,10x,f15.7,15x,f15.7,20x,f13.5)') iType, this%isomerShiftNucRad(iType), &
                atoms%rmsh(1,iType), this%isomerShiftAverageDen(iType)
          END DO
-         WRITE(oUnit,*) ' ============================================================== '
       END IF
 
       IF (this%l_calcEFG) THEN
-         WRITE(oUnit,*) ''
-         WRITE(oUnit,*) ' Electric field gradient (EFG) tensor at the nuclei (Hartree/bohr^2) '
-         WRITE(oUnit,*) ' ================================================================== '
+         CALL out_subsection('Electric field gradient (EFG) tensor at the nuclei (Hartree/bohr^2)')
          DO iType = 1, atoms%ntype
             IF (.NOT.this%l_efgValid(iType)) CYCLE
 
@@ -402,7 +389,6 @@ MODULE m_types_moessbauerParams
             WRITE(oUnit,'(a,3f13.5)') '   principal values V_XX, V_YY, V_ZZ : ', eig(1), eig(2), eig(3)
             WRITE(oUnit,'(a,f13.5)')  '   asymmetry parameter               : ', eta
          END DO
-         WRITE(oUnit,*) ' ================================================================== '
       END IF
 
       CALL openXMLElement('moessbauerParams',(/'unitsHFF','unitsIS ','unitsEFG'/),&

@@ -6,6 +6,8 @@
 MODULE m_fertetra
 
    USE m_constants
+
+   USE m_outfile
    USE m_juDFT
    USE m_tetrahedronInit
    USE m_xmlOutput
@@ -57,7 +59,7 @@ MODULE m_fertetra
       ENDDO
 
       IF (dlow.GT.input_zelec) THEN
-         WRITE(oUnit,9000) lowBound,dlow,input_zelec
+         WRITE(out_unit(OUT_DETAILED),9000) lowBound,dlow,input_zelec
          CALL juDFT_error("valence band too high ",calledby="fertetra")
       ENDIF
 9000  FORMAT (' valence band too high ',/,&
@@ -80,7 +82,7 @@ MODULE m_fertetra
             upperBound = upperBound + 0.2
             it = it + 1
             IF(it.GT.10) THEN
-               WRITE (oUnit,9100) upperBound,dup,input_zelec
+               WRITE (out_unit(OUT_DETAILED),9100) upperBound,dup,input_zelec
 9100           FORMAT (' valence band too low ',/,&
                        '  eup  ',f10.5,' dup  ',f10.5,' nelec ',f10.5)
                CALL juDFT_error("valence band too low ",calledby ="fertetra")
@@ -130,7 +132,7 @@ MODULE m_fertetra
       ENDDO
       
       IF (l_output) THEN
-      WRITE (oUnit,9200) ef,dfermi,input_zelec
+      WRITE (out_unit(OUT_DETAILED),9200) ef,dfermi,input_zelec
 9200  FORMAT (//,'Tetrahedron method: ',//,'   fermi energy =',f10.5,&
                  ' dtot ',f10.5,' nelec ',f10.5)
       ENDIF
@@ -163,7 +165,7 @@ MODULE m_fertetra
          WRITE(attributes(1),'(f20.10)') seigvTemp
          WRITE(attributes(2),'(a)') 'Htr'
          CALL writeXMLElement('sumValenceSingleParticleEnergies',(/'value','units'/),attributes)
-         WRITE (oUnit,FMT=9300) seigvTemp,s1,chmom
+         WRITE (out_unit(OUT_DETAILED),FMT=9300) seigvTemp,s1,chmom
       END IF
 9300  FORMAT (/,10x,'sum of valence eigenvalues=',f20.10,5x,&
              'sum of weights=',f10.6,/,10x,'moment=',f12.6)

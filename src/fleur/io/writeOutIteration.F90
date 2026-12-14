@@ -17,7 +17,7 @@ CONTAINS
    SUBROUTINE writeOutIterationStart(iter)
       INTEGER, INTENT(IN) :: iter
 
-      CALL out_section('Iteration '//TRIM(out_cell(iter)))
+      CALL out_section('Iteration '//TRIM(out_cell(iter)), trailing_text=.TRUE.)
    END SUBROUTINE writeOutIterationStart
 
    SUBROUTINE writeOutIterationSummary(iter, results, runtime)

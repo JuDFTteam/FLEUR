@@ -6,6 +6,7 @@
 MODULE  m_fergwt
   USE m_juDFT
   USE m_constants
+  USE m_outfile
   USE m_types_input
   USE m_types_kpts
   USE m_types_mpi
@@ -116,7 +117,7 @@ CONTAINS
                         hint ="change temperature or set input = F", calledby ="fergwt")
     ENDIF
     DO  jspin = 1,input%jspins
-       IF ( fmpi%irank == 0 .and. l_output) WRITE (oUnit,FMT=8020) jspin
+       IF ( fmpi%irank == 0 .and. l_output) WRITE (out_unit(OUT_DETAILED),FMT=8020) jspin
 8020   FORMAT (/,/,5x,'band-weighting factor for spin=',i5)
        DO  k = 1,kpts%nkpt
           nbnd = ne(k,jspin)
