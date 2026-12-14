@@ -427,9 +427,9 @@ CONTAINS
     END IF
 
     !> How many bands is the one thing a typed projection list can answer on its own,
-    !> because it states num_wann. Twice that is the recipe inpgen already writes into
-    !> the file it generates (w_inpXML), for the reason given there: a window as narrow
-    !> as num_wann leaves the disentanglement no subspace to choose. A file written by
+    !> because it states num_wann. Twice that is the recipe pyfleur writes into the
+    !> inp.xml it generates, for the reason given there: a window as narrow as
+    !> num_wann leaves the disentanglement no subspace to choose. A file written by
     !> hand never passed through that writer, and used to abort here blaming minBand
     !> and maxBand for being the wrong way round.
     !> WHERE the window starts is deliberately not defaulted from the list: minBand
