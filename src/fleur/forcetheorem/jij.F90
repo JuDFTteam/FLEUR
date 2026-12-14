@@ -15,6 +15,7 @@ MODULE m_types_jij
   USE m_types_mpi
   USE m_types_potden
   USE m_xmlOutput
+  USE m_outfile
   USE m_types_nococonv
   USE m_ssomat
 #ifdef CPP_NEVER
@@ -139,6 +140,7 @@ CONTAINS
     !locals
     INTEGER:: n
     CHARACTER(LEN=12):: attributes(2)
+    CHARACTER(LEN=100):: title
 
     IF (.NOT.lastiter) THEN
        jij_next_job=this%t_forcetheo%next_job(fmpi,lastiter,atoms,noco,nococonv)
@@ -175,6 +177,9 @@ CONTAINS
     IF (.NOT.this%l_io) RETURN
     IF (fmpi%irank .EQ. 0) THEN
        IF (this%loopindex.NE.1) CALL closeXMLElement('Forcetheorem_Loop')
+       WRITE(title,'(a,i0,a,i0,a,i0,a,i0,a)') 'Force theorem Jij: configuration ',this%loopindex,' of ',this%no_loops,&
+            ' (atom types ',this%iatom(this%loopindex),' and ',this%jatom(this%loopindex),')'
+       CALL out_section(TRIM(title))
        WRITE(attributes(1),'(a)') 'JIJ'
        WRITE(attributes(2),'(i5)') this%loopindex
        CALL openXMLElementPoly('Forcetheorem_Loop',(/'calculationType','No             '/),attributes)
@@ -190,6 +195,7 @@ CONTAINS
     !Locals
     INTEGER:: n,i,j
     CHARACTER(LEN=18):: attributes(6)
+    CHARACTER(LEN=32):: c(8)
     complex,allocatable :: jq(:,:,:)
     real,allocatable    :: jr(:,:,:)
     INTEGER,allocatable :: R(:,:)
@@ -205,6 +211,24 @@ CONTAINS
     WRITE(attributes(1),'(i5)') this%no_loops
     WRITE(attributes(2),'(a)') 'Htr'
     CALL openXMLElement('Forcetheorem_JIJ',(/'Configs','units  '/),attributes(:2))
+    CALL out_section('Force theorem Jij: sum of eigenvalues per configuration (Htr)')
+    CALL out_table_header([CHARACTER(LEN=16) :: 'config','qx','qy','qz','iatom','jatom','phase','ev-sum'],&
+                          [6,8,8,8,5,5,5,16])
+    DO n=1,this%no_loops
+       c(1) = out_cell(n)
+       c(2) = out_cell(this%qvec(1,this%q_index(n)),3)
+       c(3) = out_cell(this%qvec(2,this%q_index(n)),3)
+       c(4) = out_cell(this%qvec(3,this%q_index(n)),3)
+       c(5) = out_cell(this%iatom(n))
+       c(6) = out_cell(this%jatom(n))
+       IF (this%phase2(n)) THEN
+          c(7) = 'T'
+       ELSE
+          c(7) = 'F'
+       END IF
+       c(8) = out_cell(this%evsum(n),8)
+       CALL out_table_row(c)
+    END DO
     DO n=1,this%no_loops
        WRITE(attributes(1),'(i5)') n
        WRITE(attributes(2),'(3(f5.3,1x))') this%qvec(:,this%q_index(n))
@@ -220,6 +244,9 @@ CONTAINS
 
     call this%fourier_transform(fi%atoms,fi%sym,jq,jr,R)
 
+    CALL out_section('Force theorem Jij: exchange constants Jij(R) (Htr)')
+    CALL out_table_header([CHARACTER(LEN=16) :: 'iatom','jatom','Rx','Ry','Rz','Jij(R)'],[5,5,4,4,4,16])
+
     DO i=1,fi%atoms%ntype
       if (this%map(i,i,1)==0) cycle !non magnetic
       DO j=i,fi%atoms%ntype
@@ -227,6 +254,13 @@ CONTAINS
         write(762,*) "J_Q:",i,j
         write(762,"(f15.8,f15.8)") jq(i,j,:)
         DO n=merge(2,1,i==j),size(R,2)
+          c(1) = out_cell(i)
+          c(2) = out_cell(j)
+          c(3) = out_cell(R(1,n))
+          c(4) = out_cell(R(2,n))
+          c(5) = out_cell(R(3,n))
+          c(6) = out_cell(JR(i,j,n),8)
+          CALL out_table_row(c(1:6))
           WRITE(attributes(1),'(i0)') i
           WRITE(attributes(2),'(i0)') j
           WRITE(attributes(3),'(i0)') R(1,n)

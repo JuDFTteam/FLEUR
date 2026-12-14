@@ -11,6 +11,7 @@ MODULE m_types_mae
   USE m_socsym
   USE m_types_potden
   USE m_xmlOutput
+  USE m_outfile
   USE m_constants
   USE m_types_mpi
 #ifdef CPP_MPI
@@ -90,6 +91,7 @@ CONTAINS
     !Stuff that might be modified...
     TYPE(t_nococonv),INTENT(INOUT) :: nococonv
     CHARACTER(LEN=12):: attributes(2)
+    CHARACTER(LEN=100):: title
        IF (.NOT.lastiter) THEN
           mae_next_job=this%t_forcetheo%next_job(fmpi,lastiter,atoms,noco,nococonv)
           RETURN
@@ -107,6 +109,9 @@ CONTAINS
        IF (fmpi%irank .EQ. 0) THEN
           WRITE (*, *) "Started a Forcetheorem Loop"
           IF (this%directions_done.NE.1.AND.this%l_io) CALL closeXMLElement('Forcetheorem_Loop')
+          WRITE(title,'(a,i0,a,i0,a,f9.5,a,f9.5,a)') 'Force theorem MAE: direction ',this%directions_done,' of ',&
+               SIZE(this%phi),' (theta=',this%theta(this%directions_done),', phi=',this%phi(this%directions_done),')'
+          CALL out_section(TRIM(title))
           WRITE(attributes(1),'(a)') 'MAE'
           WRITE(attributes(2),'(i5)') this%directions_done
           CALL openXMLElementPoly('Forcetheorem_Loop',(/'calculationType','No             '/),attributes)
@@ -150,6 +155,7 @@ CONTAINS
     !Locals
     INTEGER:: n
     CHARACTER(LEN=16):: attributes(3)
+    CHARACTER(LEN=32):: c(4)
     IF (this%directions_done==0) THEN
        RETURN
     ENDIF
@@ -158,6 +164,16 @@ CONTAINS
        !Now output the results
        CALL closeXMLElement('Forcetheorem_Loop')
        WRITE (*, *) "Finished last Forcetheorem Loop"
+       CALL out_section('Force theorem MAE: sum of eigenvalues per direction')
+       CALL out_table_header([CHARACTER(LEN=16) :: 'theta','phi','ev-sum (Htr)','rel. (meV)'],[10,10,16,12])
+       DO n=1,SIZE(this%evsum)
+          c(1) = out_cell(this%theta(n),5)
+          c(2) = out_cell(this%phi(n),5)
+          c(3) = out_cell(this%evsum(n),8)
+          c(4) = out_cell((this%evsum(n)-MINVAL(this%evsum))*hartree_to_ev_const*1000.0,4)
+          CALL out_table_row(c)
+       END DO
+       CALL out_note('rel.: sum of eigenvalues relative to the lowest direction')
        attributes = ''
        WRITE(attributes(1),'(i5)') SIZE(this%evsum)
        WRITE(attributes(2),'(a)') 'Htr'

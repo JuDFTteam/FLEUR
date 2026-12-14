@@ -12,6 +12,7 @@ MODULE m_types_ssdisp
   USE m_constants
   USE m_types_potden
   USE m_xmlOutput
+  USE m_outfile
   USE m_types_mpi
   USE m_ssomat
 #ifdef CPP_MPI
@@ -92,6 +93,7 @@ CONTAINS
     !Stuff that might be modified...
     TYPE(t_nococonv),INTENT(INOUT) :: nococonv
     CHARACTER(LEN=12):: attributes(2)
+    CHARACTER(LEN=100):: title
     INTEGER                    :: itype
     IF (.NOT.lastiter) THEN
        ssdisp_next_job=this%t_forcetheo%next_job(fmpi,lastiter,atoms,noco,nococonv)
@@ -112,6 +114,9 @@ CONTAINS
     IF (.NOT.this%l_io) RETURN
     IF (fmpi%irank .EQ. 0) THEN
        IF (this%q_done.NE.1) CALL closeXMLElement('Forcetheorem_Loop')
+       WRITE(title,'(a,i0,a,i0,a,3f9.5,a)') 'Force theorem spin-spiral dispersion: q-vector ',this%q_done,' of ',&
+            SIZE(this%qvec,2),' (q=',this%qvec(:,this%q_done),')'
+       CALL out_section(TRIM(title))
        WRITE(attributes(1),'(a)') 'SSDISP'
        WRITE(attributes(2),'(i5)') this%q_done
        CALL openXMLElementPoly('Forcetheorem_Loop',(/'calculationType','No             '/),attributes)
@@ -127,10 +132,21 @@ CONTAINS
     !Locals
     INTEGER:: n,q
     CHARACTER(LEN=12):: attributes(4)
+    CHARACTER(LEN=32):: c(5)
     IF (this%q_done==0) RETURN
     !Now output the results
     IF (this%l_io) THEN
        CALL closeXMLElement('Forcetheorem_Loop')
+       CALL out_section('Force theorem spin-spiral dispersion: sum of eigenvalues per q-vector')
+       CALL out_table_header([CHARACTER(LEN=16) :: 'q','qx','qy','qz','ev-sum (Htr)'],[4,10,10,10,16])
+       DO q=1,SIZE(this%evsum)
+          c(1) = out_cell(q)
+          c(2) = out_cell(this%qvec(1,q),6)
+          c(3) = out_cell(this%qvec(2,q),6)
+          c(4) = out_cell(this%qvec(3,q),6)
+          c(5) = out_cell(this%evsum(q),8)
+          CALL out_table_row(c)
+       END DO
        attributes = ''
        WRITE(attributes(1),'(i5)') SIZE(this%evsum)
        WRITE(attributes(2),'(a)') 'Htr'

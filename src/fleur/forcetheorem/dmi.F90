@@ -11,6 +11,7 @@ MODULE m_types_dmi
   USE m_constants
   USE m_types_potden
   USE m_xmlOutput
+  USE m_outfile
   USE m_types_nococonv
   USE m_types_mpi
   USE m_ssomat
@@ -110,6 +111,7 @@ CONTAINS
     TYPE(t_nococonv),INTENT(INOUT) :: nococonv
     INTEGER                 :: itype
     CHARACTER(LEN=12):: attributes(2)
+    CHARACTER(LEN=100):: title
     IF (.NOT.lastiter) THEN
        dmi_next_job=this%t_forcetheo%next_job(fmpi,lastiter,atoms,noco,nococonv)
        RETURN
@@ -131,6 +133,9 @@ CONTAINS
 
     IF (fmpi%irank .EQ. 0) THEN
        IF (this%q_done.NE.1) CALL closeXMLElement('Forcetheorem_Loop')
+       WRITE(title,'(a,i0,a,i0,a,3f9.5,a)') 'Force theorem DMI: q-vector ',this%q_done,' of ',&
+            SIZE(this%qvec,2),' (q=',this%qvec(:,this%q_done),')'
+       CALL out_section(TRIM(title))
        WRITE(attributes(1),'(a)') 'DMI'
        WRITE(attributes(2),'(i5)') this%q_done
        CALL openXMLElementPoly('Forcetheorem_Loop',(/'calculationType','No             '/),attributes)
@@ -147,10 +152,39 @@ CONTAINS
     INTEGER:: n,q,i,nef,ierr
     CHARACTER(LEN=20):: attributes(6)
     CHARACTER(LEN=16) :: atom_name
+    CHARACTER(LEN=32) :: c(5)
+    CHARACTER(LEN=100) :: title
     IF (this%q_done==0) RETURN
     IF (this%l_io) THEN
        !Now output the results
        CALL closeXMLElement('Forcetheorem_Loop')
+       CALL out_section('Force theorem DMI: results (Htr)')
+       DO q=1,SIZE(this%evsum,3)
+          DO nef=1,SIZE(this%ef,1)
+             WRITE(title,'(a,i0,a,f8.4)') 'q-vector ',q,', ef-shift ',this%ef(nef)
+             CALL out_subsection(TRIM(title)//'   (ev-sum without SOC: '//TRIM(out_cell(this%evsum(nef,0,q),8))//')')
+             CALL out_table_header([CHARACTER(LEN=16) :: 'theta','phi','ev-sum','H_so (all)'],[10,10,16,16])
+             DO n=1,SIZE(this%evsum,2)-1
+                c(1) = out_cell(this%theta(n),5)
+                c(2) = out_cell(this%phi(n),5)
+                c(3) = out_cell(this%evsum(nef,n,q),8)
+                c(4) = out_cell(this%h_so(0,nef,n,q),8)
+                CALL out_table_row(c(1:4))
+             END DO
+             IF (SIZE(this%h_so,1)>1) THEN
+                CALL out_table_header([CHARACTER(LEN=16) :: 'atom','theta','phi','H_so'],[6,10,10,16],OUT_DETAILED)
+                DO n=1,SIZE(this%evsum,2)-1
+                   DO i=1,SIZE(this%h_so,1)-1
+                      c(1) = out_cell(i)
+                      c(2) = out_cell(this%theta(n),5)
+                      c(3) = out_cell(this%phi(n),5)
+                      c(4) = out_cell(this%h_so(i,nef,n,q),8)
+                      CALL out_table_row(c(1:4),OUT_DETAILED)
+                   END DO
+                END DO
+             END IF
+          END DO
+       END DO
        attributes = ''
        WRITE(attributes(2),'(i5)') SIZE(this%evsum,1)
        WRITE(attributes(3),'(i5)') SIZE(this%evsum,2)-1
