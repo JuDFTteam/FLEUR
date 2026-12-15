@@ -287,13 +287,14 @@ CONTAINS
         !
         ! gmatCart lives on the full zone of qpts_q (nkptf/bkf), dynMats on its
         ! irreducible wedge (nkpt/bk); sym_q connects the two.
+        ! gmatCart is deallocated after the forward transform.
 
 
         type(t_mpi), intent(in)         :: fmpi
         type(t_fleurinput) , intent(in) :: fi
         type(t_results),     intent(in) :: results
         complex,intent(in)              :: dynMats(:,:,:) !(3*nat,3*nat,nqcoarse)
-        complex,intent(in)              :: gmatCart(:,:,:,:,:,:) !(nu,nu',local kpoints,spin,iPerturb,iQfull)
+        complex, allocatable, intent(inout) :: gmatCart(:,:,:,:,:,:) !(nu,nu',local kpoints,spin,iPerturb,iQfull)
         type(t_kpts), intent(in)        :: qpts_q
         type(t_sym),  intent(in)        :: sym_q
         integer, intent(in)             :: k_list(:) ! global k index of each local k slot of gmatCart
@@ -332,6 +333,7 @@ CONTAINS
                                              k_list=k_list,mpi_comm=fmpi%mpi_comm,iAtom=(iMode-1)/3+1)
             end do !ispin
         end do !iMode
+        deallocate(gmatCart)
         call timestop("Forward FT elph-element")
 
         if (fi%dfpt%l_write_epw) then

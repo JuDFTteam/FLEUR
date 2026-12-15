@@ -255,6 +255,7 @@ contains
             call dfpt_unfold_gmat(fi,sym_qpts,qpts,ispin,lambda,mapped_kpt,fmpi%k_list,k_list_inv,gmatCart,gmatCartBZ)
             deallocate(lambda,mapped_kpt,eig_win)
         end do
+        deallocate(gmatCart)
         call timestop("elph symmetry unfolding")
 
         
