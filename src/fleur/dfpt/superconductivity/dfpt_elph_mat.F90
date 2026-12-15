@@ -76,7 +76,7 @@ CONTAINS
         REAL,  INTENT(IN) :: bqpt(3)
         INTEGER, INTENT(IN) :: eig_id, q_eig_id,iDir, iDtype ,killcont(6) 
         LOGICAL, INTENT(IN) :: l_real
-        COMPLEX,INTENT(INOUT) :: gmatBuffer(:,:,:,:) !(nu',nu,kpoints,jsp)
+        COMPLEX,INTENT(INOUT) :: gmatBuffer(:,:,:,:) !(nu',nu,local kpoints of fmpi%k_list,jsp)
         INTEGER, INTENT(IN) :: nuWindow(2) ! Eigenstate value that we want to consider 
 
 
@@ -86,10 +86,6 @@ CONTAINS
         CLASS(t_mat), ALLOCATABLE :: zMatk, zMatq, gmat ! this we propably rename to something better
         CLASS(t_mat), ALLOCATABLE :: hmat,smat
         TYPE(t_hub1data) :: hub1data
-
-#ifdef CPP_MPI
-        INTEGER :: ierr
-#endif 
 
         INTEGER :: jsp, nk_i, nk ,noccbd,noccbdq,nbasfcn,nbasfcnq , i , neigk,neigq, nu , nkqpt
         INTEGER :: tmp1 ,  dealloc_stat
@@ -238,7 +234,7 @@ CONTAINS
 
                 ! gmatBuffer(:,:,nk,jsp) = gmat%data_c(nuWindow(1):nuWindow(2), nuWindow(1):nuWindow(2))
 
-                gmatBuffer(:,:,nk,jsp) = gmatH(nuWindow(1):nuWindow(2),nuWindow(1):nuWindow(2)) + gmatS(nuWindow(1):nuWindow(2),nuWindow(1):nuWindow(2))
+                gmatBuffer(:,:,nk_i,jsp) = gmatH(nuWindow(1):nuWindow(2),nuWindow(1):nuWindow(2)) + gmatS(nuWindow(1):nuWindow(2),nuWindow(1):nuWindow(2))
                 
                 CALL smat%free()
                 CALL hmat%free()
@@ -271,10 +267,6 @@ CONTAINS
         END DO !jsp
 #else
         CALL juDFT_error("DFPT is not available in builds with the NVIDIA compiler", calledby="dfpt_elph_mat.F90")
-#endif
-
-#ifdef CPP_MPI
-       CALL MPI_ALLREDUCE(MPI_IN_PLACE,gmatBuffer,size(gmatBuffer),MPI_DOUBLE_COMPLEX,MPI_SUM,fmpi%mpi_comm,ierr)
 #endif
 
 

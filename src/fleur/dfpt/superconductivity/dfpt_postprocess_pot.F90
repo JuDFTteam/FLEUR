@@ -95,7 +95,8 @@ contains
         integer :: bandWindow(2)
         complex :: pref 
         complex, allocatable :: dynMats(:,:,:) 
-        complex, allocatable :: gmatCart(:,:,:,:,:,:) ! (nu',nu,kpoints,jsp,iPerturb,iQ)
+        complex, allocatable :: gmatCart(:,:,:,:,:,:) ! (nu',nu,local kpoints,jsp,iPerturb,iQ)
+        complex, allocatable :: gmatQ(:,:,:,:)        ! (nu',nu,kpoints,iPerturb) one irreducible q and spin, all k
         integer, allocatable :: q_list(:)
 
         character(len=64) :: dfpt_tag
@@ -131,9 +132,14 @@ contains
 
         bandWindowSize = bandWindow(2) - bandWindow(1) + 1
 
+        ! gmatCart and gmatCartBZ are distributed over the k-points of fmpi%k_list
+        if (fmpi%n_size > 1) call juDFT_error("el-ph matrix elements require one MPI task per k-point (n_size=1)", &
+                                              hint="Use at most as many MPI tasks as k-points", calledby="dfpt_postprocess_elph")
+        allocate(k_list_inv(fi%kpts%nkpt), source=0)
+        k_list_inv(fmpi%k_list) = [(ikpt, ikpt = 1, size(fmpi%k_list))]
+
         allocate(dynMats(3*fi%atoms%nat,3*fi%atoms%nat,size(q_list)))
-        !allocate(gmat(bandWindowSize,bandWindowSize,fi%kpts%nkpt,fi%input%jspins,3*fi%atoms%nat,size(q_list)))
-        allocate(gmatCart(bandWindowSize,bandWindowSize,fi%kpts%nkpt,fi%input%jspins,3*fi%atoms%nat,size(q_list)))
+        allocate(gmatCart(bandWindowSize,bandWindowSize,size(fmpi%k_list),fi%input%jspins,3*fi%atoms%nat,size(q_list)))
         dynMats = cmplx(0.0,0.0)
         !gmat = cmplx(0,0)
         gmatCart= cmplx(0.0,0.0)
@@ -239,23 +245,26 @@ contains
             qpts = fi%dfpt%qvec
         end if
 
-        ! gmatCartBZ is distributed over the k-points of fmpi%k_list
-        if (fmpi%n_size > 1) call juDFT_error("el-ph unfolding requires one MPI task per k-point (n_size=1)", &
-                                              hint="Use at most as many MPI tasks as k-points", calledby="dfpt_postprocess_elph")
-        allocate(k_list_inv(fi%kpts%nkpt), source=0)
-        k_list_inv(fmpi%k_list) = [(ikpt, ikpt = 1, size(fmpi%k_list))]
-
         allocate(gmatCartBZ(bandWindowSize,bandWindowSize,size(fmpi%k_list),fi%input%jspins,3*fi%atoms%nat,qpts%nkptf))
         gmatCartBZ = cmplx(0.0,0.0)
+        allocate(gmatQ(bandWindowSize,bandWindowSize,fi%kpts%nkpt,3*fi%atoms%nat))
 
         ! Construct the phases between rotation and what the solver at k' produced
         do ispin = 1 , fi%input%jspins
             call dfpt_build_lambda(fi,sym_qpts,fmpi,enpara,vTot,nococonv,stars,eig_id,ispin,bandWindow,lambda,mapped_kpt,eig_win)
             if (fmpi%irank==0) call dfpt_check_lambda(fi,lambda,eig_win,1e-6)
-            call dfpt_unfold_gmat(fi,sym_qpts,qpts,ispin,lambda,mapped_kpt,fmpi%k_list,k_list_inv,gmatCart,gmatCartBZ)
+            ! the unfolding needs all source k-points: collect one irreducible q at a time
+            do iQ = 1, size(q_list)
+                gmatQ = cmplx(0.0,0.0)
+                gmatQ(:,:,fmpi%k_list,:) = gmatCart(:,:,:,ispin,:,iQ)
+#ifdef CPP_MPI
+                call MPI_ALLREDUCE(MPI_IN_PLACE, gmatQ, size(gmatQ), MPI_DOUBLE_COMPLEX, MPI_SUM, fmpi%mpi_comm, ierr)
+#endif
+                call dfpt_unfold_gmat(fi,sym_qpts,qpts,ispin,iQ,lambda,mapped_kpt,fmpi%k_list,k_list_inv,gmatQ,gmatCartBZ)
+            end do
             deallocate(lambda,mapped_kpt,eig_win)
         end do
-        deallocate(gmatCart)
+        deallocate(gmatCart, gmatQ)
         call timestop("elph symmetry unfolding")
 
         

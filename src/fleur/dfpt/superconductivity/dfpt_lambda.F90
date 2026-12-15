@@ -449,7 +449,7 @@ contains
 
    end subroutine dfpt_check_lambda
 
-   subroutine dfpt_unfold_gmat(fi, sym_full, qvec_full, jsp, lambda, mapped_kpt, k_list, k_list_inv, gmatIBZ, gmatFull)
+   subroutine dfpt_unfold_gmat(fi, sym_full, qvec_full, jsp, iqIBZ, lambda, mapped_kpt, k_list, k_list_inv, gmatIBZ, gmatFull)
       !! Fills the full q Brillouin zone from the electron-phonon matrix elements
       !! computed on the irreducible wedge, by
       !! $$\underline{g}^{\kappa'\beta}(S\boldsymbol{k},S\boldsymbol{q})
@@ -466,6 +466,7 @@ contains
       !! tabulated up to `nop`, so the spatial operation is `-invmrot` at index
       !! `isym - nop`, and the source block is conjugated
       !!
+      !! Only the star of the irreducible q-point `iqIBZ` is filled.
       !! `gmatFull` holds only the target k-points `k_list` of this rank
 
 
@@ -473,11 +474,12 @@ contains
       type(t_sym),        intent(in)    :: sym_full
       type(t_kpts),       intent(in)    :: qvec_full
       integer,            intent(in)    :: jsp
+      integer,            intent(in)    :: iqIBZ                     ! irreducible q-point whose star is unfolded
       complex,            intent(in)    :: lambda(:, :, :, :)        ! (nb,nb,nkpt,nsym), same bands as gmat
       integer,            intent(in)    :: mapped_kpt(:, :)               ! (nkpt,nsym): index of S k
       integer,            intent(in)    :: k_list(:)                 ! global k of each local slot
       integer,            intent(in)    :: k_list_inv(:)             ! (nkpt): local slot of a global k, returns 0 if k is not on this rank
-      complex,            intent(in)    :: gmatIBZ(:, :, :, :, :, :) ! (nb,nb,nkpt,jspins,3nat,nkptIBZ)
+      complex,            intent(in)    :: gmatIBZ(:, :, :, :)       ! (nb,nb,nkpt,3nat) at q-point iqIBZ and spin jsp, all k
       complex,            intent(inout) :: gmatFull(:, :, :, :, :, :)! (nb,nb,size(k_list),jspins,3nat,nkptf)
 
       integer :: iqf, iq, isym, iopAtom, ik, ikPrime, nk_i, ikq, iAtom, jAtom
@@ -511,6 +513,7 @@ contains
 
       do iqf = 1, qvec_full%nkptf
          iq   = qvec_full%bkp(iqf)
+         if (iq /= iqIBZ) cycle
          isym = qvec_full%bksym(iqf)
          call sym_full%get_sym_operation_int_coord(isym, mrot, invmrot, trans, l_trs)
          
@@ -525,7 +528,7 @@ contains
          q_0 = qvec_full%bk(:, iq)
 
          if ((.not.l_trs) .and. all(rotReal == unitMat) .and. all(abs(trans) < 1e-9)) then
-            gmatFull(:, :, :, jsp, :, iqf) = gmatIBZ(:, :, k_list, jsp, :, iq)
+            gmatFull(:, :, :, jsp, :, iqf) = gmatIBZ(:, :, k_list, :)
             cycle
          end if
 
@@ -557,7 +560,7 @@ contains
                   gtmp = cmplx_0
                   do alpha = 1, 3
                      iPerturb = alpha + 3*(iAtom - 1)
-                     gsrc = gmatIBZ(:, :, ik, jsp, iPerturb, iq)
+                     gsrc = gmatIBZ(:, :, ik, iPerturb)
                      if (l_trs) gsrc = conjg(gsrc)
                      gtmp = gtmp + brot(beta, alpha)*gsrc
                   end do
