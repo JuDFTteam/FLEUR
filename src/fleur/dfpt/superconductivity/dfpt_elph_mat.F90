@@ -337,11 +337,9 @@ CONTAINS
         call timestop("Forward FT elph-element")
 
         if (fi%dfpt%l_write_epw) then
-            if (fmpi%irank==0) then
-                call timestart("Write EPW restart files")
-                call write_epw_restart_files(fi, results, dynMats, U_full, gmatRealspace, qpts_q, sym_q)
-                call timestop("Write EPW restart files")
-            end if
+            call timestart("Write EPW restart files")
+            call write_epw_restart_files(fmpi, fi, results, dynMats, U_full, gmatRealspace, qpts_q, sym_q)
+            call timestop("Write EPW restart files")
             return
         end if
 
@@ -511,24 +509,24 @@ CONTAINS
                 nSurv = size(kqKeptIdx)
             end if
 
+            ! surviving k-points: k and k+q at E_F
+            allocate(survKpts(3, nSurv))
+            do ikpt = 1, nSurv
+                survKpts(:, ikpt) = fermiKpts(:, kqKeptIdx(ikpt))
+            end do
+
+            ! interpolate the matrix element only for the surviving k-points, single q (collective, also for nSurv = 0)
+            call timestart("Matrix element interpolation")
+            allocate(gmatInterpol_q(num_wann, num_wann, nSurv, 1, fi%input%jspins, 3*fi%atoms%nat))
+            gmatInterpol_q = cmplx(0.0, 0.0)
+            do iMode = 1 , 3*fi%atoms%nat
+                do ispin = 1 , fi%input%jspins
+                    call wannier_matrixq_backward(gmatRealspace(iMode,ispin),survKpts,qsingle,gmatInterpol_q(:,:,:,:,ispin,iMode),mpi_comm=fmpi%mpi_comm)
+                end do !ispin
+            end do !iMode
+            call timestop("Matrix element interpolation")
+
             if (nSurv > 0) then
-                ! surviving k-points: k and k+q at E_F
-                allocate(survKpts(3, nSurv))
-                do ikpt = 1, nSurv
-                    survKpts(:, ikpt) = fermiKpts(:, kqKeptIdx(ikpt))
-                end do
-
-                ! interpolate the matrix element only for the surviving k-points, single q
-                call timestart("Matrix element interpolation")
-                allocate(gmatInterpol_q(num_wann, num_wann, nSurv, 1, fi%input%jspins, 3*fi%atoms%nat))
-                gmatInterpol_q = cmplx(0.0, 0.0)
-                do iMode = 1 , 3*fi%atoms%nat
-                    do ispin = 1 , fi%input%jspins
-                        call wannier_matrixq_backward(gmatRealspace(iMode,ispin),survKpts,qsingle,gmatInterpol_q(:,:,:,:,ispin,iMode))
-                    end do !ispin
-                end do !iMode
-                call timestop("Matrix element interpolation")
-
                 ! rotate the Wannier-gauge matrix element into the eigenbasis:
                 !   g_eig(k+q,k) = zmat^dagger(k+q) . g_wann(k+q,k) . zmat(k)
                 call timestart("Eigenbasis rotation")
@@ -554,7 +552,6 @@ CONTAINS
                         end do !iMode
                     end do !ikpt
                 end do !ispin
-                deallocate(gmatInterpol_q)
                 call timestop("Eigenbasis rotation")
 
                 allocate(wtkpt_line(nSurv))
@@ -565,8 +562,9 @@ CONTAINS
                 call timestop("Phonon linewidth construction")
 
                 deallocate(wtkpt_line)
-                deallocate(gmatEig, eigk, eigkq, survKpts)
+                deallocate(gmatEig, eigk, eigkq)
             end if
+            deallocate(gmatInterpol_q, survKpts)
             if (allocated(kqKeptIdx))  deallocate(kqKeptIdx)
             if (allocated(kqKeptKpts)) deallocate(kqKeptKpts)
 

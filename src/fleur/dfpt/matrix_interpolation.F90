@@ -23,9 +23,12 @@ module m_matrix_interpolation
 
     ! Carrier for the q/fine-k-independent part of the double-mesh Wannier
     ! interpolation (real-space tensor + Wigner-Seitz data).
+    ! matWannier is distributed over R_p: each rank holds the slice iRp_lo:iRp_hi.
     type t_wann_ft
         integer :: nwann
-        complex, allocatable :: matWannier(:,:,:,:)   ! nwann,nwann, 0:ws_k_nNZ-1 (R_e), 0:ws_q_nNZ-1 (R_p)
+        complex, allocatable :: matWannier(:,:,:,:)   ! nwann,nwann, 0:ws_k_nNZ-1 (R_e), iRp_lo:iRp_hi (R_p)
+        integer :: iRp_lo = 0, iRp_hi = -1
+        integer, allocatable :: Rp_bounds(:)          ! (0:nrank) rank r holds R_p in Rp_bounds(r):Rp_bounds(r+1)-1
         ! Wigner-Seitz vectors *_Rvecs(:,i), stored at index i-1
         integer :: ws_k_nNZ = 0, ws_q_nNZ = 0
         integer, allocatable :: ws_k_Rvecs(:,:)
@@ -145,7 +148,7 @@ contains
     subroutine wannier_matrixq_forward(fi,matElement,U_mat,kpts_coarse,qpts_coarse,ft,k_list,mpi_comm,iAtom)
 
         ! Build the real-space Wannier-gauge matWannier with plain Wigner-Seitz weights for R_e and atom-centred ones for R_p.
-        ! With k_list/mpi_comm, matElement holds only the k-points k_list and matWannier is summed over all ranks.
+        ! With k_list/mpi_comm, matElement holds only the k-points k_list; matWannier is summed over all ranks and split over R_p.
         ! With iAtom, R_p runs over the union of the per-atom lists and carries the weights of the displaced atom iAtom.
 
         type(t_fleurinput), intent(in)  :: fi
@@ -159,19 +162,30 @@ contains
         integer, optional,  intent(in)  :: iAtom                  ! atom displaced by this matrix element
 
         integer :: ikpt, nk_i, iqpt, ikqpt, iqR, jAtom, nAtom, iAtomW
-        integer :: nwann, nk_c, nq_c
+        integer :: nwann, nk_c, nq_c, nrank, irank, iOwner, jRank
         real,    allocatable :: shifts(:,:), weightShift(:,:)
         integer, allocatable :: kpt_list(:)
         complex, allocatable :: matRot(:,:)                       ! wannier-gauge block for one (k,q)
         complex, allocatable :: matRpK(:,:,:,:)                  ! after q->R_p FT (nwann,nwann, R_p, local k)
+        complex, allocatable :: matBlock(:,:,:,:)                ! partial sum of the R_p slice of one owner rank
         real :: bkqpt(3)
 #ifdef CPP_MPI
         integer :: ierr
+        complex :: dummyRecv(1)
 #endif
 
         nwann = size(U_mat, 2)
         nk_c  = kpts_coarse%nkpt
         nq_c  = qpts_coarse%nkptf
+
+        nrank = 1
+        irank = 0
+#ifdef CPP_MPI
+        if (present(mpi_comm)) then
+            call MPI_COMM_SIZE(mpi_comm, nrank, ierr)
+            call MPI_COMM_RANK(mpi_comm, irank, ierr)
+        end if
+#endif
 
         if (present(k_list)) then
             kpt_list = k_list
@@ -205,10 +219,15 @@ contains
         ft%ws_q_weight = weightShift(iAtomW,:)
         call timestop("Wigner-Seitz weights (k and q)")
 
+        allocate(ft%Rp_bounds(0:nrank))
+        do jRank = 0, nrank
+            ft%Rp_bounds(jRank) = (jRank*ft%ws_q_nNZ)/nrank
+        end do
+        ft%iRp_lo = ft%Rp_bounds(irank)
+        ft%iRp_hi = ft%Rp_bounds(irank+1) - 1
+
         allocate(matRot(nwann,nwann))
         allocate(matRpK(nwann,nwann, 0:ft%ws_q_nNZ-1, size(kpt_list)))
-        allocate(ft%matWannier(nwann,nwann, 0:ft%ws_k_nNZ-1, 0:ft%ws_q_nNZ-1))
-        ft%matWannier = cmplx(0.0,0.0)
 
         ! forward fourier transform ( k-space ---> Realspace ) onto the WS vectors
         ! fourier transform of the q-mesh --> R_p
@@ -230,41 +249,61 @@ contains
         end do !nk_i
         call timestop("Forward FT + Wannier gauge")
 
-        ! fourier transfrom k -> R_e, for each R_p grid point ----
-        call timestart("Forward FT")
-        do iqR = 0, ft%ws_q_nNZ-1
-            do nk_i = 1 , size(kpt_list)
-                call ft_ws_forward(ft%ws_k_nNZ, ft%ws_k_Rvecs, kpts_coarse%bk(:,kpt_list(nk_i)), matRpK(:,:,iqR,nk_i), ft%matWannier(:,:,:,iqR))
-            end do !nk_i
-            ft%matWannier(:,:,:,iqR) = ft%matWannier(:,:,:,iqR) / nk_c
-        end do
-        call timestop("Forward FT")
+        ! fourier transform k -> R_e, one R_p slice at a time, summed onto the rank owning the slice
+        do iOwner = 0, nrank-1
+            call timestart("Forward FT")
+            allocate(matBlock(nwann,nwann, 0:ft%ws_k_nNZ-1, ft%Rp_bounds(iOwner):ft%Rp_bounds(iOwner+1)-1))
+            matBlock = cmplx(0.0,0.0)
+            do iqR = ft%Rp_bounds(iOwner), ft%Rp_bounds(iOwner+1)-1
+                do nk_i = 1 , size(kpt_list)
+                    call ft_ws_forward(ft%ws_k_nNZ, ft%ws_k_Rvecs, kpts_coarse%bk(:,kpt_list(nk_i)), matRpK(:,:,iqR,nk_i), matBlock(:,:,:,iqR))
+                end do !nk_i
+            end do
+            matBlock = matBlock / nk_c
+            call timestop("Forward FT")
 
 #ifdef CPP_MPI
-        if (present(mpi_comm)) then
-            call timestart("Forward FT reduction")
-            call MPI_ALLREDUCE(MPI_IN_PLACE, ft%matWannier, size(ft%matWannier), MPI_DOUBLE_COMPLEX, MPI_SUM, mpi_comm, ierr)
-            call timestop("Forward FT reduction")
-        end if
+            if (nrank > 1) then
+                call timestart("Forward FT k reduction")
+                ! reduction of coarse k-points 
+                if (iOwner == irank) then
+                    call MPI_REDUCE(MPI_IN_PLACE, matBlock, size(matBlock), MPI_DOUBLE_COMPLEX, MPI_SUM, iOwner, mpi_comm, ierr)
+                else
+                    call MPI_REDUCE(matBlock, dummyRecv, size(matBlock), MPI_DOUBLE_COMPLEX, MPI_SUM, iOwner, mpi_comm, ierr)
+                end if
+                call timestop("Forward FT k reduction")
+            end if
 #endif
+            if (iOwner == irank) then
+                ! store R_p slice
+                call move_alloc(matBlock, ft%matWannier)
+            else
+                deallocate(matBlock)
+            end if
+        end do
 
     end subroutine wannier_matrixq_forward
 
-    subroutine wannier_matrixq_backward(ft,kpts_fine,qpts_fine,matInterpol)
+    subroutine wannier_matrixq_backward(ft,kpts_fine,qpts_fine,matInterpol,mpi_comm)
 
-        ! Backward Fourier transform of the precomputed real-space to fine k space
-    
+        ! Backward Fourier transform of the precomputed real-space to fine k space.
+        ! Collective over mpi_comm if matWannier is split over R_p; kpts_fine may differ between ranks.
 
         type(t_wann_ft), intent(in)    :: ft
         real,            intent(in)    :: kpts_fine(:,:)          ! fine k-mesh to interpolate onto
         real,            intent(in)    :: qpts_fine(:,:)          ! fine q-mesh to interpolate onto
         complex,         intent(inout) :: matInterpol(:,:,:,:)    ! interpolated matrix element (nwann,nwann,kpts,qpts)
+        integer, optional, intent(in)  :: mpi_comm
 
-        integer :: ik_fine, iq_fine, ikR, nk_fine, nq_fine
+        integer :: ik_fine, iq_fine, ikR, nk_fine, nq_fine, nRpLoc
         complex, allocatable :: matReQ(:,:,:)                  ! after R_p->q' FT (nwann,nwann, R_e)
+#ifdef CPP_MPI
+        integer :: ierr
+#endif
 
         nk_fine = size(kpts_fine, 2)
         nq_fine = size(qpts_fine, 2)
+        nRpLoc  = ft%iRp_hi - ft%iRp_lo + 1
 
         allocate(matReQ(ft%nwann,ft%nwann, 0:ft%ws_k_nNZ-1))
         matInterpol = cmplx(0.0, 0.0)
@@ -272,12 +311,21 @@ contains
         ! backwards fourier transform ( Realspace --> kspace )
         call timestart("Backward FT")
         do iq_fine = 1 , nq_fine
-            ! ---- stage 1: R_p -> q', for each R_e grid point ----
+            ! ---- stage 1: R_p -> q' over the local R_p slice, for each R_e grid point ----
             matReQ = cmplx(0.0,0.0)
-            do ikR = 0, ft%ws_k_nNZ-1
-                call ft_fcm_weight_packed(-1, ft%ws_q_nNZ, ft%ws_q_Rvecs, ft%ws_q_weight, qpts_fine(:,iq_fine), &
-                                          matReQ(:,:,ikR), ft%matWannier(:,:,ikR,:))
-            end do
+            if (nRpLoc > 0) then
+                do ikR = 0, ft%ws_k_nNZ-1
+                    call ft_fcm_weight_packed(-1, nRpLoc, ft%ws_q_Rvecs(:,ft%iRp_lo+1:ft%iRp_hi+1), ft%ws_q_weight(ft%iRp_lo+1:ft%iRp_hi+1), &
+                                              qpts_fine(:,iq_fine), matReQ(:,:,ikR), ft%matWannier(:,:,ikR,:))
+                end do
+            end if
+#ifdef CPP_MPI
+            if (size(ft%Rp_bounds) > 2) then
+                call timestart("Backward FT R_p reduction")
+                call MPI_ALLREDUCE(MPI_IN_PLACE, matReQ, size(matReQ), MPI_DOUBLE_COMPLEX, MPI_SUM, mpi_comm, ierr)
+                call timestop("Backward FT R_p reduction")
+            end if
+#endif
             ! ---- stage 2: R_e -> k' ----
             do ik_fine = 1 , nk_fine
                 call ft_fcm_weight_packed(-1, ft%ws_k_nNZ, ft%ws_k_Rvecs, ft%ws_k_weight, kpts_fine(:,ik_fine), &

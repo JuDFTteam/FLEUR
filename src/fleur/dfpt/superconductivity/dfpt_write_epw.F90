@@ -37,6 +37,9 @@ module m_dfpt_write_epw
    !! centers are written as zeros: they are read but unused by isotropic/standard
    !! anisotropic Eliashberg runs. (In the QE reference files crrw is itself zero.)
 
+#ifdef CPP_MPI
+   use mpi
+#endif
    use m_juDFT
    use m_constants
    use m_matrix_interpolation,  only: t_wann_ft
@@ -47,6 +50,7 @@ module m_dfpt_write_epw
    use m_types_fleurinput
    use m_types_kpts
    use m_types_misc
+   use m_types_mpi
    use m_types_sym
 
    implicit none
@@ -61,12 +65,13 @@ module m_dfpt_write_epw
 
 contains
 
-   subroutine write_epw_restart_files(fi, results, dynMats, U_full, gmatRealspace, qpts_dyn, sym_dyn)
-      !! Orchestrate writing all EPW restart files. Call on rank 0 only.
+   subroutine write_epw_restart_files(fmpi, fi, results, dynMats, U_full, gmatRealspace, qpts_dyn, sym_dyn)
+      !! Orchestrate writing all EPW restart files. Collective over fmpi%mpi_comm; rank 0 writes.
       !!
       !! qpts_dyn/sym_dyn describe the q mesh dynMats lives on: ft_dyn unfolds
       !! dynMats from qpts_dyn%bk onto qpts_dyn%bkf using sym_dyn, and
       !! qpts_dyn%nkpt3 sets the phonon Fourier box.
+      type(t_mpi),        intent(in) :: fmpi
       type(t_fleurinput), intent(in) :: fi
       type(t_results),    intent(in) :: results
       complex,            intent(in) :: dynMats(:,:,:)       ! (3nat,3nat,nq_coarse) mass-normalized D(q)
@@ -90,15 +95,23 @@ contains
       ispin   = 1
       prefix  = trim(adjustl(fi%dfpt%epw_prefix))
 
-      if (fi%input%jspins /= 1) &
-         call juDFT_warn("EPW restart export only writes spin channel 1 (jspins>1 not supported yet).", &
-                         calledby="write_epw_restart_files")
-
       ! Electron (R_e) and e-ph (R_g) WS lists come from the elph tensor, whose R_p
       ! axis (ws_q) belongs to the coarse phonon q mesh. The force constants (fcm)
       ! get their own WS list from qpts_dyn; EPW keeps the two phonon lists independent.
       nNZ_k = gmatRealspace(1,ispin)%ws_k_nNZ
       nNZ_g = gmatRealspace(1,ispin)%ws_q_nNZ
+
+      call epw_ws_order(gmatRealspace(1,ispin)%ws_k_Rvecs, ord_k)
+      call epw_ws_order(gmatRealspace(1,ispin)%ws_q_Rvecs, ord_g)
+
+      if (fmpi%irank /= 0) then
+         call write_epmatwp(fmpi, fi, gmatRealspace(:,ispin), nwann, nmodes, nNZ_k, nNZ_g, prefix, ord_k, ord_g)
+         return
+      end if
+
+      if (fi%input%jspins /= 1) &
+         call juDFT_warn("EPW restart export only writes spin channel 1 (jspins>1 not supported yet).", &
+                         calledby="write_epw_restart_files")
 
       ! --- electron Hamiltonian real space (R_e) ---
       call build_ham_wannier(fi, results, U_full, ispin, gmatRealspace(1,ispin), nwann, hamWannier)
@@ -106,9 +119,7 @@ contains
       ! --- force constants real space (R_q) on the coarse phonon q-mesh ---
       call build_fcm(fi, dynMats, nmodes, fcm, Rvecs_fcm, weightPair_fcm, nNZ_fcm, qpts_dyn, sym_dyn)
 
-      call epw_ws_order(gmatRealspace(1,ispin)%ws_k_Rvecs, ord_k)
       call epw_ws_order(-Rvecs_fcm, ord_fcm)
-      call epw_ws_order(gmatRealspace(1,ispin)%ws_q_Rvecs, ord_g)
 
       write (oUnit,'(/,a)') "Writing EPW (epwread) restart files:"
       write (oUnit,'(a,5(1x,i0))') "   nwann, nmodes, nNZ_k, nNZ_fcm, nNZ_g =", nwann, nmodes, nNZ_k, nNZ_fcm, nNZ_g
@@ -122,7 +133,7 @@ contains
       call write_vme_dme_fmt(nwann, nNZ_k)
       call write_wigner_fmt(fi, gmatRealspace(:,ispin), nwann, Rvecs_fcm, weightPair_fcm, nNZ_k, nNZ_fcm, nNZ_g, ord_k, ord_fcm, ord_g)
       call write_ukk_fmt(fi, prefix)
-      call write_epmatwp(fi, gmatRealspace(:,ispin), nwann, nmodes, nNZ_k, nNZ_g, prefix, ord_k, ord_g)
+      call write_epmatwp(fmpi, fi, gmatRealspace(:,ispin), nwann, nmodes, nNZ_k, nNZ_g, prefix, ord_k, ord_g)
 
       write (oUnit,'(a)') "   ... EPW restart files written."
 
@@ -433,34 +444,51 @@ contains
       close(iu)
    end subroutine write_ukk_fmt
 
-   subroutine write_epmatwp(fi, gmatSpin, nwann, nmodes, nNZ_k, nNZ_g, prefix, ord_k, ord_g)
+   subroutine write_epmatwp(fmpi, fi, gmatSpin, nwann, nmodes, nNZ_k, nNZ_g, prefix, ord_k, ord_g)
       !! <prefix>.epmatwp -- direct-access unformatted, one record per iRg,
       !! record = epmatwp(nwann,nwann,nNZ_k,nmodes) (EPW serial branch, io.f90:338-351).
-      !! Both R indices in EPW's order.
+      !! Both R indices in EPW's order. Collective: the rank owning R_g sends its record to rank 0, which writes.
+      type(t_mpi),        intent(in) :: fmpi
       type(t_fleurinput), intent(in) :: fi
       type(t_wann_ft),    intent(in) :: gmatSpin(:)             ! gmatRealspace(:,ispin), size 3*nat
       integer,            intent(in) :: nwann, nmodes, nNZ_k, nNZ_g
       character(len=*),   intent(in) :: prefix
       integer,            intent(in) :: ord_k(:), ord_g(:)
 
-      integer :: iu, iRg, imode, iRk, lrepmatw, direct_io_factor, unf_recl
+      integer :: iu, iRg, iRp, imode, lrepmatw, direct_io_factor, unf_recl, iOwner
       real    :: dummy
       complex, allocatable :: gmatRecord(:,:,:,:)
+#ifdef CPP_MPI
+      integer :: ierr
+#endif
 
       lrepmatw = 2 * nwann * nwann * nNZ_k * nmodes
       inquire(iolength=direct_io_factor) dummy
       unf_recl = direct_io_factor * lrepmatw
 
       allocate(gmatRecord(nwann,nwann,nNZ_k,nmodes))
-      open(newunit=iu, file=trim(prefix)//".epmatwp", status='replace', action='write', &
-           form='unformatted', access='direct', recl=unf_recl)
+      if (fmpi%irank == 0) open(newunit=iu, file=trim(prefix)//".epmatwp", status='replace', action='write', &
+                                form='unformatted', access='direct', recl=unf_recl)
       do iRg = 1, nNZ_g
-         do imode = 1, nmodes
-            gmatRecord(:,:,:,imode) = htr2ry * gmatSpin(imode)%matWannier(:,:,ord_k-1,ord_g(iRg)-1)
-         end do
-         write(iu, rec=iRg) gmatRecord
+         iRp = ord_g(iRg) - 1
+         iOwner = count(gmatSpin(1)%Rp_bounds(1:) <= iRp)
+         if (fmpi%irank == iOwner) then
+            do imode = 1, nmodes
+               gmatRecord(:,:,:,imode) = htr2ry * gmatSpin(imode)%matWannier(:,:,ord_k-1,iRp)
+            end do
+         end if
+#ifdef CPP_MPI
+         if (iOwner /= 0) then
+            if (fmpi%irank == iOwner) then
+               call MPI_SEND(gmatRecord, size(gmatRecord), MPI_DOUBLE_COMPLEX, 0, iRg, fmpi%mpi_comm, ierr)
+            else if (fmpi%irank == 0) then
+               call MPI_RECV(gmatRecord, size(gmatRecord), MPI_DOUBLE_COMPLEX, iOwner, iRg, fmpi%mpi_comm, MPI_STATUS_IGNORE, ierr)
+            end if
+         end if
+#endif
+         if (fmpi%irank == 0) write(iu, rec=iRg) gmatRecord
       end do
-      close(iu)
+      if (fmpi%irank == 0) close(iu)
    end subroutine write_epmatwp
 
 end module m_dfpt_write_epw
