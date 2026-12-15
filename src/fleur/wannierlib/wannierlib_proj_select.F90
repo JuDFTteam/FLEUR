@@ -31,6 +31,7 @@ MODULE m_wannierlib_proj_select
    USE m_juDFT
    USE m_constants, ONLY: hartree_to_ev_const, ImagUnit, oUnit
    USE m_intgr,     ONLY: intgr3
+   USE m_wannierlib_rho_hdf, ONLY: wl_rho_hdf_write
    USE m_types_atoms
    USE m_types_sym
    USE m_types_nococonv
@@ -609,12 +610,15 @@ CONTAINS
    !> live inside the spheres and whatever the interstitial carries is invisible
    !> to every candidate; and whether the sum was reduced, because on more than
    !> one rank an unreduced rho is a partial sum that looks like a result.
-   SUBROUTINE proj_select_report(this, unit)
+   SUBROUTINE proj_select_report(this, unit, matrix)
       CLASS(t_proj_select), INTENT(INOUT) :: this
       INTEGER, OPTIONAL,    INTENT(IN) :: unit
+      LOGICAL, OPTIONAL,    INTENT(IN) :: matrix
 
       CHARACTER(LEN=1), PARAMETER :: L_NAME(0:L_MAX_SEL) = ['s', 'p', 'd', 'f']
       INTEGER :: u, mu, iatom, lm, l, m, n_dead, n_live_l, ib, isp, mu2, m2, lm2
+      INTEGER, ALLOCATABLE :: c_atom(:), c_l(:), c_m(:), c_sp(:)
+      LOGICAL :: l_matrix
       REAL    :: tr, shell, sh_sp(2), sh_od, sh_gz
       COMPLEX :: bl(2, 2)
 
@@ -623,6 +627,8 @@ CONTAINS
       !> says, instead of on stdout where only a redirect would catch it.
       u = oUnit
       IF (PRESENT(unit)) u = unit
+      l_matrix = .FALSE.
+      IF (PRESENT(matrix)) l_matrix = matrix
       IF (.NOT. ALLOCATED(this%rho)) RETURN
 
       tr = 0.0
@@ -679,6 +685,43 @@ CONTAINS
          WRITE (u, '(a,i5,2x,a1,i3,f15.6,f13.4)') '    ', iatom, L_NAME(l), m, &
             REAL(this%rho(mu, mu)), MERGE(REAL(this%rho(mu, mu)) / tr, 0.0, tr > 0.0)
       END DO
+
+      !> rho itself, its spectrum and its eigenvectors, asked for by
+      !> <projections printMatrix="T"/>. The diagonal above says how much weight each
+      !> channel carries; only the off-diagonal says which channels the window mixes, and
+      !> the eigenvectors are built from exactly that -- so the three go out together, and
+      !> the file is enough to reproduce the selection without running anything again.
+      !>
+      !> It goes to densityMatrix.<spin>.hdf and NOT to the out.xml. The XML writer builds
+      !> each row in a CHARACTER(LEN=400) and spends 19 characters on every complex
+      !> element, which caps a row near 21 channels: one atom with lmax=3 fits, two atoms
+      !> overflow it, and the run then dies with SIGKILL and no message of its own.
+      IF (l_matrix) THEN
+         IF (.NOT. (ALLOCATED(this%ev) .AND. ALLOCATED(this%vec))) THEN
+            WRITE (u, '(/,a)') '    printMatrix: rho has not been diagonalised, nothing written'
+         ELSE
+            ALLOCATE (c_atom(this%n_chan), c_l(this%n_chan), c_m(this%n_chan), c_sp(this%n_chan))
+            DO mu = 1, this%n_chan
+               c_atom(mu) = chan_atom(mu, this%n_sp)
+               lm = chan_lm(mu, this%n_sp)
+               c_l(mu) = INT(SQRT(REAL(lm)))
+               c_m(mu) = lm - c_l(mu) * (c_l(mu) + 1)
+               !> 0 where the channels carry no spin, so a reader can tell that case from
+               !> a spinor's first component instead of guessing from n_sp.
+               c_sp(mu) = MERGE(chan_isp(mu, this%n_sp), 0, this%n_sp > 1)
+            END DO
+            CALL wl_rho_hdf_write(this%jspin, this%n_atom, this%n_chan, this%n_kpt, &
+                                  this%rho(1:this%n_chan, 1:this%n_chan), &
+                                  this%ev(1:this%n_chan), &
+                                  this%vec(1:this%n_chan, 1:this%n_chan), &
+                                  c_atom, c_l, c_m, c_sp, tr, this%w_sum, &
+                                  this%e_min, this%e_max, this%ef, this%l_allband)
+            DEALLOCATE (c_atom, c_l, c_m, c_sp)
+            WRITE (u, '(/,a,i0,a)') '    rho, its spectrum and its eigenvectors are in '// &
+               'densityMatrix.', MAX(this%jspin, 1), '.hdf'
+            WRITE (u, '(a)') '    rows and columns run in the order of the table above'
+         END IF
+      END IF
 
       !> The weight of a whole (atom, l) shell. This is the quantity one reads off an
       !> l-resolved DOS when picking orbitals: a shell goes in whole or not at all, so

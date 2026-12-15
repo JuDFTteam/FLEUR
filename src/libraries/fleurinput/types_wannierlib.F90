@@ -159,6 +159,13 @@ MODULE m_types_wannierlib
     !> channel combinations they are. With no list, the count comes from the frozen window.
     LOGICAL :: l_proj_from_rho = .FALSE.
 
+    !> <projections printMatrix="T"/>: write rho itself, its spectrum and its
+    !> eigenvectors to densityMatrix.<spin>.hdf. Only the off-diagonal says which
+    !> channels the window mixes, and that is what the eigenvectors are built from.
+    !> Off by default because it writes a file of its own, and because the count is
+    !> n_chan squared: 256 numbers on a one-atom d metal, 6400 on a five-atom oxide.
+    LOGICAL :: l_proj_print_matrix = .FALSE.
+
     !> Set when num_wann was taken from the frozen window instead of from a
     !> <wannierproj> list. Only then may the shells of rho revise it: a written
     !> list is the count the user asked for and stands. num_wann_floor keeps what
@@ -524,6 +531,7 @@ CONTAINS
 
     CALL mpi_bc(this%l_wannierize, rank, mpi_comm)
     CALL mpi_bc(this%l_proj_from_rho, rank, mpi_comm)
+    CALL mpi_bc(this%l_proj_print_matrix, rank, mpi_comm)
     CALL mpi_bc(this%l_num_wann_from_window, rank, mpi_comm)
     CALL mpi_bc(this%num_wann_floor, rank, mpi_comm)
     CALL mpi_bc(this%l_interpolation, rank, mpi_comm)
@@ -697,6 +705,8 @@ CONTAINS
         CALL juDFT_error('wannierlib: <projections from=".."> value not understood', &
                          hint='the only source implemented is from="rho"', &
                          calledby='read_xml_wannierlib')
+      this%l_proj_print_matrix = &
+        evaluateFirstBoolOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@printMatrix'))
     END IF
 
     xPathA = '/fleurInput/output/wannierlib/bands'

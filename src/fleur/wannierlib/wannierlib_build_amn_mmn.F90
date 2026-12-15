@@ -289,7 +289,7 @@ CONTAINS
          !> thread split, which moves rank 0's own eigenvectors by roundoff.
          IF (fmpi%irank == 0) THEN
             CALL sel%diagonalise()
-            CALL sel%report()
+            CALL sel%report(matrix=this%l_proj_print_matrix)
          END IF
          !> The same question, now of the FULL rho. num_wann was set before the run began,
          !> from a coarse sum over a stride of the mesh, and this is the first point at

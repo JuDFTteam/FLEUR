@@ -3932,6 +3932,7 @@ f is up to the frozen window alone, so a band outside it contributes EXACTLY zer
 On a spinor run the channels carry spin as well, so the hybrids are spin-orbitals like the states they project and the trial functions come out spin-mixed.</xsd:documentation>
       </xsd:annotation>
       <xsd:attribute default="rho" name="from" type="WannierlibProjSourceType" use="optional"/>
+      <xsd:attribute default="F" name="printMatrix" type="FleurBool" use="optional"/>
    </xsd:complexType>
 
    <xsd:complexType name="WannierlibOutputType">
