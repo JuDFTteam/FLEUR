@@ -340,13 +340,14 @@ contains
 
 
     subroutine dfpt_born_eff_charge_final(fi,born_eff_charge,born_eff_charge_contributions)
-
+        !! Imposes the acoustic sum rule on the BEC if requested and writes them to stdout, born_eff_charge and out.xml.
 
         type(t_fleurinput), intent(in)    :: fi
         complex, intent(inout)   :: born_eff_charge(:,:,:)
         complex, intent(inout)   :: born_eff_charge_contributions(:,:,:,:)
-        integer                  :: iDType,iDir, j 
-        complex                  :: dielten_iden(3,3) 
+        integer                  :: iDType,iDir, j
+        complex                  :: dielten_iden(3,3)
+        complex                  :: asr_sum(3,3)
         character(len=20)        :: atom_string
         character(len=20)        :: filename
         integer                  ::i, file_int
@@ -354,12 +355,23 @@ contains
 
 
         !born_eff_charge(:,:,:) = -born_eff_charge(:,:,:)
-        
+
+        if (fi%dfpt%l_sumrule_bec) then
+            asr_sum = sum(born_eff_charge, dim=1)
+            do iDType = 1, fi%atoms%ntype
+                born_eff_charge(iDType,:,:) = born_eff_charge(iDType,:,:) - asr_sum(:,:)/fi%atoms%ntype
+            end do
+        end if
+
         atom_string = 'atom No:'
 
         open( 111, file="born_eff_charge", status='replace', action='write', form='formatted')
         write(*,*) '-------------------------' 
-        write(*,*) "Born Effective Charge" 
+        if (fi%dfpt%l_sumrule_bec) then
+            write(*,*) "Born Effective Charge (with sum rule)"
+        else
+            write(*,*) "Born Effective Charge (without sum rule)"
+        end if
         do iDType = 1, fi%atoms%ntype
             !write(*, '(A,I4,1X,A)', ADVANCE='NO') atom_string, iDType,fi%atoms%speciesName(iDType)
             write(*,'(A,I4,1X,A)') atom_string, iDType,fi%atoms%speciesName(iDType)
@@ -376,11 +388,11 @@ contains
             end do
         end do
         close(111)
-        write(*,*) '-------------------------' 
+        write(*,*) '-------------------------'
 
         !save in out.xml
         CALL openXMLElementNoAttributes('DFPTEfield')
-        do iDType = 1, fi%atoms%ntype 
+        do iDType = 1, fi%atoms%ntype
             do iDir = 1,3
                 attributes = ''
                 WRITE(attributes(1),'(i0)') iDType

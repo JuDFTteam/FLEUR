@@ -676,8 +676,8 @@ WRITE (fileNum, 242) fr(1.0)
 441      FORMAT('         <phonon l_sumrule="', l1, '" startq="', i0, '" qptsListName="', a, '"/>')
          WRITE (fileNum, 441) dfpt%l_sumrule_scf, dfpt%startq, TRIM(ADJUSTL(kptsSelection(1)))
 
-443      FORMAT('         <efield l_efield_scr="', l1, '" qlim="', a, '"/>')
-         WRITE (fileNum, 443) dfpt%l_efield_scr, fr(dfpt%qlim)
+443      FORMAT('         <efield l_efield_scr="', l1, '" qlim="', a, '" l_sumrule_bec="', l1, '"/>')
+         WRITE (fileNum, 443) dfpt%l_efield_scr, fr(dfpt%qlim), dfpt%l_sumrule_bec
 
 444      FORMAT('         <interpolation l_band="', l1, '" l_dos="', l1, '" l_sumrule="', l1, &
                 '" l_bornhuang="', l1, '" l_polar="', l1, '" qptsListName="', a, '"/>')

@@ -4191,7 +4191,12 @@
          <xsd:annotation>
             <xsd:documentation>Q-vector magnitude limit.</xsd:documentation>
          </xsd:annotation>
-      </xsd:attribute>  
+      </xsd:attribute>
+      <xsd:attribute name="l_sumrule_bec" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Impose the acoustic sum rule on the Born effective charges.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
 
