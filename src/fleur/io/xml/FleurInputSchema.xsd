@@ -4404,6 +4404,21 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
                </xsd:annotation>
             </xsd:element>
          </xsd:all>
+      <xsd:attribute name="qptsListName" type="xsd:string" use="optional">
+               <xsd:annotation>
+                  <xsd:documentation>Name of the q-point list to use; overrides qVectors.</xsd:documentation>
+               </xsd:annotation>
+         </xsd:attribute>
+         <xsd:attribute name="startq" type="xsd:positiveInteger" use="optional">
+            <xsd:annotation>
+               <xsd:documentation>Starting q-point index for parallel calculations.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:attribute>
+         <xsd:attribute name="stopq" type="xsd:nonNegativeInteger" use="optional">
+            <xsd:annotation>
+               <xsd:documentation>Stopping q-point index for parallel calculations.</xsd:documentation>
+            </xsd:annotation>
+         </xsd:attribute>
    </xsd:complexType>
 
    <xsd:complexType name="DFPTEfieldType">

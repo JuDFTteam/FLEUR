@@ -302,6 +302,25 @@ CONTAINS
         ! bfield read-in
         this%qvec_bfield=xml%read_q_list('/fleurInput/output/dfpt/bfield/qVectors')
 
+        ! a named kPointList overrides the inline list
+         IF (xml%GetNumberOfNodes('/fleurInput/output/dfpt/bfield/@qptsListName') == 1) THEN
+          qptsListName = TRIM(ADJUSTL(xml%GetAttributeValue('/fleurInput/output/dfpt/bfield/@qptsListName')))
+          call read_kpts_list(xml, qptsListName, qpts_from_kpts)
+          IF (qpts_from_kpts%nkpt > 0) this%qvec_bfield = qpts_from_kpts%bk(:,:qpts_from_kpts%nkpt)
+         END IF
+
+        numberNodes = xml%GetNumberOfNodes('/fleurInput/output/dfpt/bfield/@startq')
+
+         IF (numberNodes == 1) THEN
+           this%startq  = evaluateFirstIntOnly(xml%GetAttributeValue('/fleurInput/output/dfpt/bfield/@startq'))
+         END IF
+
+        numberNodes = xml%GetNumberOfNodes('/fleurInput/output/dfpt/bfield/@stopq')
+
+         IF (numberNodes == 1) THEN
+           this%stopq  = evaluateFirstIntOnly(xml%GetAttributeValue('/fleurInput/output/dfpt/bfield/@stopq'))
+         END IF
+
         ! efield read-in
         numberNodes = xml%GetNumberOfNodes('/fleurInput/output/dfpt/efield')
 

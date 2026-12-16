@@ -157,9 +157,13 @@ module m_types_sternheimerJob
 
             this%l_bfield = .true. 
 
+            ! Optionally calculate only a part of the q list
+            q_start = fi%dfpt%startq
+            q_stop = merge(fi%dfpt%stopq,size(fi%dfpt%qvec_bfield,2),fi%dfpt%stopq/=0)
+
             ! One job per q point. The Zeeman field has no cartesian direction index;
             ! the field enters as a scalar (spin diagonal) perturbation.
-            jobSize = size(fi%dfpt%qvec_bfield,2)
+            jobSize = q_stop - q_start + 1
 
             allocate(this%iJobList(jobSize))
             allocate(this%iQList(jobSize))
@@ -172,7 +176,7 @@ module m_types_sternheimerJob
             this%needs_postprocessing(:) = .false.
             this%needs_eigen(:) = .true.
 
-            do iQ = 1 , jobSize
+            do iQ = q_start , q_stop
                 do iDir = 1 , 1 ! this can be kept for future expansion 
                     this%iJobList(iJob)   = iJob
                     this%iQList(iJob)     = iQ
