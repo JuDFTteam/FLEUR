@@ -23,7 +23,7 @@ MODULE m_types_dfpt
       LOGICAL :: l_dfpt    = .FALSE. ! Phonon calculation on/off
       REAL    :: eDiffcut  = 1e-5   ! Cutoff for energy differences
       REAL    :: fDiffcut  = 1e-7    ! Cutoff for occupation differences
-      REAL    :: qlim      = 1./100     ! qlim value
+      REAL    :: qlim      = 1./1000    ! qlim value
       REAL    :: gmaxzLocal   = 0.0  ! Local Gmaxz cutoff for film 
 
       LOGICAL :: l_intp = .FALSE.    ! Interpolate the q-set onto another one
