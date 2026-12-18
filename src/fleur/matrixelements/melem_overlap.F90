@@ -45,11 +45,18 @@ CONTAINS
    !> without its phase and the intermediate is not conjugated, since both operations
    !> are no-ops on real data, and the result is real: it is returned in the real part.
    SUBROUTINE melem_overlap_interstitial(stars, lapw_a, lapw_b, zmat_a, zmat_b, &
-                                         ioff_a, ioff_b, ovl)
+                                         ioff_a, ioff_b, jspin_a, jspin_b, ovl)
       TYPE(t_stars), INTENT(IN)  :: stars
       TYPE(t_lapw),  INTENT(IN)  :: lapw_a, lapw_b
       TYPE(t_mat),   INTENT(IN)  :: zmat_a, zmat_b
       INTEGER,       INTENT(IN)  :: ioff_a, ioff_b
+      !> Which of the two G sets each side is expanded in, the way melem_overlap_states
+      !> already takes them. They differ only under a spin spiral: types_lapw builds the
+      !> set of spin s by |G + k + (2s-3)/2 q| < Kmax, so with qss /= 0 the two carry
+      !> different vectors and different counts, and reading both from set 1 pairs each
+      !> plane wave with the wrong partner. Everywhere else the two sets are identical
+      !> and the index changes nothing.
+      INTEGER,       INTENT(IN)  :: jspin_a, jspin_b
       COMPLEX,       INTENT(OUT) :: ovl(:,:)
 
       COMPLEX, ALLOCATABLE :: stepf(:,:), zstep(:,:)
@@ -60,8 +67,8 @@ CONTAINS
       IF (zmat_a%l_real .NEQV. zmat_b%l_real) &
          CALL judft_bug("melem_overlap_interstitial: one side is real and the other complex")
 
-      nv_a = lapw_a%nv(1)
-      nv_b = lapw_b%nv(1)
+      nv_a = lapw_a%nv(jspin_a)
+      nv_b = lapw_b%nv(jspin_b)
       nb   = SIZE(ovl, 1)
 
       IF (zmat_a%l_real) THEN
@@ -74,9 +81,9 @@ CONTAINS
 
       DO i = 1, nv_a
          DO j = 1, nv_b
-            i1 = lapw_b%k1(j,1) - lapw_a%k1(i,1)
-            i2 = lapw_b%k2(j,1) - lapw_a%k2(i,1)
-            i3 = lapw_b%k3(j,1) - lapw_a%k3(i,1)
+            i1 = lapw_b%k1(j,jspin_b) - lapw_a%k1(i,jspin_a)
+            i2 = lapw_b%k2(j,jspin_b) - lapw_a%k2(i,jspin_a)
+            i3 = lapw_b%k3(j,jspin_b) - lapw_a%k3(i,jspin_a)
             in = stars%ig(i1, i2, i3)
             IF (in == 0) CYCLE
             theta = stars%rgphs(i1,i2,i3) * stars%ustep(in)

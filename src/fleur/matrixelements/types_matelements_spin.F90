@@ -41,6 +41,11 @@ MODULE m_types_matelements_spin
       TYPE(t_stars),    POINTER :: stars    => NULL()
       TYPE(t_lapw),     POINTER :: lapw     => NULL()
       TYPE(t_nococonv), POINTER :: nococonv => NULL()
+      !> Whether the two spin components are expanded in DIFFERENT G sets. Only a spin
+      !> spiral does that: types_lapw.F90:321 copies set 2 from set 1 when .NOT. l_ss,
+      !> and only when jspins == 2 -- so under SOC alone (jspins == 1, a stacked spinor
+      !> all the same) set 2 is never filled and must not be read.
+      LOGICAL :: l_ss = .FALSE.
       !> Only a film has a third region. They are pointers and not copies for the same
       !> reason the four above are, and l_film is what says they were handed over: a bulk
       !> caller leaves them out and the vacuum half is then simply not there.
@@ -83,6 +88,7 @@ CONTAINS
       this%stars    => stars
       this%lapw     => lapw
       this%nococonv => nococonv
+      this%l_ss = noco%l_ss
 
       !> All four or none: a film that is missing one of them would silently lose the
       !> vacuum half, which is exactly the failure this is meant to remove.
@@ -123,6 +129,7 @@ CONTAINS
       INTEGER :: nb, i, j, ntyp, iat, l, ll1, mm, lm, n_r, n_r2
       INTEGER :: js2, i1, j1
       INTEGER :: iu, id, off_u, off_d
+      INTEGER :: jsp_u, jsp_d
       LOGICAL :: l_rot
 
       IF (.NOT.ALLOCATED(this%mat)) &
@@ -147,11 +154,16 @@ CONTAINS
             CALL judft_bug("spin_calc_matrix_elements: one matrix holds a whole spinor, and the &
                            &layout of this k-point does not say so")
          iu = 1; id = 1; off_u = 0; off_d = this%layout%row_dn
+         !> Its own G set only under a spiral; otherwise set 2 is a copy of set 1 at
+         !> best and unfilled at worst, so the safe index for both is 1.
+         jsp_u = 1; jsp_d = MERGE(2, 1, this%l_ss)
       CASE (2)
          IF (this%layout%layout /= LAYOUT_CHANNELS) &
             CALL judft_bug("spin_calc_matrix_elements: two matrices are two spin channels, and the &
                            &layout of this k-point does not say so")
          iu = 1; id = 2; off_u = 0; off_d = 0
+         !> Two channels are a collinear run: one G set, used by both.
+         jsp_u = 1; jsp_d = 1
       CASE DEFAULT
          CALL judft_bug("spin_calc_matrix_elements: the state arrives either as one spinor or as &
                         &two channels")
@@ -160,13 +172,13 @@ CONTAINS
       ! ---- interstitial, one call per spin block ----
       ALLOCATE(oi(nb, nb, 2, 2))
       CALL melem_overlap_interstitial(this%stars, this%lapw, this%lapw, zmat(iu), zmat(iu), &
-                                      off_u, off_u, oi(:,:,1,1))
+                                      off_u, off_u, jsp_u, jsp_u, oi(:,:,1,1))
       CALL melem_overlap_interstitial(this%stars, this%lapw, this%lapw, zmat(id), zmat(id), &
-                                      off_d, off_d, oi(:,:,2,2))
+                                      off_d, off_d, jsp_d, jsp_d, oi(:,:,2,2))
       CALL melem_overlap_interstitial(this%stars, this%lapw, this%lapw, zmat(iu), zmat(id), &
-                                      off_u, off_d, oi(:,:,1,2))
+                                      off_u, off_d, jsp_u, jsp_d, oi(:,:,1,2))
       CALL melem_overlap_interstitial(this%stars, this%lapw, this%lapw, zmat(id), zmat(iu), &
-                                      off_d, off_u, oi(:,:,2,1))
+                                      off_d, off_u, jsp_d, jsp_u, oi(:,:,2,1))
       DO j1 = 1, 2
          DO i1 = 1, 2
             this%mat(i1,j1)%data_c(:,:) = this%mat(i1,j1)%data_c(:,:) + oi(:,:,i1,j1)
