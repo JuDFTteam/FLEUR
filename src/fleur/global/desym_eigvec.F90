@@ -4,9 +4,14 @@
 ! of the MIT license as expressed in the LICENSE file in more detail.
 !--------------------------------------------------------------------------------
 module m_desym_eigvec
+#ifdef CPP_MPI
+   use mpi
+#endif
    use m_juDFT
    use m_constants
    use m_eig66_io
+   use m_eigen, only: eigen
+   use m_fermie, only: fermie
    use m_genMTBasis
    use m_trafo, only: waveftrafo_gen_zmat, waveftrafo_gen_cmt
    use m_types_abc
@@ -15,6 +20,9 @@ module m_desym_eigvec
    use m_types_desym_map
    use m_types_enpara
    use m_types_fleurinput
+   use m_types_forcetheo
+   use m_types_hub1data
+   use m_types_hybdat
    use m_types_hybinp
    use m_types_input
    use m_types_lapw
@@ -26,13 +34,86 @@ module m_desym_eigvec
    use m_types_nococonv
    use m_types_potden
    use m_types_radfun
+   use m_types_sphhar
+   use m_types_stars
    use m_types_sym
    use m_types_usdus
+   use m_types_xcpot
    implicit none
    private
-   public :: desym_eigvec
+   public :: desym_eigvec, desym_diag, desym_rotation_safe
 
 contains
+
+   subroutine desym_diag(fi, results, fmpi_nosym, fi_nosym, stars_nosym, sphhar_nosym, xcpot, forcetheo, hybdat, &
+                         enpara_nosym, nococonv_nosym, map, rho_nosym, vTot_nosym, vxc_nosym, eig_id_nosym, results_nosym)
+      !! Eigenvectors on the full k-mesh of the setup without symmetry, from its own Hamiltonian (eig_id_nosym).
+      type(t_fleurinput), intent(in)    :: fi, fi_nosym
+      type(t_results),    intent(in)    :: results
+      type(t_mpi),        intent(in)    :: fmpi_nosym
+      type(t_stars),      intent(in)    :: stars_nosym
+      type(t_sphhar),     intent(in)    :: sphhar_nosym
+      class(t_xcpot),     intent(in)    :: xcpot
+      class(t_forcetheo), intent(in)    :: forcetheo
+      type(t_hybdat),     intent(inout) :: hybdat
+      type(t_enpara),     intent(inout) :: enpara_nosym
+      type(t_nococonv),   intent(in)    :: nococonv_nosym
+      type(t_desym_map),  intent(in)    :: map
+      type(t_potden),     intent(in)    :: rho_nosym, vTot_nosym, vxc_nosym
+      integer,            intent(out)   :: eig_id_nosym
+      type(t_results),    intent(out)   :: results_nosym
+
+      type(t_hub1data) :: hub1data
+#ifdef CPP_MPI
+      integer :: ierr
+#endif
+
+      call timestart("desym_diag")
+
+      call desym_results(fi, fi_nosym, map, results, results_nosym)
+
+      eig_id_nosym = open_eig(fmpi_nosym%mpi_comm, lapw_dim_nbasfcn, fi_nosym%input%neig, fi_nosym%kpts%nkpt, fi_nosym%input%jspins, &
+                              fi_nosym%noco%l_noco, .not.fi_nosym%input%eig66(1), fi_nosym%input%l_real, fi_nosym%noco%l_soc, &
+                              fi_nosym%input%eig66(1), .false., fmpi_nosym%n_size)
+
+      call eigen(fi_nosym, fmpi_nosym, stars_nosym, sphhar_nosym, xcpot, forcetheo, enpara_nosym, nococonv_nosym, &
+                 hybdat, 1, eig_id_nosym, results_nosym, rho_nosym, vTot_nosym, vxc_nosym, hub1data)
+
+      call fermie(eig_id_nosym, fmpi_nosym, fi_nosym%kpts, fi_nosym%input, fi_nosym%noco, enpara_nosym%epara_min, fi_nosym%cell, results_nosym)
+#ifdef CPP_MPI
+      call MPI_BCAST(results_nosym%ef, 1, MPI_DOUBLE_PRECISION, 0, fmpi_nosym%mpi_comm, ierr)
+      call MPI_BCAST(results_nosym%w_iks, size(results_nosym%w_iks), MPI_DOUBLE_PRECISION, 0, fmpi_nosym%mpi_comm, ierr)
+#endif
+
+      call timestop("desym_diag")
+
+   end subroutine desym_diag
+
+   logical function desym_rotation_safe(fi)
+      !! False if desym_eigvec would give wrong eigenvectors for this input.
+      type(t_fleurinput), intent(in) :: fi
+
+      integer :: iatom, ik
+
+      desym_rotation_safe = .false.
+      if (fi%noco%l_noco .or. fi%noco%l_soc) return
+
+      ! The inversion-partner shortcut of calc_abc assumes tau_j = -tau_i
+      if (allocated(fi%sym%invsat)) then
+         do iatom = 1, fi%atoms%nat
+            if (fi%sym%invsat(iatom) /= 1) cycle
+            if (any(nint(fi%atoms%taual(:, iatom) + fi%atoms%taual(:, fi%sym%invsatnr(iatom))) /= 0)) return
+         end do
+      end if
+
+      ! waveftrafo_gen_zmat assumes the parent k-points in [0,1)
+      do ik = 1, fi%kpts%nkpt
+         if (any(abs(fi%kpts%bk(:, ik) - fi%kpts%to_first_bz(fi%kpts%bk(:, ik))) > 1e-8)) return
+      end do
+
+      desym_rotation_safe = .true.
+
+   end function desym_rotation_safe
 
    subroutine desym_eigvec(fi, enpara, nococonv, vTot, eig_id, results, &
                            fmpi_nosym, fi_nosym, enpara_nosym, nococonv_nosym, vTot_nosym, map, &
