@@ -296,6 +296,15 @@ MODULE m_types_wannierlib
     !> One entry per <wannierproj> as read, and one per Wannier function after init has
     !> expanded them over the atoms of each species.
     TYPE(t_wannierlib_proj), ALLOCATABLE :: proj(:)
+
+    !> Where each Wannier function is expected to sit, FRACTIONAL and in the order of the
+    !> amn columns. Wannier90 takes its guiding centres from the sites in the projections
+    !> BLOCK of a .win, and library mode never reads one: w90_set_option carries no
+    !> overload for a block of text, so proj there stays unallocated and
+    !> guiding_centres%centres with it. Asking for the centres then reads an unallocated
+    !> array in wannierise.F90:422 -- SIGSEGV with ifx, silent garbage with gfortran, and
+    !> no message either way. Filled here instead, handed over by assignment in run_w90.
+    REAL, ALLOCATABLE :: guide_centre_frac(:, :)   ! (3, num_wann)
   CONTAINS
     PROCEDURE :: init => init_wannierlib
     PROCEDURE :: read_xml => read_xml_wannierlib
@@ -424,6 +433,19 @@ CONTAINS
     CALL move_alloc(new_proj, this%proj)
 
     this%num_wann = nnew
+
+    !> One centre per Wannier function, in the order the amn columns are built in. taual
+    !> is already fractional, which is the frame Wannier90 stores its centres in and
+    !> converts out of itself. The rho route has no typed list and fills this elsewhere.
+    IF (ALLOCATED(this%guide_centre_frac)) DEALLOCATE(this%guide_centre_frac)
+    ALLOCATE(this%guide_centre_frac(3, nnew))
+    DO j = 1, nnew
+      !> proj%atom is the atom's index WITHIN its type, and taual is indexed globally:
+      !> firstAtom turns one into the other. Without it every centre of a one-atom
+      !> species lands on atom 1 -- measured on ZnS, where all nine came out on the Zn.
+      this%guide_centre_frac(:, j) = &
+        atoms%taual(:, atoms%firstAtom(this%proj(j)%ntype) + this%proj(j)%atom - 1)
+    END DO
 
     IF (this%min_band == 0) THEN
       IF (noco%l_noco .OR. noco%l_soc) THEN
@@ -620,6 +642,7 @@ CONTAINS
     CALL mpi_bc(this%conv_noise_num, rank, mpi_comm)
     CALL mpi_bc(this%higher_order_n, rank, mpi_comm)
     CALL mpi_bc(this%kmesh_tol, rank, mpi_comm)
+    CALL mpi_bc(this%guide_centre_frac, rank, mpi_comm)
     !> An array of a derived type does not go through the generic mpi_bc, which sizes the
     !> receivers from the message itself. The count travels first, then each record field by
     !> field -- the shape t_atoms uses for lda_u.

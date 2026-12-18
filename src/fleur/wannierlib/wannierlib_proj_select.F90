@@ -862,11 +862,17 @@ CONTAINS
    !> believing the rest: a function spread evenly over two atoms belongs to neither and
    !> a per-atom decomposition of it means nothing. A <wannierproj> list cannot report
    !> this, because there the atom is stated rather than measured.
-   SUBROUTINE proj_select_atom_share(this, n_want, nw_atom, worst)
+   SUBROUTINE proj_select_atom_share(this, n_want, nw_atom, worst, wf_atom)
       CLASS(t_proj_select),  INTENT(IN)  :: this
       INTEGER,               INTENT(IN)  :: n_want
       INTEGER, ALLOCATABLE,  INTENT(OUT) :: nw_atom(:)   !! (n_atom) functions per atom
       REAL,                  INTENT(OUT) :: worst        !! smallest winning share, 0..1
+      !> (n_want) which atom carries each function, in the order of the columns. The
+      !> routine picks it anyway to do the counting; asking for it here keeps the one
+      !> measurement instead of repeating it where the guiding centres are built.
+      !> Sized by the caller: an allocatable optional argument gives ifx 2026.1.0 an
+      !> internal compiler error here (Ref module: ffe_axpnd.c).
+      INTEGER,               INTENT(OUT) :: wf_atom(:)
 
       REAL, ALLOCATABLE :: wat(:)
       INTEGER :: n_at, iw, iatom, mu, ia_best
@@ -879,6 +885,10 @@ CONTAINS
       IF (n_want < 1 .OR. n_want > SIZE(this%vec, 2)) &
          CALL juDFT_error("wannierlib: asked which atoms carry more functions than the "// &
                           "selector has", calledby="proj_select_atom_share")
+
+      IF (SIZE(wf_atom) < n_want) &
+         CALL juDFT_error("wannierlib: the atom-share output is too small for the "// &
+                          "functions asked for", calledby="proj_select_atom_share")
 
       n_at = this%n_atom
       ALLOCATE (nw_atom(n_at), source=0)
@@ -899,6 +909,7 @@ CONTAINS
             CALL juDFT_error("wannierlib: a trial function has no weight anywhere", &
                              calledby="proj_select_atom_share")
          ia_best = MAXLOC(wat, DIM=1)
+         wf_atom(iw) = ia_best
          nw_atom(ia_best) = nw_atom(ia_best) + 1
          worst = MIN(worst, wat(ia_best) / tot)
       END DO

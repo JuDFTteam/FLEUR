@@ -127,6 +127,8 @@ CONTAINS
       REAL    :: soc_resid
       COMPLEX, ALLOCATABLE :: amn(:, :, :)
       INTEGER, ALLOCATABLE :: nw_atom(:)   !> filled only when rho measured it
+      REAL, ALLOCATABLE :: guide_frac(:, :) !> idem: the centres, when rho measured them
+      INTEGER :: iwf_rep
       COMPLEX, ALLOCATABLE :: mmn(:, :, :, :)
       COMPLEX, ALLOCATABLE :: mmn_full(:, :, :, :)
       !> A copy of the settings, because the energy windows may be left out of the input and
@@ -293,7 +295,7 @@ CONTAINS
                                        noco, nococonv, stars, enpara, fmpi, vtot, eig_id, &
                                        radfun, distk, kdiff, nntot_w90, jspin, &
                                        l_wannierlib_spinors, amn, mmn, vacuum, results%ef, &
-                                       nw_atom)
+                                       nw_atom, guide_frac)
 
          !> Carry the measurement to the export layer, which otherwise has only the
          !> <wannierproj> list to count atoms from. ACCUMULATED over the spin loop,
@@ -309,6 +311,29 @@ CONTAINS
                                 'number of atoms', calledby='wannierlib_main')
             END IF
             wl%nw_atom = wl%nw_atom + nw_atom
+         END IF
+
+         !> The guiding centres rho measured, for this channel. ASSIGNED and not
+         !> accumulated, unlike the count above: the centres are one per Wannier
+         !> function and the channels disagree on where the functions sit, so what
+         !> run_w90 needs below is this channel's own set. Unallocated on the typed-list
+         !> route, where init_wannierlib already filled the field from <wannierproj>.
+         IF (ALLOCATED(guide_frac)) THEN
+            IF (ALLOCATED(wl%guide_centre_frac)) DEALLOCATE (wl%guide_centre_frac)
+            ALLOCATE (wl%guide_centre_frac(3, SIZE(guide_frac, 2)))
+            wl%guide_centre_frac = guide_frac
+            DEALLOCATE (guide_frac)
+         END IF
+
+         !> What was handed over, so a run says where it was steered. Three lines in the
+         !> file beats inferring it from a spread that may not have moved.
+         IF (fmpi%irank == 0 .AND. wl%guiding_centres .AND. &
+             ALLOCATED(wl%guide_centre_frac)) THEN
+            WRITE (oUnit, '(/,a)') '  wannierlib: guiding centres handed to Wannier90 (fractional)'
+            DO iwf_rep = 1, SIZE(wl%guide_centre_frac, 2)
+               WRITE (oUnit, '(a,i4,a,3f12.6)') '    WF ', iwf_rep, ' : ', &
+                  wl%guide_centre_frac(:, iwf_rep)
+            END DO
          END IF
 
          ! amn was filled only on each rank's distk slice (zeros elsewhere) -> sum to the full set

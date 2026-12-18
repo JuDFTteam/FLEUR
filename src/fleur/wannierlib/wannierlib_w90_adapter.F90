@@ -448,6 +448,32 @@ CONTAINS
     !> handed. Every rank calls it -- the writer gathers the distributed matrices itself.
     IF (this%export%w90) CALL wannierlib_write_chkpt('postdis')
 
+    !> The guiding centres, handed over by assignment for the same reason the seedname
+    !> above is: w90_input_setopt has run already and empties the option store on its way
+    !> out. They could not travel as an option in any case -- Wannier90 derives them from
+    !> the sites in the projections BLOCK of a .win and w90_set_option has no overload to
+    !> carry a block -- so in library mode centres stays unallocated and the read at
+    !> wannierise.F90:422, inside IF (guiding_centres%enable), runs off the end of it.
+    !>
+    !> Measured on Khao's bcc Fe, 9 WF of 14 bands, changing nothing but the flag: with
+    !> ifx on JURECA rc=139 and Signal 11 before the first spin channel finished; with
+    !> gfortran here no crash at all and Omega moved in its fifth digit. The silent one is
+    !> the worse of the two, which is why this is a hard error and not a warning.
+    IF (this%guiding_centres) THEN
+      IF (.NOT. ALLOCATED(this%guide_centre_frac)) &
+        CALL juDFT_error('wannierlib: guidingCentres has no centres to guide towards', &
+                         hint='the centres are the sites of the trial orbitals. Give a '// &
+                              '<wannierproj> list, or drop guidingCentres from '// &
+                              '<wannierization>.', calledby='run_w90')
+      IF (SIZE(this%guide_centre_frac, 2) /= this%num_wann) &
+        CALL juDFT_error('wannierlib: one guiding centre per Wannier function is needed', &
+                         calledby='run_w90')
+      IF (ALLOCATED(wannierlib_w90main%wann_control%guiding_centres%centres)) &
+        DEALLOCATE(wannierlib_w90main%wann_control%guiding_centres%centres)
+      ALLOCATE(wannierlib_w90main%wann_control%guiding_centres%centres(3, this%num_wann))
+      wannierlib_w90main%wann_control%guiding_centres%centres = this%guide_centre_frac
+    END IF
+
     CALL w90_wannierise(wannierlib_w90main, oUnit, oUnit, ierr)
     IF (ierr /= 0) CALL juDFT_error('w90_wannierise failed in wannierlib adapter', calledby='run_w90')
 

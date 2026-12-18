@@ -57,7 +57,7 @@ CONTAINS
    SUBROUTINE wannierlib_build_amn_mmn(this, manifold, bmesh, atoms, cell, input, kpts, sym, &
                                        noco, nococonv, stars, enpara, fmpi, vtot, eig_id, &
                                        radfun, distk, kdiff, nntot_w90, jspin, &
-                                       l_wannierlib_spinors, amn, mmn, vacuum, ef, nw_atom)
+                                       l_wannierlib_spinors, amn, mmn, vacuum, ef, nw_atom, guide_frac)
       TYPE(t_wannierlib_wannierize), INTENT(IN) :: this
       TYPE(t_wgauge_manifold), INTENT(IN) :: manifold
       TYPE(t_wgauge_bmesh),    INTENT(IN) :: bmesh
@@ -78,6 +78,10 @@ CONTAINS
       !> (n_atom) how many Wannier functions rho puts on each atom. Left unallocated
       !> unless the projections came from rho: then nobody measured it.
       INTEGER, ALLOCATABLE, INTENT(OUT) :: nw_atom(:)
+      !> (3, num_wann) where each function sits, FRACTIONAL, for Wannier90's guiding
+      !> centres. Left unallocated on the typed-list route, which knows its centres from
+      !> the sites in <wannierproj> and fills them in init_wannierlib instead.
+      REAL,    ALLOCATABLE, INTENT(OUT) :: guide_frac(:, :)
       TYPE(t_radfun),   INTENT(IN) :: radfun(:)
       INTEGER, INTENT(IN) :: distk(:)          !> (nkptf) owning rank of each k
       REAL,    INTENT(IN) :: kdiff(:, :)
@@ -99,6 +103,8 @@ CONTAINS
       TYPE(t_spinor_layout) :: layout_chk
       LOGICAL :: l_chk
       TYPE(t_proj_select)  :: sel
+      INTEGER, ALLOCATABLE :: wf_atom_gc(:)
+      INTEGER :: iwf_gc
       COMPLEX, ALLOCATABLE :: c_sel(:, :)
       REAL,    ALLOCATABLE :: eig_sel(:)
       LOGICAL :: l_sel, l_derive
@@ -324,7 +330,15 @@ CONTAINS
             v_sel = sel%trial(this%num_wann)
             !> Which atom each of those functions sits on, for the consumers that ask
             !> per atom. Measured here rather than stated, so it also says how firmly.
-            CALL sel%atom_share(this%num_wann, nw_atom, share_worst)
+            ALLOCATE (wf_atom_gc(this%num_wann), source=0)
+            CALL sel%atom_share(this%num_wann, nw_atom, share_worst, wf_atom=wf_atom_gc)
+            !> The same assignment, kept per function instead of counted per atom: the
+            !> guiding centre of a function derived from rho is the site of the atom
+            !> carrying most of its weight. taual is already fractional.
+            ALLOCATE (guide_frac(3, this%num_wann))
+            DO iwf_gc = 1, this%num_wann
+               guide_frac(:, iwf_gc) = atoms%taual(:, wf_atom_gc(iwf_gc))
+            END DO
             IF (fmpi%irank == 0) THEN
                WRITE (oUnit, '(/,a)') '  wannierlib: Wannier functions per atom, from rho'
                WRITE (oUnit, '(a,24i4)') '    per atom                 : ', nw_atom
