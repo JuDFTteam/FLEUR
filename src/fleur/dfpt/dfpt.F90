@@ -47,6 +47,7 @@ MODULE m_dfpt
 CONTAINS
    subroutine dfpt(fi, sphhar, stars, nococonv, qpts, fmpi, results, enpara, rho, vTot, vxc, eig_id, xcpot, hybdat, mpdata, forcetheo)
       !! DFPT driver. A symmetric ground state is desymmetrized in memory and the DFPT kernel runs on the setup without symmetry.
+      !! The eigenvectors are rotated from an IBZ list where that is safe, otherwise H is diagonalized without symmetry.
       type(t_mpi),        intent(in)    :: fmpi
       type(t_fleurinput), intent(in)    :: fi
       type(t_sphhar),     intent(in)    :: sphhar
@@ -86,8 +87,16 @@ CONTAINS
       call desym_potden(fi, stars, sphhar, fi_nosym, stars_nosym, sphhar_nosym, map, rho, rho_nosym)
       call desym_potden(fi, stars, sphhar, fi_nosym, stars_nosym, sphhar_nosym, map, vTot, vTot_nosym)
       call desym_potden(fi, stars, sphhar, fi_nosym, stars_nosym, sphhar_nosym, map, vxc, vxc_nosym)
-      call desym_eigvec(fi, enpara, nococonv, vTot, eig_id, results, fmpi_nosym, fi_nosym, enpara_nosym, nococonv_nosym, vTot_nosym, &
-                        map, eig_id_nosym, results_nosym)
+      ! Rotate only from an IBZ list; a full list gives no savings
+      if (fi%kpts%nkpt /= fi%kpts%nkptf .and. desym_rotation_safe(fi)) then
+         call juDFT_warn("Rotating the IBZ eigenvectors for DFPT is not validated and may give wrong results.", calledby="dfpt", &
+                         hint="Use a full k-mesh, then H is diagonalized without symmetry.")
+         call desym_eigvec(fi, enpara, nococonv, vTot, eig_id, results, fmpi_nosym, fi_nosym, enpara_nosym, nococonv_nosym, vTot_nosym, &
+                           map, eig_id_nosym, results_nosym)
+      else
+         call desym_diag(fi, results, fmpi_nosym, fi_nosym, stars_nosym, sphhar_nosym, xcpot, forcetheo, hybdat, &
+                         enpara_nosym, nococonv_nosym, map, rho_nosym, vTot_nosym, vxc_nosym, eig_id_nosym, results_nosym)
+      end if
       call timestop("desymmetrization")
 
       call dfpt_main(fi_nosym, sphhar_nosym, stars_nosym, nococonv_nosym, fi_nosym%kpts, fmpi_nosym, results_nosym, enpara_nosym, &
