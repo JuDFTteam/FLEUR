@@ -175,13 +175,25 @@ CONTAINS
                     CALL timestop("SOC gather")
 
                     !Angular and radial contraction matrix, rows (m1,jcof), columns (m,icof)
+                    !> WORKAROUND for the rso below, which is symmetrised. Take the plain
+                    !> rso(icof,jcof,n,l,i1,j1) back once spnorb returns a symmetric rso; see
+                    !> the FLEUR issue. rso is not symmetric under the joint swap of the radial
+                    !> and the spin pair, although both entries are quadratures of the SAME
+                    !> integral: the radial SOC operator is real, so <u_up|(1/r)dV/dr|u_dn>
+                    !> equals <u_dn|(1/r)dV/dr|u_up> exactly. Measured on a row of Fe atoms in
+                    !> film geometry: the diagonal blocks of rso agree to machine zero while
+                    !> the cross blocks differ by 2.0e-05 relative, and that lands unchanged in
+                    !> |H_so - H_so^dagger|/max|H_so|, leaving the hermiticity invariant
+                    !> permanently red. Averaging the two is exact for exact quadrature.
                     DO icof = 1,nrl
                        DO m = -l,l
                           c2 = (m+l+1) + nl*(icof-1)
                           DO jcof = 1,nrl
                              DO m1 = -l,l
                                 c1 = (m1+l+1) + nl*(jcof-1)
-                                mm(c1,c2) = this%rsoc%soangl(l,m1,j1,l,m,i1) * this%rsoc%rso(icof,jcof,n,l,i1,j1)
+                                mm(c1,c2) = this%rsoc%soangl(l,m1,j1,l,m,i1) &
+                                            * 0.5 * (this%rsoc%rso(icof,jcof,n,l,i1,j1) &
+                                                   + this%rsoc%rso(jcof,icof,n,l,j1,i1))
                              ENDDO
                           ENDDO
                        ENDDO
