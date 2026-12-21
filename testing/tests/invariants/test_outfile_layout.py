@@ -73,7 +73,9 @@ def test_verbosity_levels(execute_fleur):
         res = execute_fleur(BASE, cmdline_param=["-warn_only", "-verbose", level],
                             rm_files=["."], mpi_procs=1)
         texts[level] = read_out(res)
-        sizes[level] = len(texts[level].splitlines())
+        # the timer report at the end varies in length between runs
+        body = texts[level].split("Total execution time")[0]
+        sizes[level] = len(body.splitlines())
 
     assert sizes["minimal"] <= sizes["normal"] < sizes["debug"], sizes
     assert "multiplication table" not in texts["normal"]
