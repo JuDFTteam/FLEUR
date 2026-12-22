@@ -70,7 +70,12 @@ MODULE m_types_wannierlib
     !> Not a consumer but a fact about the run: the b-shells and the neighbour topology,
     !> fixed before any gauge exists and shared by everything built from them.
     LOGICAL :: bmesh = .FALSE.   ! <export bmesh="T"/>:          WF<spin>_bmesh.hdf
-    LOGICAL :: orbitrans = .FALSE. ! <export orbitrans="T"/>:    input/, renamed, + four structural
+    LOGICAL :: orbitrans = .FALSE. ! <export orbitrans="T"/>:    input/, renamed, + kpts
+    !> Two Wannier90 layouts of what a run already holds, under the names that community
+    !> writes them: a reader that knows wannier90.x needs no translation table for either.
+    !> Opt-in because neither is free -- the tb file repeats H(R) and A(R) in one place.
+    LOGICAL :: tb = .FALSE.      ! <export writeTb="T"/>:       WF<spin>_tb.dat
+    LOGICAL :: xyz = .FALSE.     ! <export writeXyz="T"/>:      WF<spin>_centres.xyz
     LOGICAL :: juwip = .FALSE.   ! <export juwip="T"/>:         w90files/, names unchanged
     !> The field keeps the content as its name and the attribute names the consumer, as
     !> w90 does for wannier90.
@@ -596,6 +601,8 @@ CONTAINS
     CALL mpi_bc(this%export%w90, rank, mpi_comm)
     CALL mpi_bc(this%export%orbitrans, rank, mpi_comm)
     CALL mpi_bc(this%export%juwip, rank, mpi_comm)
+    CALL mpi_bc(this%export%tb, rank, mpi_comm)
+    CALL mpi_bc(this%export%xyz, rank, mpi_comm)
     CALL mpi_bc(this%export%plot, rank, mpi_comm)
     CALL mpi_bc(rank, mpi_comm, this%export%plot_grid)
     CALL mpi_bc(rank, mpi_comm, this%export%plot_cells)
@@ -1025,6 +1032,20 @@ CONTAINS
       this%export%bmesh     = export_flag(xml, xPathA, 'bmesh')
       this%export%orbitrans = export_flag(xml, xPathA, 'orbitrans')
       this%export%juwip     = export_flag(xml, xPathA, 'juwip')
+      this%export%tb        = export_flag(xml, xPathA, 'writeTb')
+      this%export%xyz       = export_flag(xml, xPathA, 'writeXyz')
+
+      !> One file holding two operators needs both of them computed, and the only place
+      !> they are both in memory is the position pass. Asked for without them, the run
+      !> would reach that point, find no H(R) and die an hour in; the schema already
+      !> promises this is refused, so it is refused here, while the input is being read.
+      IF (this%export%tb) THEN
+        IF (.NOT. ANY(opr_buf(1:nOprRead) == 'hamiltonian') .OR. &
+            .NOT. ANY(opr_buf(1:nOprRead) == 'position')) &
+          CALL juDFT_error('wannierlib: <export writeTb="T"/> needs both H(R) and A(R)', &
+                           hint='add <hamiltonian rs="T"/> and <position rs="T"/> to <operators>', &
+                           calledby='read_xml_wannierlib')
+      END IF
       this%export%plot      = export_flag(xml, xPathA, 'plotWF')
       !> wannierberri is a superset of the two above rather than a third artefact: that
       !> wannierisation consumes the .amn/.mmn/.eig/.chk and takes its symmetry table from

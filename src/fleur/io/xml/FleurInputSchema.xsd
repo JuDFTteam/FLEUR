@@ -3810,7 +3810,7 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
 
    <xsd:complexType name="WannierlibExportType">
       <xsd:annotation>
-         <xsd:documentation>Files handed out for a reader outside FLEUR: one switch per consumer, all off by default and independent, because they are not alternatives -- a run can want the .amn/.mmn replayed by wannier90.x AND the interstitial for irrep AND the gauge, and asking for one must not turn the others off. The switches are attributes, so turning a consumer off is editing a value and never removing a line. plotWF is the only one with parameters of its own and so also carries an element of that name, the way output pairs dos with bandDOS.</xsd:documentation>
+         <xsd:documentation>Files handed out for a reader outside FLEUR: one switch per consumer, all off by default and independent, because they are not alternatives -- a run can want the .amn/.mmn replayed by wannier90.x AND the interstitial for irrep AND the gauge, and asking for one must not turn the others off. The switches are attributes, so turning a consumer off is editing a value and never removing a line. plotWF is the only one with parameters of its own and so also carries an element of that name, the way output pairs dos with bandDOS. What a switch here decides is WHO the files are for -- the name, the unit and the directory -- and never what was computed, which is &lt;operators&gt;, nor in which basis, which is its ks/rs/ki. Those three are independent, and two switches that name a directory can both be on: one rendering, two views of it. wannier90 and wannierberri sit on a different axis again -- they hand out the run's state, the .amn/.mmn/.eig/.chk a reader replays, rather than a rendering of an operator -- which is why they neither collide with the directory switches nor replace them.</xsd:documentation>
       </xsd:annotation>
       <xsd:all>
          <xsd:element maxOccurs="1" minOccurs="0" name="plotWF" type="WannierlibExportPlotType">
@@ -3841,12 +3841,22 @@ ki is the Wannier interpolation onto the domains declared in &lt;interpolation&g
       </xsd:attribute>
       <xsd:attribute default="F" name="orbitrans" type="FleurBool" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Writes input/, the directory orbitrans opens, with the rs="T" operator matrices renamed and the four structural files.</xsd:documentation>
+            <xsd:documentation>Writes input/, the directory orbitrans opens, with the rs="T" operator matrices renamed, and kpts: the k path its own kptgen reads, which is a request rather than a property of the crystal and so belongs to this consumer. The crystal itself -- lattice, atom centres, Wannier centres and the per-atom counts -- is written for every consumer and no longer only for this one, in Bohr here and in Angstrom beside a _hr.dat.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
       <xsd:attribute default="F" name="juwip" type="FleurBool" use="optional">
          <xsd:annotation>
-            <xsd:documentation>Writes w90files/ with the rs="T" operator matrices. Not combinable with orbitrans: the matrices are moved, not copied.</xsd:documentation>
+            <xsd:documentation>Writes w90files/ with the rs="T" operator matrices under our own names, which is what it was written to read. Combinable with orbitrans: the matrices are rendered once and the second directory holds hard links to them under the names that consumer reads, so asking for both costs no extra bytes. That matters because the matrices are large -- one run of a 3Q cell writes 2.3 GB of them -- and a copy would be a second copy of the same numbers.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="writeTb" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Writes WF&lt;spin&gt;_tb.dat: the Wannier90 tight-binding model, which is the cell, the R vectors with their degeneracies, H(R) and A(R) in ONE file, so a reader needs nothing else to rebuild the bands. The name is Wannier90's own keyword, as are the contents and the layout, because the point of this file is to need no translation: a tool written against wannier90.x reads it unchanged. Needs &lt;hamiltonian rs="T"/&gt; and &lt;position rs="T"/&gt;, since those two are what it holds; asking without them is rejected when the input is read rather than after the operators are built. Angstrom and eV, with the lattice vectors as ROWS -- the opposite of cell%amat, whose vectors are its columns.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
+      <xsd:attribute default="F" name="writeXyz" type="FleurBool" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>Writes WF&lt;spin&gt;_centres.xyz: the Wannier centres and the atoms in one XYZ file, centres labelled X, in Angstrom. The same numbers as wann_centers and atom_centers, in the layout every molecular viewer already opens -- so the question "did this function land on the atom it was projected onto" is answered by opening a file rather than by comparing two tables. Wannier90's own keyword and its own format.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
       <xsd:attribute default="F" name="plotWF" type="FleurBool" use="optional">
