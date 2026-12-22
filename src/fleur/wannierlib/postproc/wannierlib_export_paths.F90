@@ -28,19 +28,100 @@
 !>  inside the directory rather than colliding with WF1_* over `hoppings`.
 MODULE m_wannierlib_export_paths
    USE m_juDFT
+   USE m_constants, ONLY: bohr_to_angstrom_const
    USE m_types_wannierlib, ONLY: t_wannierlib_wannierize
    IMPLICIT NONE
    PRIVATE
 
    PUBLIC :: wannierlib_export_dir_set, wannierlib_export_file, wannierlib_export_dir
-   PUBLIC :: wannierlib_export_bare
+   PUBLIC :: wannierlib_export_bare, wannierlib_export_length_factor
+   PUBLIC :: wannierlib_export_mirror
 
    !> Empty until a run sets it, which is also what a run without a consumer flag keeps:
    !> the canonical names in the run directory, exactly as before this table existed.
    CHARACTER(LEN=:), ALLOCATABLE :: out_dir
    LOGICAL :: rename_for_orbitrans = .FALSE.
 
+   !> The second dialect, when a run asked for two. Unallocated when it asked for one.
+   CHARACTER(LEN=:), ALLOCATABLE :: mirror_dir
+
+   !> One row per exported object: its canonical name, what orbitrans calls it, and
+   !> whether the renamed file drops the Wannier90 header.
+   !>
+   !> This replaces three SELECT CASE and INDEX lookups that had to agree with each
+   !> other by hand. A new object is a row; a new dialect is a column.
+   TYPE :: t_export_object
+      CHARACTER(LEN=16) :: canonical
+      CHARACTER(LEN=16) :: orbitrans
+      !> Dropped WITH the rename: the name promises the layout, so WF2_hr.dat, which is
+      !> never renamed, keeps its header.
+      LOGICAL :: bare_renamed
+      !> Bare under BOTH names, because this one is not a Wannier90 file to begin with.
+      LOGICAL :: bare_always
+   END TYPE t_export_object
+
+   TYPE(t_export_object), PARAMETER :: OBJECTS(17) = [ &
+      t_export_object('WF1_hr.dat',  'hoppings',   .TRUE.,  .FALSE.), &
+      t_export_object('WF1_r.dat',   'position',   .TRUE.,  .FALSE.), &
+      t_export_object('WF1_bmn.dat', 'bmn',        .TRUE.,  .FALSE.), &
+      t_export_object('WF1_cmn.dat', 'cmn',        .FALSE., .FALSE.), &
+      t_export_object('WF1_fmn.dat', 'fmn',        .FALSE., .FALSE.), &
+      t_export_object('rspauli.1',   'spin',       .FALSE., .FALSE.), &
+      t_export_object('anglmomrs.1', 'orbital',    .FALSE., .FALSE.), &
+      t_export_object('rssocmat.1',  'spin_orbit', .FALSE., .FALSE.), &
+      !> Read by the third exchange source of io_module, next to J_xc_atom and
+      !> J_xc_wann. It lands in H_xc_ext_R, so it has to be bare and in eV.
+      t_export_object('rshxc.1',     'H_xc',       .TRUE.,  .TRUE.), &
+      !> orbitrans reads `dum, R(1:3)` from this one and ignores our fifth column,
+      !> the degeneracy -- list-directed input takes what it asks for.
+      t_export_object('wig_vectors', 'rpts',       .FALSE., .FALSE.), &
+      !> The crystal. Every consumer of an O(R) needs it -- an H(R) without the lattice it
+      !> was built on is a table of numbers -- and until these rows existed only one got it.
+      !> The canonical name carries .dat because that is the Wannier90-side spelling, next
+      !> to WF1_hr.dat; orbitrans drops it, as it drops every extension.
+      t_export_object('lattice.dat',  'lattice',      .FALSE., .FALSE.), &
+      t_export_object('atom_centers', 'atom_centers', .FALSE., .FALSE.), &
+      t_export_object('wann_centers', 'wann_centers', .FALSE., .FALSE.), &
+      t_export_object('N_wann_atom',  'N_wann_atom',  .FALSE., .FALSE.), &
+      !> Written too, and with the same name in every dialect. They are here so that this
+      !> table is the full census of what a run leaves behind rather than only of what gets
+      !> renamed -- a mirror can only link what it can enumerate.
+      t_export_object('ndegen',       'ndegen',       .FALSE., .FALSE.), &
+      t_export_object('rstorque.1',   'rstorque.1',   .FALSE., .FALSE.), &
+      t_export_object('updown.perpmag', 'updown.perpmag', .FALSE., .FALSE.)]
+
 CONTAINS
+
+   !> The row for a canonical name, or 0 when the object has no entry: a second spin
+   !> channel or a diagnostic, which keeps its own name and simply moves.
+   PURE FUNCTION export_row(canonical) RESULT(irow)
+      CHARACTER(LEN=*), INTENT(IN) :: canonical
+      INTEGER :: irow, i
+
+      irow = 0
+      DO i = 1, SIZE(OBJECTS)
+         IF (TRIM(OBJECTS(i)%canonical) == TRIM(canonical)) THEN
+            irow = i
+            RETURN
+         END IF
+      END DO
+   END FUNCTION export_row
+
+   !> The length unit the active dialect writes geometry in.
+   !>
+   !> orbitrans reads Bohr: its lattice feeds a kptgen that works in atomic units. A
+   !> Wannier90 reader expects Angstrom, which is what the WF1_hr.dat and WF1_r.dat sitting
+   !> beside it are already written in -- so a lattice in Bohr next to them is the kind of
+   !> mistake that yields plausible numbers and no complaint.
+   PURE FUNCTION wannierlib_export_length_factor() RESULT(f)
+      REAL :: f
+
+      IF (rename_for_orbitrans) THEN
+         f = 1.0
+      ELSE
+         f = bohr_to_angstrom_const
+      END IF
+   END FUNCTION wannierlib_export_length_factor
 
    !> Decide the directory once per run and create it. Rank 0 creates, every rank records,
    !> because the name is needed wherever a filename is built and only rank 0 opens.
@@ -49,17 +130,17 @@ CONTAINS
       INTEGER, INTENT(IN) :: irank
       INTEGER :: stat
 
-      !> Two consumers want the same rendering in two different places, and the whole
-      !> point of this table is that there is only one. Saying so is better than
-      !> silently serving one of them.
-      IF (wl%export%orbitrans .AND. wl%export%juwip) &
-         CALL juDFT_error('wannierlib: <export orbitrans="T"/> and juwip="T" both move the '// &
-                          'operator files, and they move them to different directories. '// &
-                          'Ask for one of them.', calledby='wannierlib_export_dir_set')
-
+      !> Two consumers want the same rendering in two places, and there is still only one
+      !> rendering: the first dialect owns the file and the second gets a hard link to it
+      !> under the name it reads. A link costs no bytes, which is the whole reason this is
+      !> not a copy -- the operators of one run are gigabytes (1.4 GB of WF1_cmn.dat in the
+      !> 3Q case), so a copy would be a second copy of the same numbers. And a link may
+      !> carry a different name, which is exactly what the rename is.
       rename_for_orbitrans = wl%export%orbitrans
       IF (wl%export%orbitrans) THEN
          out_dir = 'input'
+         !> JuWIP reads our names unchanged, so its view needs no rename.
+         IF (wl%export%juwip) mirror_dir = 'w90files'
       ELSE IF (wl%export%juwip) THEN
          out_dir = 'w90files'
       ELSE
@@ -73,6 +154,11 @@ CONTAINS
          CALL EXECUTE_COMMAND_LINE('mkdir -p '//out_dir, exitstat=stat)
          IF (stat /= 0) CALL juDFT_error('wannierlib: could not create '//out_dir//'/', &
                                          calledby='wannierlib_export_dir_set')
+         IF (ALLOCATED(mirror_dir)) THEN
+            CALL EXECUTE_COMMAND_LINE('mkdir -p '//mirror_dir, exitstat=stat)
+            IF (stat /= 0) CALL juDFT_error('wannierlib: could not create '//mirror_dir//'/', &
+                                            calledby='wannierlib_export_dir_set')
+         END IF
       END IF
    END SUBROUTINE wannierlib_export_dir_set
 
@@ -96,30 +182,18 @@ CONTAINS
       path = out_dir//'/'//path
    END FUNCTION wannierlib_export_file
 
-   !> The names orbitrans has in its OPEN statements. Anything absent from this list --
-   !> a second channel, a diagnostic -- keeps its own name and simply moves.
-   FUNCTION orbitrans_name(canonical) RESULT(name)
+   !> The name orbitrans has in its OPEN statements, from the table above.
+   PURE FUNCTION orbitrans_name(canonical) RESULT(name)
       CHARACTER(LEN=*), INTENT(IN) :: canonical
       CHARACTER(LEN=:), ALLOCATABLE :: name
+      INTEGER :: irow
 
-      SELECT CASE (canonical)
-      CASE ('rspauli.1');    name = 'spin'
-      CASE ('anglmomrs.1');  name = 'orbital'
-      CASE ('rssocmat.1');   name = 'spin_orbit'
-      !> Read by the third exchange source of io_module, next to J_xc_atom and
-      !> J_xc_wann: the same matrix those two build from three numbers per atom or per
-      !> Wannier function. It lands in H_xc_ext_R, so it has to be bare and in eV.
-      CASE ('rshxc.1');      name = 'H_xc'
-      CASE ('WF1_hr.dat');   name = 'hoppings'
-      CASE ('WF1_r.dat');    name = 'position'
-      !> It reads `dum, R(1:3)` from this one and our fifth column, the degeneracy, is
-      !> simply not in its read list -- list-directed input takes what it asks for.
-      CASE ('wig_vectors');  name = 'rpts'
-      CASE ('WF1_bmn.dat');  name = 'bmn'
-      CASE ('WF1_cmn.dat');  name = 'cmn'
-      CASE ('WF1_fmn.dat');  name = 'fmn'
-      CASE DEFAULT;          name = TRIM(canonical)
-      END SELECT
+      irow = export_row(canonical)
+      IF (irow == 0) THEN
+         name = TRIM(canonical)
+      ELSE
+         name = TRIM(OBJECTS(irow)%orbitrans)
+      END IF
    END FUNCTION orbitrans_name
 
    !> Does this path hold a matrix orbitrans reads, rather than a Wannier90 file?
@@ -131,25 +205,80 @@ CONTAINS
    !> the middle of a run, and in `rpts` or `lattice`, whose shape is different, it would
    !> be worse than an error: plausible numbers and no complaint.
    !>
-   !> Asked of the RESOLVED path and not of the canonical name, because being bare belongs
-   !> to those three names rather than to the export flag: the second channel of a
-   !> collinear run keeps the name WF2_hr.dat, so it keeps the layout that name promises.
-   !>
-   !> rshxc.1 is here under BOTH its names, which looks like an exception and is the same
-   !> rule: a name promises a layout, and this one is not a Wannier90 file. WF1_hr.dat is,
-   !> so it carries the W90 header when it keeps that name and drops it when it is renamed;
-   !> rshxc.1 has one consumer and one layout, and a W90 header on it would promise a
-   !> format no reader of this file expects.
+   !> Asked of the RESOLVED path, so the row is looked up in the column the active
+   !> dialect wrote: being bare belongs to the name on disk and not to the export flag.
+   !> That is what keeps the header on WF2_hr.dat, the second channel of a collinear run,
+   !> which is never renamed and so keeps the layout its name promises.
    FUNCTION wannierlib_export_bare(path) RESULT(bare)
       CHARACTER(LEN=*), INTENT(IN) :: path
       LOGICAL :: bare
-      INTEGER :: islash
+      INTEGER :: islash, i
       CHARACTER(LEN=:), ALLOCATABLE :: base
 
       islash = INDEX(path, '/', back=.TRUE.)
       base = TRIM(path(islash + 1:))
-      bare = (base == 'hoppings') .OR. (base == 'position') .OR. (base == 'bmn') &
-             .OR. (base == 'H_xc') .OR. (base == 'rshxc.1')
+
+      bare = .FALSE.
+      DO i = 1, SIZE(OBJECTS)
+         IF (rename_for_orbitrans) THEN
+            IF (TRIM(OBJECTS(i)%orbitrans) /= base) CYCLE
+            bare = OBJECTS(i)%bare_renamed .OR. OBJECTS(i)%bare_always
+         ELSE
+            IF (TRIM(OBJECTS(i)%canonical) /= base) CYCLE
+            bare = OBJECTS(i)%bare_always
+         END IF
+         RETURN
+      END DO
    END FUNCTION wannierlib_export_bare
+
+   !> Give the second dialect its own view of everything the first one wrote.
+   !>
+   !> Called once, after the operators and the structural files are on disk. It walks the
+   !> TABLE and not the directory -- Fortran cannot list a directory, and a census that is
+   !> a table can be audited by a test. That is why every file a run writes has a row
+   !> above, including the ones no dialect renames.
+   !>
+   !> A link that cannot be made is an error rather than a warning. The run was asked for
+   !> two consumers, and half a delivery that nobody is told about is the exact failure
+   !> mode this module exists to prevent.
+   SUBROUTINE wannierlib_export_mirror(n_channels, irank)
+      INTEGER, INTENT(IN) :: n_channels, irank
+      INTEGER :: i, ch, stat
+      LOGICAL :: l_there
+      CHARACTER(LEN=20) :: canon
+      CHARACTER(LEN=8) :: chs
+      CHARACTER(LEN=:), ALLOCATABLE :: src, dst
+
+      IF (irank /= 0) RETURN
+      IF (.NOT. ALLOCATED(mirror_dir)) RETURN
+
+      DO ch = 1, MAX(1, n_channels)
+         DO i = 1, SIZE(OBJECTS)
+            canon = OBJECTS(i)%canonical
+            IF (canon(1:3) == 'WF1') THEN
+               WRITE (chs, '(i0)') ch
+               canon = 'WF'//TRIM(chs)//TRIM(OBJECTS(i)%canonical(4:))
+            ELSE IF (ch > 1) THEN
+               !> Everything else is written once per run, not once per channel.
+               CYCLE
+            END IF
+
+            src = wannierlib_export_file(TRIM(canon))
+            INQUIRE (file=src, exist=l_there)
+            IF (.NOT. l_there) CYCLE
+
+            !> The mirror writes canonical names. Only the first dialect renames, and the
+            !> only second consumer there is -- JuWIP -- reads our names unchanged. The day
+            !> one arrives that renames, this is where its column gets read.
+            dst = mirror_dir//'/'//TRIM(canon)
+
+            CALL EXECUTE_COMMAND_LINE('ln -f '//src//' '//dst, exitstat=stat)
+            IF (stat /= 0) CALL juDFT_error('wannierlib: could not link '//dst//' to the '// &
+                                            'file the other consumer owns', &
+                                            hint='both directories must be on one filesystem', &
+                                            calledby='wannierlib_export_mirror')
+         END DO
+      END DO
+   END SUBROUTINE wannierlib_export_mirror
 
 END MODULE m_wannierlib_export_paths

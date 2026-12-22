@@ -57,7 +57,7 @@ MODULE m_wannierlib_main
    USE m_wannierlib_centre_orbit, ONLY: wannierlib_centre_orbit
    USE m_wannierlib_export_basis, ONLY: wannierlib_export_basis
    USE m_wannierlib_export_orbitrans, ONLY: wannierlib_export_orbitrans, orbitrans_assemble_2n
-   USE m_wannierlib_export_paths, ONLY: wannierlib_export_dir_set
+   USE m_wannierlib_export_paths, ONLY: wannierlib_export_dir_set, wannierlib_export_mirror
    USE m_wannierlib_gauge_results, ONLY: wannierlib_store_gauge
 USE m_wannierlib_mmnkb, ONLY: wannierlib_kdiff
 USE m_wannierlib_band_window, ONLY: wannierlib_default_windows, wannierlib_create_eig, &
@@ -566,6 +566,10 @@ CONTAINS
       !> nothing about it.
       IF (melem%n_channels == 2 .AND. wl%export%orbitrans .AND. fmpi%irank == 0) &
          CALL orbitrans_assemble_2n(wl%num_wann)
+
+      !> Last of all, so a second consumer links the files as they finally are: the 2N
+      !> assembly just above rewrites the ones it consolidates.
+      CALL wannierlib_export_mirror(melem%n_channels, fmpi%irank)
       IF (ALLOCATED(v_ch)) DEALLOCATE (v_ch)
 
       !> Freed here and not per channel: the neighbour topology in it was set before the
