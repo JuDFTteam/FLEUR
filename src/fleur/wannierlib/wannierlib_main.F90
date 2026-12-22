@@ -28,8 +28,9 @@
 !>                        a reader folds it at its own risk     -> wannierlib_export_basis
 !>   overlap kernel       the mmn kernel conjugates its SECOND argument, so what comes back
 !>                        is the conjugate of <a|O|b>           -> wannierlib_mmnkb
-!>   lattice vectors      they are the COLUMNS of cell%amat     -> wannierlib_export_orbitrans
-!>   units on disk        the structural files are in Bohr      -> wannierlib_export_orbitrans
+!>   lattice vectors      they are the COLUMNS of cell%amat     -> wannierlib_export_structural
+!>   units on disk        the structural files follow the dialect: Bohr where orbitrans
+!>                        reads them, Angstrom beside a _hr.dat -> wannierlib_export_paths
 MODULE m_wannierlib_main
    USE m_juDFT
    USE m_matrix_element_factory, ONLY: matrix_element_factory_reset, &
@@ -57,6 +58,7 @@ MODULE m_wannierlib_main
    USE m_wannierlib_centre_orbit, ONLY: wannierlib_centre_orbit
    USE m_wannierlib_export_basis, ONLY: wannierlib_export_basis
    USE m_wannierlib_export_orbitrans, ONLY: wannierlib_export_orbitrans, orbitrans_assemble_2n
+   USE m_wannierlib_export_structural, ONLY: wannierlib_export_structural
    USE m_wannierlib_export_paths, ONLY: wannierlib_export_dir_set, wannierlib_export_mirror
    USE m_wannierlib_gauge_results, ONLY: wannierlib_store_gauge
 USE m_wannierlib_mmnkb, ONLY: wannierlib_kdiff
@@ -511,8 +513,8 @@ CONTAINS
          !> After wgauge_run so the message order in `out` keeps the operators together,
          !> and inside the channel loop because a collinear two-channel run lays its
          !> centres down one channel at a time.
-         IF (wl%export%orbitrans) &
-            CALL wannierlib_export_orbitrans(wl, atoms, cell, bmesh, fmpi, jspin, melem%n_channels)
+         CALL wannierlib_export_structural(wl, atoms, cell, bmesh, fmpi, jspin, melem%n_channels)
+         IF (wl%export%orbitrans) CALL wannierlib_export_orbitrans(wl, fmpi, jspin)
 
          !> Rank 0 owns `out` and `out.xml`, and the centres are plain data on every
          !> rank, so the report is written whatever the number of ranks.
