@@ -54,6 +54,9 @@ MODULE m_gfprep_inp
       LOGICAL            :: soc_timerev = .FALSE.
       !explicit k-list (count, then k1 k2 per line, fractional) instead of kgrid
       CHARACTER(LEN=200) :: kptsfile = ""
+      !atomic planes of the lead layers (left: layer 1, right: layer nl), 0: no lead;
+      !gfleur computes the embedding potential of a lead from its layer
+      INTEGER            :: lead_planes(2) = 0
    END TYPE t_gfprep_inp
 
    TYPE t_layergeo
@@ -64,6 +67,10 @@ MODULE m_gfprep_inp
       !layer of a film; side 1 (lower) or 2 (upper) borders the vacuum
       LOGICAL :: film = .FALSE.
       LOGICAL :: vac(2) = .FALSE.
+      !lead layer (1: left, 2: right, 0: none) and the in-plane shift (internal
+      !coordinates) of the lattice translation from one lead period to the next
+      INTEGER :: lead = 0
+      REAL    :: shift(2) = 0.0
    END TYPE t_layergeo
 
 CONTAINS
@@ -79,9 +86,10 @@ CONTAINS
       REAL    :: zplanes(maxdim)
       LOGICAL :: spinflip(maxdim), zmirror, kfull, soc_timerev
       CHARACTER(LEN=200) :: kptsfile
+      INTEGER :: lead_planes_left, lead_planes_right
       NAMELIST /GFPREP/ bulkdir, prefix, plane_tol, planes_per_layer, first_plane, &
          last_plane, zplanes, dt_addon, vshift, spinflip, kgrid, gmax_scale, zvac, zmirror, ewidth, nen, &
-         kfull, kptsfile, soc_timerev
+         kfull, kptsfile, soc_timerev, lead_planes_left, lead_planes_right
 
       LOGICAL :: l_exist
       INTEGER :: n, ios
@@ -96,6 +104,7 @@ CONTAINS
       zmirror = inp%zmirror
       ewidth = inp%ewidth; nen = inp%nen
       kfull = inp%kfull; kptsfile = inp%kptsfile; soc_timerev = inp%soc_timerev
+      lead_planes_left = inp%lead_planes(1); lead_planes_right = inp%lead_planes(2)
       zplanes = HUGE(1.0)
       spinflip = .FALSE.
 
@@ -140,6 +149,16 @@ CONTAINS
       END IF
       inp%spinflip = spinflip
       IF (inp%planes_per_layer < 1) CALL juDFT_error("planes_per_layer<1", calledby="gfprep_read_inp")
+      inp%lead_planes = [lead_planes_left, lead_planes_right]
+      IF (ANY(inp%lead_planes < 0)) CALL juDFT_error("lead_planes_left/right must not be negative", &
+                                                     calledby="gfprep_read_inp")
+      IF (ANY(inp%lead_planes > 0)) THEN
+         IF (ALLOCATED(inp%zplanes)) CALL juDFT_error("lead_planes_left/right cannot be used with zplanes", &
+                                                      calledby="gfprep_read_inp")
+         !a stack with a lead is not mirror symmetric in z
+         IF (inp%zmirror) WRITE (*, "(a)") "gfprep: zmirror=f for the stack with leads"
+         inp%zmirror = .FALSE.
+      END IF
    END SUBROUTINE gfprep_read_inp
 
    SUBROUTINE gfprep_geometry(inp, atoms, cell, l_film, geo)
@@ -154,8 +173,8 @@ CONTAINS
       TYPE(t_layergeo), ALLOCATABLE, INTENT(OUT) :: geo(:)
 
       REAL, ALLOCATABLE :: zplane(:), zemb(:)
-      INTEGER, ALLOCATABLE :: nplane(:)
-      INTEGER :: np, nl, i, p0, na
+      INTEGER, ALLOCATABLE :: nplane(:), pstart(:)
+      INTEGER :: np, nl, i, p0, na, ndev, nlead(2)
       REAL    :: cz, zs, zmin, zmax
 
       cz = cell%amat(3, 3)
@@ -173,13 +192,31 @@ CONTAINS
          IF (l_film .AND. (inp%first_plane < 1 .OR. inp%last_plane > np)) then
            CALL juDFT_error("first_plane/last_plane outside the atomic planes of the film", calledby="gfprep_geometry")
          end if
-         IF (MOD(inp%last_plane - inp%first_plane + 1, inp%planes_per_layer) /= 0) then
-           CALL juDFT_error("Number of planes is not a multiple of planes_per_layer", calledby="gfprep_geometry")
+         nlead = inp%lead_planes
+         IF (ANY(nlead > 0) .AND. l_film) CALL juDFT_error("A film cannot be the source of a lead layer", &
+                                                            hint="the lead must be bulk-like", calledby="gfprep_geometry")
+         !first plane of every layer: left lead, device layers, right lead
+         ndev = inp%last_plane - inp%first_plane + 1 - SUM(nlead)
+         IF (ndev < 0) CALL juDFT_error("Fewer planes than the lead layers need", calledby="gfprep_geometry")
+         IF (MOD(ndev, inp%planes_per_layer) /= 0) then
+           CALL juDFT_error("Number of planes is not a multiple of planes_per_layer", &
+                            hint="planes first_plane..last_plane without the lead planes", calledby="gfprep_geometry")
          end if
-         nl = (inp%last_plane - inp%first_plane + 1)/inp%planes_per_layer
+         nl = ndev/inp%planes_per_layer + COUNT(nlead > 0)
+         ALLOCATE (pstart(nl + 1))
+         pstart(1) = inp%first_plane
+         DO i = 1, nl
+            IF (i == 1 .AND. nlead(1) > 0) THEN
+               pstart(i + 1) = pstart(i) + nlead(1)
+            ELSE IF (i == nl .AND. nlead(2) > 0) THEN
+               pstart(i + 1) = pstart(i) + nlead(2)
+            ELSE
+               pstart(i + 1) = pstart(i) + inp%planes_per_layer
+            END IF
+         END DO
          ALLOCATE (zemb(nl + 1))
          DO i = 0, nl
-            p0 = inp%first_plane + i*inp%planes_per_layer
+            p0 = pstart(i + 1)
             IF (l_film .AND. p0 == 1) THEN
                zemb(i + 1) = -zs
             ELSE IF (l_film .AND. p0 == np + 1) THEN
@@ -195,6 +232,16 @@ CONTAINS
       DO i = 1, nl
          CALL priv_layer_geometry(atoms, cz, l_film, zemb(i), zemb(i + 1), inp%dt_addon, geo(i))
       END DO
+      !lead layers: one period of the crystal, the planes cut no MT sphere
+      IF (inp%lead_planes(1) > 0) THEN
+         geo(1)%lead = 1
+         CALL priv_lead_period(atoms, cz, zplane, inp%first_plane, inp%lead_planes(1), geo(1))
+      END IF
+      IF (inp%lead_planes(2) > 0) THEN
+         geo(nl)%lead = 2
+         CALL priv_lead_period(atoms, cz, zplane, inp%last_plane - inp%lead_planes(2) + 1, &
+                               inp%lead_planes(2), geo(nl))
+      END IF
       IF (l_film) THEN
          !a side borders the vacuum if no atom lies beyond its plane
          zmin = MINVAL(atoms%pos(3, :atoms%nat))
@@ -231,6 +278,10 @@ CONTAINS
       END DO
       IF (geo(1)%vac(1)) WRITE (98, "(a,f12.6)") "# vacuum embedding plane below layer 1 at z=", geo(1)%z1
       IF (geo(nl)%vac(2)) WRITE (98, "(a,i0,a,f12.6)") "# vacuum embedding plane above layer ", nl, " at z=", geo(nl)%z2
+      DO i = 1, nl
+         IF (geo(i)%lead > 0) WRITE (98, "(a,i0,a,a,a,2f10.6)") "# layer ", i, " is the ", &
+            TRIM(MERGE("left ", "right", geo(i)%lead == 1)), " lead, in-plane shift per period:", geo(i)%shift
+      END DO
       WRITE (98, "(a)") "# to change the embedding planes set zplanes=... in &GFPREP"
       CLOSE (98)
       IF (l_film) THEN
@@ -241,6 +292,8 @@ CONTAINS
       DO i = 1, nl
          WRITE (oUnit, "(a,i4,a,2f12.6,a,3f12.6,a,2l2)") "layer", i, " planes:", geo(i)%z1, geo(i)%z2, &
             " c,d,dt:", geo(i)%c, geo(i)%d, geo(i)%dt, " vacuum:", geo(i)%vac
+         IF (geo(i)%lead > 0) WRITE (oUnit, "(a,i4,a,2f10.6)") "layer", i, &
+            " is a lead layer, in-plane shift per period:", geo(i)%shift
       END DO
 
    CONTAINS
@@ -253,6 +306,100 @@ CONTAINS
          priv_zplane = zplane(ip) + iper*cz
       END FUNCTION priv_zplane
    END SUBROUTINE gfprep_geometry
+
+   SUBROUTINE priv_lead_period(atoms, cz, zplane, p0, n, geo)
+      !The n atomic planes p0..p0+n-1 of a lead layer must be a period of the
+      !bulk: plane p+n is plane p translated by (shift, dz) for every plane p,
+      !with dz = c of the layer. Determines the in-plane shift (internal
+      !coordinates) and checks that the planes of the layer cut no MT sphere.
+      TYPE(t_atoms), INTENT(IN)       :: atoms
+      REAL, INTENT(IN)                :: cz, zplane(:)
+      INTEGER, INTENT(IN)             :: p0, n
+      TYPE(t_layergeo), INTENT(INOUT) :: geo
+
+      INTEGER :: np, na, nb, ip, iq, ia0, cand, i3
+      INTEGER :: iplane(atoms%nat)
+      REAL    :: d(2), dz, z
+      LOGICAL :: l_ok
+      REAL, PARAMETER :: eps = 1.0E-4
+
+      np = SIZE(zplane)
+      DO na = 1, atoms%nat
+         iplane(na) = MINLOC(ABS(MODULO(atoms%pos(3, na) - zplane + 0.5*cz, cz) - 0.5*cz), 1)
+      END DO
+      !vertical period: z(p+n)-z(p) must be the same for every plane and equal c
+      DO ip = 1, np
+         dz = priv_z(ip + n) - priv_z(ip)
+         IF (ABS(dz - geo%c) > eps) CALL juDFT_error("The planes of a lead layer are no period of the bulk", &
+                                                    hint="choose lead_planes as a multiple of the stacking period", &
+                                                    calledby="gfprep_geometry")
+      END DO
+      !in-plane shift: candidates from the first atom of plane p0
+      ip = MODULO(p0 - 1, np) + 1
+      iq = MODULO(p0 + n - 1, np) + 1
+      ia0 = FINDLOC(iplane, ip, 1)
+      l_ok = .FALSE.
+      DO cand = 1, atoms%nat
+         IF (iplane(cand) /= iq .OR. .NOT. priv_same(ia0, cand)) CYCLE
+         d = atoms%taual(1:2, cand) - atoms%taual(1:2, ia0)
+         d = d - NINT(d)
+         l_ok = priv_maps(d)
+         IF (l_ok) EXIT
+      END DO
+      IF (.NOT. l_ok) CALL juDFT_error("The planes of a lead layer are no period of the bulk", &
+                                       hint="choose lead_planes as a multiple of the stacking period", &
+                                       calledby="gfprep_geometry")
+      !a shift of exactly 1/2 is written as +1/2
+      WHERE (ABS(d + 0.5) < eps) d = 0.5
+      geo%shift = d
+      !no MT sphere may reach through the planes of the lead layer
+      DO na = 1, atoms%nat
+         DO i3 = FLOOR(geo%z1/cz) - 2, CEILING(geo%z2/cz) + 2
+            z = atoms%pos(3, na) + i3*cz
+            IF (ABS(z - geo%z1) < atoms%rmt(atoms%itype(na)) .OR. ABS(z - geo%z2) < atoms%rmt(atoms%itype(na))) THEN
+               CALL juDFT_error("A plane of a lead layer cuts a MT sphere", hint="reduce the MT radii of the bulk", &
+                                calledby="gfprep_geometry")
+            END IF
+         END DO
+      END DO
+
+   CONTAINS
+      REAL FUNCTION priv_z(p)
+         !z of plane p, continued periodically
+         INTEGER, INTENT(IN) :: p
+         INTEGER :: iper
+         iper = FLOOR(REAL(p - 1)/np)
+         priv_z = zplane(p - iper*np) + iper*cz
+      END FUNCTION priv_z
+
+      LOGICAL FUNCTION priv_same(a, b)
+         INTEGER, INTENT(IN) :: a, b
+         priv_same = atoms%nz(atoms%itype(a)) == atoms%nz(atoms%itype(b)) .AND. &
+                     ABS(atoms%rmt(atoms%itype(a)) - atoms%rmt(atoms%itype(b))) < eps
+      END FUNCTION priv_same
+
+      LOGICAL FUNCTION priv_maps(shift)
+         !every atom of plane p has an equal atom at +shift in plane p+n
+         REAL, INTENT(IN) :: shift(2)
+         REAL    :: t(2)
+         INTEGER :: a, b
+         LOGICAL :: l_found
+         priv_maps = .FALSE.
+         DO a = 1, atoms%nat
+            l_found = .FALSE.
+            DO b = 1, atoms%nat
+               IF (iplane(b) /= MODULO(iplane(a) + n - 1, np) + 1 .OR. .NOT. priv_same(a, b)) CYCLE
+               t = atoms%taual(1:2, b) - atoms%taual(1:2, a) - shift
+               IF (ALL(ABS(t - NINT(t)) < eps)) THEN
+                  l_found = .TRUE.
+                  EXIT
+               END IF
+            END DO
+            IF (.NOT. l_found) RETURN
+         END DO
+         priv_maps = .TRUE.
+      END FUNCTION priv_maps
+   END SUBROUTINE priv_lead_period
 
    SUBROUTINE priv_atomic_planes(atoms, cz, tol, l_film, zplane, nplane)
       !Groups the atoms of one bulk period (or of the film) into planes along z

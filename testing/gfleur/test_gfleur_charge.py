@@ -352,6 +352,24 @@ def test_charge_rejects_vacuum_on_the_left(env, surf):
     assert "charge mode with vacuum on the left is not supported" in log
 
 
+def test_charge_rejects_single_surface_layer(env, surf):
+    """A surface needs at least two layers between the lead and the vacuum in the charge mode."""
+    film, prep, cbs = surf
+    one = env.base / "single_prep"
+    _gfprep(env.gfprep, one, film, "planes_per_layer=2 first_plane=6 zmirror=f")
+    run = env.base / "single"
+    run.mkdir()
+    _layer_files(one, run)
+    shutil.copy(cbs / "embpot11.hdf", run / "embpot11.hdf")
+    shutil.copy(prep / "gf_en.charge", run / "gf_en")
+    (run / "gf_io").write_text("default\n")
+    (run / "gf_inp").write_text(_layers_block(one) + "&MODE tmat=t, gmat=t, charge=t /\n"
+                                f"&BASIS napw={NAPW} /\n&EMB addemb=T, surface=T, vacleft=F /\n&SC iter=1 /\n")
+    proc, log = _run_gf(env.gfleur, run)
+    assert proc.returncode != 0
+    assert "charge mode of a surface needs at least two layers" in log
+
+
 NOCO_INPUTS = Path(__file__).resolve().parent.parent / "inputfiles" / "noco"
 NOCO_PREP = "planes_per_layer=1 ewidth=4.0 nen=31"
 

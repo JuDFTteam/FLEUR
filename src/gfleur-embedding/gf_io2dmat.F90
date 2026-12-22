@@ -64,6 +64,9 @@
         INTEGER             :: supercell 
         REAL                :: eps_kpts 
         COMPLEX             :: eps_energy
+        !kept in kstore (slot) instead of a file
+        LOGICAL             :: l_mem = .FALSE.
+        INTEGER             :: slot = 0
       END TYPE
 
 #ifdef CPP_MPI
@@ -84,6 +87,9 @@
                                                                         
       TYPE(handle),ALLOCATABLE,SAVE   :: iohandle(:)
       TYPE(t_file),ALLOCATABLE,SAVE   :: iofile(:) 
+      !serial runs: the automatic EMB handles of the current k-point,
+      !(matrix,matrix,energy,spin,slot); noco: full matrix, one spin index
+      COMPLEX,ALLOCATABLE,SAVE        :: kstore(:,:,:,:,:)
 #ifdef CPP_MPI
       TYPE(t_mem),save :: mem
 #endif
@@ -114,7 +120,8 @@
 
       PUBLIC init,finalize,gf_write2dmat,gf_read2dmat,gf_io2dmatFID     &
      &     ,gf_io2dmatshift,gf_io2dstatus,gf_io2dmat_memorysync         &
-     &     ,gf_io2dmat_create,gf_io2dmat_kmesh,gf_io2dmat_userwrite
+     &     ,gf_io2dmat_create,gf_io2dmat_kmesh,gf_io2dmat_userwrite     &
+     &     ,gf_io2dmat_exists
       CONTAINS 
                                                                         
       !<-- S: init                                                      
@@ -153,13 +160,17 @@
       CHARACTER(LEN = 30) :: name 
       CHARACTER(LEN = 1)  :: mode,rw 
       CHARACTER(LEN = 7)  :: default
-      LOGICAL             :: lead(2)
+      !sides whose embedding potential the default gf_io routes to a file
+      LOGICAL             :: l_iolead(2)
+      !leads computed on the fly from the outer layers
+      LOGICAL             :: l_leadbulk
+      INTEGER             :: nread
       INTEGER             :: region,side,id 
       LOGICAL             :: spinrot 
       REAL                :: theta,phi 
       INTEGER             :: foundfileno 
       !new for automatic io                                             
-      INTEGER             :: layer,new_handles,fileno 
+      INTEGER             :: layer,new_handles,fileno,nmem 
       TYPE(handle),ALLOCATABLE :: iohandle_tmp(:) 
       TYPE(t_file),ALLOCATABLE   :: iofile_tmp(:) 
 
@@ -182,41 +193,44 @@
       meta%l_vref = PRESENT(vref)
       IF (PRESENT(vref)) meta%vref = vref
       meta%nlayers = layers%num_layers
+      l_leadbulk = ANY(gfinp%lead==GF_LEAD_BULK)
       INQUIRE(FILE ='gf_io',EXIST = lexist)
 
+      default = ' '
+      IF (lexist) THEN
+         OPEN(120,FILE ='gf_io',FORM ='formatted',STATUS ='old')
+         read(120,"(a)") default
+         rewind 120
+      ELSEIF (ANY(gfinp%lead==GF_LEAD_FILE)) THEN
+         !leads from files without gf_io: the default file names
+         default = "default"
+      ENDIF
 
-      IF (.NOT.(lexist)) THEN
+      IF (.NOT.lexist.AND.default/="default") THEN
         !No IO wanted
-        if (gfinp%l_addemb.and..not.(gfinp%l_vacleft.and.gfinp%l_surface)) &
-           CALL juDFT_error("addemb set without gf_io-file")
         if (gfinp%l_writeup) CALL juDFT_error("writeup needs a gf_io file", &
            hint="add a handle &IO mode='E', region=0, side=2, rw='w' /")
-        IF (layers%num_layers==1) RETURN
-        !several layers: the temporary T-matrix/embedding storage is still needed
+        IF (layers%num_layers==1.AND..NOT.l_leadbulk) RETURN
+        !several layers or a lead on the fly: the temporary T-matrix/embedding storage is still needed
         iohandles = 0
         ALLOCATE(iohandle(0),iofile(0))
         GOTO 998
       ENDIF
-      !<-- Now read the gf_io file                                      
-      OPEN(120,FILE ='gf_io',FORM ='formatted',STATUS ='old') 
 
-      !Check if defaults should be used
-      read(120,"(a)") default
-      rewind 120
       if (default.eq."default") then
-         close(120)
+         if (lexist) close(120)
          !the defaults are written to a scratch unit, the user's gf_io stays untouched
          open(120,FORM ='formatted',STATUS ='scratch',DELIM="APOSTROPHE")
-         !a side with vacuum embedding has no lead file
-         lead = (/.NOT.gfinp%l_vacleft,.NOT.gfinp%l_surface/)
-         write(120,"(i10)") COUNT(lead)
+         !no file at a side with vacuum embedding or a lead computed on the fly
+         l_iolead = (gfinp%lead/=GF_LEAD_VACUUM.AND.gfinp%lead/=GF_LEAD_BULK)
+         write(120,"(i10)") COUNT(l_iolead)
          mode ="E";rw="r";id=0;spinrot=.FALSE.;theta=0.0;phi = 0.0;shift = 0.0
          if (gfinp%l_cbs) rw="w"
-         if (lead(1)) then
+         if (l_iolead(1)) then
             region=1;side=1;id=id+1
             write(120,IO)
          endif
-         if (lead(2)) then
+         if (l_iolead(2)) then
             region=layers%num_layers;side=2;id=id+1
             write(120,IO)
          endif
@@ -225,9 +239,9 @@
          kpts_eps     = 1E-5 
          en_eps       = CMPLX(1E-5,1E-5) 
          name         ='embpot11' 
-         if (lead(1)) write(120,FILE)
+         if (l_iolead(1)) write(120,FILE)
          name         ='embpotN2' 
-         if (lead(2)) write(120,FILE)
+         if (l_iolead(2)) write(120,FILE)
          rewind(120)
       endif
 
@@ -237,7 +251,7 @@
       READ(120,*) iohandles
       IF (iohandles == 0) THEN
          CLOSE(120)
-         IF (layers%num_layers==1) RETURN
+         IF (layers%num_layers==1.AND..NOT.l_leadbulk) RETURN
          ALLOCATE(iohandle(0),iofile(0))
          GOTO 998
       ENDIF
@@ -300,27 +314,29 @@
             CALL juDFT_error("writeup needs one gf_io write handle for region=0, side=2", &
                              hint="&IO mode='E', region=0, side=2, rw='w', id=<n> /")
       endif
-      if (gfinp%l_addemb) THEN
-         !is there an left embedding file?
-         if (gfinp%l_vacleft) then
-            if (count(iohandle%mode==IO2D_EMB.and.iohandle%rw==IO2D_READ.and.iohandle%region==1.and.iohandle%side==1)>0) &
-                CALL juDFT_error("Left embedding potential supplied with addemb=T & vacleft=T")
-         else
-            if (count(iohandle%mode==IO2D_EMB.and.iohandle%rw==IO2D_READ.and.iohandle%region==1.and.iohandle%side==1)<1) &
-               CALL juDFT_error("No left embedding potential supplied with addemb=T")
-            if (count(iohandle%mode==IO2D_EMB.and.iohandle%rw==IO2D_READ.and.iohandle%region==1.and.iohandle%side==1)>1) &
-               CALL juDFT_error("Multiple left embedding potentials supplied with addemb=T")
-         endif
-         if (gfinp%l_surface) then
-            if (count(iohandle%mode==IO2D_EMB.and.iohandle%rw==IO2D_READ.and.iohandle%region==layers%num_layers.and.iohandle%side==2)>0) &
-                CALL juDFT_error("Right embedding potential supplied with addemb=T & surface=T")
-         else
-            if (count(iohandle%mode==IO2D_EMB.and.iohandle%rw==IO2D_READ.and.iohandle%region==layers%num_layers.and.iohandle%side==2)>1) &
-                CALL juDFT_error("Multiple right embedding potentials supplied with addemb=T")
-            if (count(iohandle%mode==IO2D_EMB.and.iohandle%rw==IO2D_READ.and.iohandle%region==layers%num_layers.and.iohandle%side==2)<1) &
-                CALL juDFT_error("No right embedding potentials supplied with addemb=T")
-         endif
-      endif
+      !read handles of the lead potentials: one for a lead from a file, none
+      !for vacuum embedding or a lead computed on the fly
+      DO side = 1,2
+         region = MERGE(1,layers%num_layers,side==1)
+         nread = COUNT(iohandle%mode==IO2D_EMB.and.iohandle%rw==IO2D_READ.and. &
+                       iohandle%region==region.and.iohandle%side==side)
+         SELECT CASE (gfinp%lead(side))
+         CASE (GF_LEAD_FILE)
+            if (nread<1) CALL juDFT_error("No "//TRIM(MERGE("left ","right",side==1))// &
+               " embedding potential supplied with addemb=T")
+            if (nread>1) CALL juDFT_error("Multiple "//TRIM(MERGE("left ","right",side==1))// &
+               " embedding potentials supplied with addemb=T")
+         CASE (GF_LEAD_VACUUM,GF_LEAD_BULK)
+            if (nread>0) CALL juDFT_error(TRIM(MERGE("Left ","Right",side==1))// &
+               " embedding potential supplied for a side with vacuum embedding or a lead on the fly")
+         END SELECT
+         IF (gfinp%lead(side)/=GF_LEAD_BULK) CYCLE
+         !the stack reads the potential of a lead on the fly back from a write handle
+         DO i = 1,iohandles
+            IF (iohandle(i)%mode==IO2D_EMB.AND.iohandle(i)%rw==IO2D_WRITE.AND. &
+                iohandle(i)%region==region.AND.iohandle(i)%side==side) iohandle(i)%rw = IO2D_READWRITE
+         ENDDO
+      ENDDO
       !<-- Now read the filenames, the matrix-sizes and the energyshift!
       ALLOCATE(iofile(MAXVAL(iohandle%fileno))) 
       iofile%matsize=0 
@@ -415,7 +431,9 @@
      &        .AND.iohandle%side==1.AND.iohandle%rw/=IO2D_READ))) &
      &      l_tmatmemory = (COUNT(iohandle%mode==IO2D_TMAT)==0)
       ENDIF
-      IF (layers%num_layers>1) THEN
+      !a lead computed on the fly needs the T-matrix and the embedding potential
+      !of its layer also for a single layer
+      IF (layers%num_layers>1.OR.l_leadbulk) THEN
          !<-- new handles for t-matrix
 
          new_handles = layers%num_layers-COUNT(iohandle%mode ==         &
@@ -488,7 +506,10 @@
          ENDIF
 
 #ifdef CPP_MPI
-         IF(gfinp%l_surface) THEN
+         IF (l_leadbulk) THEN
+           !only the read handles of the leads from files
+           mem%in_mem=(COUNT(iohandle%mode==IO2D_EMB)==COUNT(gfinp%lead==GF_LEAD_FILE))
+         ELSEIF(gfinp%l_surface) THEN
            mem%in_mem=(COUNT(iohandle%mode ==IO2D_EMB)==1)
          ELSE
            mem%in_mem=(count(iohandle%mode==IO2D_EMB)==2)
@@ -564,7 +585,21 @@
                   iofile(i)%writeable   = .TRUE. 
                   iofile(i)%matsize     = 1 
                   iofile(i)%no_hdf     = NO_HDF_TMP 
+#ifndef CPP_MPI
+                  iofile(i)%l_mem      = .TRUE.
+                  iofile(i)%slot       = i-n
+#endif
                ENDDO 
+#ifndef CPP_MPI
+               nmem = SIZE(lapw_gf%global2Dlist,2)
+               IF (l_noco) nmem = 2*nmem
+               IF (ALLOCATED(kstore)) DEALLOCATE(kstore)
+               ALLOCATE(kstore(nmem,nmem,gf_NoEn(),MERGE(1,jspins,l_noco),new_handles))
+               kstore = CMPLX(0.0,0.0)
+               IF (gmpi%pe0) WRITE(oUnit,"(a,i0,a,f0.1,a)") "io2dmat: ",new_handles, &
+     &            " embedding potentials of the current k-point in memory (", &
+     &            16.0*REAL(SIZE(kstore,KIND=8))/1024.0**2," MB)"
+#endif
                !>                                                       
          ENDIF 
       ENDIF 
@@ -586,6 +621,7 @@
          WRITE(oUnit,*) "Files:",SIZE(iofile) 
          WRITE(oUnit,*) "No  Filename  Write           Size" 
          DO i = 1,SIZE(iofile) 
+            IF (iofile(i)%l_mem) CYCLE
             WRITE(oUnit,'(i2,3x,a10,2x,l1,6x,i8)')i,iofile(i)%filename      &
      &           ,iofile(i)%writeable,iofile(i)%matsize                 
          ENDDO 
@@ -593,6 +629,7 @@
       !>                                                                
       !<-- Now open all              
       DO i = 1,SIZE(iofile) 
+         IF (iofile(i)%l_mem) CYCLE
          CALL priv_open_file(iofile(i),lapw_gf,kpts,sym,jspins,l_noco) 
       ENDDO 
       !>
@@ -850,8 +887,10 @@
       INTEGER :: i,hdferr
       !io2dmat_init returns early (and leaves iofile unallocated) when no
       !gf_io file / no io-handles are present - nothing to close then
+      IF (ALLOCATED(kstore)) DEALLOCATE(kstore)
       IF (.NOT.ALLOCATED(iofile)) RETURN
       DO i = 1,size(iofile)
+         IF (iofile(i)%l_mem) CYCLE
          IF (iofile(i)%no_hdf) THEN 
             CLOSE(iofile(i)%fid) 
          ELSE 
@@ -889,6 +928,12 @@
       !First get the fileid                                             
       fileid = priv_getFILEHANDLE(IO2D_WRITE,mode,region,side) 
       IF (fileid<1) RETURN
+      IF (iofile(fileid)%l_mem) THEN
+         IF (SIZE(mat,1)>SIZE(kstore,1).OR.SIZE(mat,2)>SIZE(kstore,2)) &
+     &      CALL juDFT_error("BUG: matrix larger than the memory store",calledby="gf_write2dmat")
+         kstore(:SIZE(mat,1),:SIZE(mat,2),en,MIN(jspin,SIZE(kstore,4)),iofile(fileid)%slot) = mat
+         RETURN
+      ENDIF
       CALL timestart("gf_write2dmat")
 
       !Check if this is a noco calculation
@@ -1066,6 +1111,11 @@
       fileid = priv_getFILEHANDLE(IO2D_READ,mode,region,side) 
 
       IF (fileid<1) RETURN 
+      IF (iofile(fileid)%l_mem) THEN
+         mat = kstore(:SIZE(mat,1),:SIZE(mat,2),en,MIN(jspin,SIZE(kstore,4)),iofile(fileid)%slot)
+         read2dmat = .TRUE.
+         RETURN
+      ENDIF
       CALL timestart("gf_read2dmat")
       !<-- check if matrix cosists of several blocks                    
       IF (.NOT.PRESENT(pos1).AND.iofile(fileid)%matscale == 2           &
@@ -1335,6 +1385,8 @@
       IOH = priv_getfileHANDLE(readwrite,mode,region,side) 
       IF (IOH<0) THEN 
          gf_io2dmatFID =-1 
+      ELSEIF (iofile(ioh)%l_mem) THEN
+         gf_io2dmatFID =-1 
       ELSE 
          gf_io2dmatFID = iofile(ioh)%fid 
       ENDIF 
@@ -1446,6 +1498,12 @@
       IF (fmeta%zplane(1)>=0.0) CALL io_WRITE_att(did,"zplane",fmeta%zplane(1))
       IF (fmeta%l_vref) CALL io_WRITE_att(did,"vref",fmeta%vref)
       END SUBROUTINE priv_write_cellmeta
+
+      LOGICAL FUNCTION gf_io2dmat_exists(mode,region,side,readwrite)
+      !a file or the memory store holds the matrix
+      INTEGER,INTENT(IN) :: mode,region,side,readwrite
+      gf_io2dmat_exists = priv_getfilehandle(readwrite,mode,region,side)>0
+      END FUNCTION gf_io2dmat_exists
 
       !<-- F: gf_io2dmat_userwrite
       LOGICAL FUNCTION gf_io2dmat_userwrite(mode,region,side)

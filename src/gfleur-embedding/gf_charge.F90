@@ -67,11 +67,13 @@
                                                                         
       !<-- enforce charge-neutrality                                    
                                                                         
+      !qfix: one layer per line; 0 scales with the total charge of the
+      !stack, a negative entry scales every layer with its own charge
       INQUIRE(FILE ="qfix",EXIST = l_fix) 
       IF (l_fix) THEN 
-         OPEN(99,FILE ="qfix") 
+         OPEN(99,FILE ="qfix",STATUS="old",ACTION="read") 
          loop:DO 
-            READ(99,ERR = 100,END = 100) i 
+            READ(99,*,ERR = 100,END = 100) i 
             IF (i == 0) EXIT loop 
             IF (i<0) THEN 
                i = layer 
@@ -79,9 +81,12 @@
             ENDIF 
             IF (layer == i) EXIT loop 
          ENDDO loop 
-         WRITE(oUnit,*) "Qfix:",fix(i) 
-         rho = fix(i)*rho 
-         pwd = fix(i)*pwd 
+         !frozen layers have no factor (zero)
+         IF (fix(i) > 0.0) THEN
+            WRITE(oUnit,*) "Qfix:",fix(i) 
+            rho = fix(i)*rho 
+            pwd = fix(i)*pwd 
+         ENDIF
   100    CLOSE(99) 
       ENDIF 
                                                                         

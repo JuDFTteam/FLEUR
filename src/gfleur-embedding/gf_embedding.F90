@@ -14,6 +14,7 @@
       use m_gf_embdesc
       use m_gf_phasematrix
       use m_gf_energies
+      use m_gf_cbs_decompose, only: gf_cbs_select, gf_cbs_sigma
       IMPLICIT NONE
       private
       public :: gf_setemb, gf_getemb, gf_getemb2, gf_checkemb, gf_addemb_g1g2, gf_addemb, gf_generateembpot
@@ -414,7 +415,7 @@
                                                                         
       !<-- First for region II, side 2                                  
       IF (layer == 0) THEN 
-         CALL priv_make_emb(curr,ev,ew,2,2,en,nk,jspin,lapw,lapw_gf,gfinp) 
+         CALL priv_make_emb(curr,ev,ew,2,2,en,nk,jspin,lapw,lapw_gf,gfinp,sigma2) 
       ENDIF 
                                                                         
       !>                                                                
@@ -442,31 +443,28 @@
       ! For region I, side 2                                            
       !the right lead lives at the last region of the stack (nl,2)
       IF (layer == 0) THEN 
-         CALL priv_make_emb(curr,ev,ew,SIZE(gfinp%napw),2,en,nk,jspin,lapw,lapw_gf,gfinp) 
+         CALL priv_make_emb(curr,ev,ew,SIZE(gfinp%napw),2,en,nk,jspin,lapw,lapw_gf,gfinp,sigma1) 
       ELSE 
-         CALL priv_make_emb(curr,ev,ew,1,2,en,nk,jspin,lapw,lapw_gf,gfinp) 
+         !bias layer: its upper plane, read by gf_gfleur_propagate
+         CALL priv_make_emb(curr,ev,ew,layer,2,en,nk,jspin,lapw,lapw_gf,gfinp) 
       ENDIF 
       !>                                                                
       IF (layer/=0) RETURN 
       !<-- Test transformation of embedding-potential                   
                                                                         
-      !Since (\tilde{S}_2) and S_2 are connect by lattice vector the    
-      !embedding potential should be equal except for a basis transforma
-      !due to the PhaseMatrix  
-      IF(gf_read2dmat(IO2D_EMB,1,1,en,nk,jspin,lapw_gf,sigma1).AND.        &
-     &     gf_read2dmat(IO2D_EMB,1,1,en,nk,jspin,lapw_gf,sigma2)) THEN     
-         sigma2 =MATMUL(getPhaseMatrix(),sigma2)
-         sigma2 = MATMUL(sigma2,mat_inverse(getPhaseMatrix()))                    
-         miss = MAXVAL(ABS(sigma1-sigma2)) 
-                                                                        
-         IF (l_pe0) THEN 
-            WRITE(oUnit,*) 'Missmatch of EmbPot:',miss 
-            IF (miss>0.1) THEN 
-               WRITE(*,*)                                               &
-     &              "Something wrong with generated embedding potential"
-               WRITE(*,*) "Check gf_embedding for details" 
-               WRITE(*,*) "Large missmatch in embedding potentials" 
-            ENDIF 
+      !The right lead seen from the lower plane of the period (sigma2) and
+      !from the upper plane (sigma1) differ only by the in-plane shift of
+      !the period, a basis transformation with the PhaseMatrix
+      sigma1 = MATMUL(getPhaseMatrix(),sigma1)
+      sigma1 = MATMUL(sigma1,mat_inverse(getPhaseMatrix()))
+      miss = MAXVAL(ABS(sigma1-sigma2))
+      IF (l_pe0) THEN 
+         WRITE(oUnit,*) 'Missmatch of EmbPot:',miss 
+         IF (miss>0.1) THEN 
+            WRITE(*,*)                                                  &
+     &           "Something wrong with generated embedding potential"
+            WRITE(*,*) "Check gf_embedding for details" 
+            WRITE(*,*) "Large missmatch in embedding potentials" 
          ENDIF 
       ENDIF 
                                                                         
@@ -479,7 +477,7 @@
                                                                         
       !<-- S: priv_make_emb(curr,ev,ew,region,side,en,nk,jspin,lapw,gfin
       SUBROUTINE priv_make_emb(curr,ev,ew,region,side,en,nk,jspin,lapw,lapw_gf  &
-     &     ,gfinp)                                                      
+     &     ,gfinp,sig)                                                  
 !-----------------------------------------------                        
 !                                                                       
 !           (last modified: 2004-00-00) D. Wortmann                     
@@ -492,6 +490,7 @@
       TYPE(t_lapw),INTENT(IN)  :: lapw 
       TYPE(t_lapw_gf),INTENT(IN) :: lapw_gf
       TYPE(t_embinp),INTENT(IN) :: gfinp 
+      COMPLEX,INTENT(OUT),OPTIONAL :: sig(:,:)
       !>                                                                
       !<-- Locals                                                       
       INTEGER             :: indx(SIZE(curr)/2) 
@@ -507,9 +506,9 @@
          sign =-1.0 
       ENDIF 
                                                                         
-      indx     = priv_selectIndex(curr,sign) 
-      sigma(:,:) = priv_calculate_sigma(ev(1:nv2,indx),ev(nv2           &
-     &     +1:,indx),ew(indx),gfinp,lapw,lapw_gf,sign)                          
+      indx     = gf_cbs_select(curr,sign) 
+      sigma(:,:) = gf_cbs_sigma(ev(1:nv2,indx),ev(nv2+1:,indx),         &
+     &     gfinp%kappa_max,sign)
                                                                         
       !<-- Improve embpots                                              
                                                                         
@@ -525,10 +524,11 @@
       !<-- Write Embpots to file                                        
                                                                         
       CALL gf_write2dmat(IO2D_EMB,region,side,en,nk,jspin,lapw_gf,sigma) 
+      IF (PRESENT(sig)) sig = sigma
                                                                         
                                                                         
-      indx_full(:nv2) = priv_selectIndex(curr,1.0) 
-      indx_full(nv2+1:) = priv_selectIndex(curr,-1.0) 
+      indx_full(:nv2) = gf_cbs_select(curr,1.0) 
+      indx_full(nv2+1:) = gf_cbs_select(curr,-1.0) 
                                                                         
       CALL gf_write2dmat(IO2D_CBS,region,side,en,nk,jspin,lapw_gf,ev(:     &
      &     ,indx_full))                                                 
@@ -536,45 +536,6 @@
       !>                                                                
                                                                         
       END SUBROUTINE 
-      !>                                                                
-      !<-- F: priv_selectIndex(curr,dir)                                
-
-      FUNCTION priv_selectIndex(curr,dir) RESULT(indx) 
-!-----------------------------------------------                        
-!                                                                       
-!           (last modified: 2004-00-00) D. Wortmann                     
-!-----------------------------------------------                        
-      IMPLICIT NONE 
-      !<--Arguments                                                     
-                                                                        
-      REAL   ,INTENT(IN)     :: curr(:) 
-      REAL   ,INTENT(IN)     :: dir
-
-      INTEGER                :: indx(SIZE(curr)/2) 
-                                                                        
-      !>                                                                
-      !<-- Locals                                                       
-                                                                        
-      INTEGER             :: n,in,nv2 
-                                                                        
-      !>                                                                
-      nv2=SIZE(curr)/2 
-      in = 0 
-      DO n = 1, 2*Nv2 
-         IF ( curr(n)*dir>0.0 ) THEN 
-            in = in + 1 
-            IF (in>nv2) THEN 
-                WRITE(*,*) 'CBS: Too many states for EmbPot' 
-                RETURN 
-            ENDIF
-            indx(in) = n 
-         ENDIF 
-      ENDDO 
-                                                                        
-      IF (in/=nv2) CALL juDFT_error('CBS: Too few states for EmbPot')
-                                                                        
-      END FUNCTION 
-
       !>                                                                
       !<-- S: priv_cutembpot(lapw,en,jspin,sigma)                       
                                                                         
@@ -615,59 +576,6 @@
       ENDDO 
                                                                         
       END SUBROUTINE 
-                                                                        
-      !>                                                                
-                                                                        
-      !<-- F: priv_calculate_sigma(psi,delpsi,ew)                       
-                                                                        
-      FUNCTION priv_calculate_sigma(psi,delpsi,ew,gfinp,lapw,lapw_gf,sign) &
-     &     RESULT(sigma)                                                
-!-----------------------------------------------                        
-!                                                                       
-!             (last modified: 2004-00-00) D. Wortmann                   
-!-----------------------------------------------                        
-!      USE m_gf_cbs_embtest                                             
-      IMPLICIT NONE 
-      !<--Arguments                                                     
-      COMPLEX,INTENT(IN)       :: psi(:,:),delpsi(:,:) 
-      COMPLEX,INTENT(IN)       :: ew(:) 
-      TYPE(t_lapw),INTENT(IN)  :: lapw 
-      TYPE(t_lapw_gf),INTENT(IN) :: lapw_gf
-      TYPE(t_embinp),INTENT(IN) :: gfinp 
-      REAL   ,INTENT(IN)       :: sign 
-      COMPLEX                  :: sigma(SIZE(psi,1),SIZE(psi,2)) 
-      !>                                                                
-      !<-- Locals                                                       
-      COMPLEX             :: corr_delpsi(SIZE(psi,1),SIZE(psi,2)) 
-      INTEGER             :: n,nn,i 
-      !>                                                                
-      !<-- if kappa_max is set use different routine                    
-      IF (gfinp%kappa_max<1E19) THEN 
-!         CALL gf_CBS_restricted(sigma,psi,delpsi,ew,gfinp%kappa_max)   
-!         sigma=sign*0.5*sigma                                          
-!         RETURN                                                        
-           CALL juDFT_error("Kappa_max not implemented",calledby="gf_embedding.F90")
-      ENDIF 
-      i=0 
-      DO n = 1,SIZE(delpsi,1) 
-         IF (ABS(AIMAG(ew(n)))>gfinp%kappa_max) THEN 
-!            E = -0.5*AIMAG(ew(n))**2-e_shift !Pseudo energy            
-            corr_delpsi(:,n)=0.0 
-!            DO nn = 1,lapw_gf%nv2_tot                                     
-!               corr_delpsi(nn,n) = AIMAG(SQRT(E-lapw_gf%rkp(nn,1)**2/2.
-!     $              ))*psi(nn,n)                                       
-!            ENDDO                                                      
-         ELSE 
-            i=i+1 
-            corr_delpsi(:,n)=delpsi(:,n) 
-         ENDIF 
-      ENDDO 
-!      WRITE(*,*) "States: ",lapw_gf%nv2_tot," Replaced: ",lapw_gf%nv2_tot-i  
-                                                                        
-      sigma = mat_inverse(psi) 
-      sigma = sign*0.5*MATMUL(delpsi,sigma) 
-                                                                        
-      END FUNCTION 
                                                                         
       !>                                                                
                                                                         

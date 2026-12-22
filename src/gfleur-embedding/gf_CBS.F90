@@ -14,6 +14,7 @@
       USE m_gf_math
       USE m_gf_io2dmat
       USE m_gf_embedding
+      USE m_gf_cbs_decompose, ONLY: gf_cbs_current
       USE m_gf_energies
       USE m_gf_curvy2dprojector
       USE m_hdf_tools
@@ -98,7 +99,7 @@
 !      enddo                                                            
       !>                                                                
       CALL timestart("CBS:current")
-      CALL priv_current(en,nk,fmpi,lapw,lapw_gf,gfinp,ew,ev,curr)
+      CALL gf_cbs_current(en,nk,fmpi,gfinp,ew(:,1),ev,curr)
       CALL timestop("CBS:current")
                                                                         
                                                                         
@@ -217,133 +218,6 @@
                                                                         
       !>                                                                
                                                                         
-      !<-- S:priv_current(fmpi,lapw,gfinp,ew,ev,curr)                    
-      recursive SUBROUTINE priv_current(en,nk,fmpi,lapw,lapw_gf,gfinp,ew,ev,curr,eps_non_bloch_in)
-!-----------------------------------------------                        
-!                                                                       
-!           (last modified:09-10-19) D. Wortmann                        
-!-----------------------------------------------                        
-      IMPLICIT NONE 
-      !<--Arguments                                                     
-      INTEGER,INTENT(IN)       :: en,nk 
-      TYPE(t_gfmpi),INTENT(IN)   :: fmpi 
-      TYPE(t_lapw),INTENT(IN ) :: lapw 
-      TYPE(t_lapw_gf),INTENT(IN) :: lapw_gf
-      TYPE(t_embinp),INTENT(IN) :: gfinp 
-      COMPLEX,INTENT(IN)       :: ev(:,:) 
-      COMPLEX,INTENT(IN)       :: ew(:,:) 
-      REAL   ,INTENT(OUT)      :: curr(:) 
-      real, intent(in),optional :: eps_non_bloch_in
-      !>                                                                
-      !<-- Locals                                                       
-      INTEGER             :: n 
-      LOGICAL             :: l_exist 
-      real                :: eps_non_bloch
-      integer             :: n_evanescent,n_decay,n_bloch,n_blochin
-      !>
-      if (present(eps_non_bloch_in)) then
-         eps_non_bloch=eps_non_bloch_in
-      else
-         eps_non_bloch=gfinp%eps_non_bloch
-      endif
-      !<-- calculate the current for each state!                        
-#ifdef CPP_CUOVLP                                                       
-      IF(.NOT.ALLOCATED(basisoverlaps))THEN 
-           CALL gf_curvy2dprojector(cell,lapw,.FALSE.) 
-         ENDIF 
-         vector = matmul(basisoverlaps(1:lapw_gf%nv2_tot,1:lapw_gf%nv2_tot,1),&
-     &      Ev(lapw_gf%nv2_tot+1:2*lapw_gf%nv2_tot,1:2*lapw_gf%nv2_tot))         
-         DO n = 1, 2*lapw_gf%nv2_tot 
-           curr(n) = AIMAG(  DOT_PRODUCT(  Ev(1:lapw_gf%nv2_tot,n)         &
-     &        ,vector(1:lapw_gf%nv2_tot,n)     ))                          
-         ENDDO 
-#else                                                                   
-         DO n = 1, 2*lapw_gf%nv2_tot 
-           curr(n) = AIMAG(  DOT_PRODUCT(  Ev(1:lapw_gf%nv2_tot,n)         &
-     &        ,Ev(lapw_gf%nv2_tot+1:2*lapw_gf%nv2_tot,n)     ))               
-         ENDDO 
-#endif                                                                  
-      !>                                                                
-      !<--check IF the evanescent waves DO not carry current            
-                                                                        
-      ! & set the sign of the 'current' of these states to indicate the 
-      ! direction of decay
-      n_decay=0
-      n_evanescent=0
-      n_blochin=0
-      DO n = 1, 2*lapw_gf%nv2_tot 
-         IF ( ABS(ABS(ew(n,1))-1)>eps_non_bloch ) THEN
-            n_evanescent=n_evanescent+1
-            IF  (ABS(ew(n,1))>1) n_decay=n_decay+1
-            IF (( ABS(curr(n))>gfinp%eps_current .AND.                  &
-     &           AIMAG(gf_Z(en,0))<1E-10).AND.fmpi%pe0) THEN             
-               WRITE(oUnit,*)'WARNING! Evanescent with current detected!' 
-               WRITE (6,*) '|Lambda|=', ABS(ew(n,1)) 
-               WRITE (6,*) 'curr    =', curr(n) 
-            ENDIF 
-!     set sign of current to indicate direction of decay                
-            IF (ABS(curr(n))>EPSILON(1.0)) THEN 
-               curr(n) =- ABS(curr(n))*SIGN(1.0,ABS(ew(n,1))-1) 
-            ELSE 
-               curr(n) =- SIGN(TINY(1.0),ABS(ew(n,1))-1) 
-            ENDIF 
-         ELSE !Its a Bloch state!!
-            if (curr(n)>0) n_blochin=n_blochin+1
-         ENDIF
-      ENDDO 
-      !>                                                                
-                                                                        
-      IF (COUNT(curr>0)/=lapw_gf%nv2_tot) THEN
-         !Decomposition of states failed, first try again
-         n_bloch=count(ABS(ABS(ew(:2*lapw_gf%nv2_tot,1))-1)<eps_non_bloch)
-         if (eps_non_bloch<gfinp%eps_non_bloch.and.eps_non_bloch>5*epsilon(1.0)) then
-                write(oUnit,*) "Decomposition of States failed,retry with smaller eps_non_bloch:",eps_non_bloch/2.0
-                write(oUnit,*) "Bloch states:",n_bloch," 'in':",n_blochin
-                write(oUnit,*) "Evanescent:",n_evanescent," decaying:",n_decay
-                call priv_current(en,nk,fmpi,lapw,lapw_gf,gfinp,ew,ev,curr,eps_non_bloch/2.0)
-                return
-         endif
-         if (eps_non_bloch<gfinp%eps_non_bloch*1000) then
-                if (eps_non_bloch<=5*epsilon(1.0)) eps_non_bloch=gfinp%eps_non_bloch
-                write(oUnit,*) "Decomposition of States failed,retry with larger eps_non_bloch:",eps_non_bloch*2.0
-                write(oUnit,*) "Bloch states:",n_bloch," 'in':",n_blochin
-                write(oUnit,*) "Evanescent:",n_evanescent," decaying:",n_decay
-                call priv_current(en,nk,fmpi,lapw,lapw_gf,gfinp,ew,ev,curr,eps_non_bloch*2.0)
-                return
-         endif
-         if (n_blochin*2.ne.n_bloch) THEN
-                WRITE(*,*) "CBS failed to decompose into in/out states"
-                write(*,*) "Bloch states:",n_bloch," 'in':",n_blochin
-                WRITE(*,*) "nk   en   n   EW (Re+Im) Direction  Abs(ew)-1"
-                DO n = 1, 2*lapw_gf%nv2_tot
-                WRITE(*,"(3i5,10(e15.4,1x))") nk,en,n,ew(n,1),curr(n)       &
-     &           ,SIGN(1.0,curr(n)),ABS(ew(n,1))-1
-                ENDDO
-                call juDFT_error("CBS_decomposition failed")
-         else
-             WRITE(*,*) "CBS failed to decompose into in/out states (evanescent)"
-             write(*,*) "evanescent:",n_evanescent," decaying:",n_decay
-             WRITE(*,*) "nk   en   n   EW (Re+Im) Direction  Abs(ew)-1"
-             DO n = 1, 2*lapw_gf%nv2_tot
-               WRITE(*,"(3i5,10(e15.4,1x))") nk,en,n,ew(n,1),curr(n)       &
-     &           ,SIGN(1.0,curr(n)),ABS(ew(n,1))-1                      
-             ENDDO
-             call juDFT_error("CBS_decomposition failed")
-         endif
-         !INQUIRE(FILE ="curr_fix",EXIST = l_exist)
-         !IF(.NOT.l_exist) CALL juDFT_error("CBS decomposition failed")
-         !n = COUNT(curr<0)-lapw_gf%nv2_tot
-         !IF (n>0) THEN
-         !   curr(:n) =-curr(:n)
-         !ELSE
-         !   curr(lapw_gf%nv2_tot+n:)=-curr(lapw_gf%nv2_tot+n:)
-         !ENDIF
-      ENDIF 
-                                                                        
-      END SUBROUTINE 
-      !>                                                                
-
-
       SUBROUTINE outCBS_HDF(nk,en,jspin,ew,syms,curr,spinp)
       !<-- S: outCBS(fmpi,nk,en,lapw_gf%nv2_tot,ew,bz,bk,syms)              
       IMPLICIT NONE

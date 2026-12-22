@@ -218,7 +218,8 @@
                                                                         
       ! Return if no projections are needed                             
       IF ((gfinp%curr==0).AND.(.NOT.gfinp%l_tmat).AND.                  &
-     &     (.NOT.gfinp%l_gproj)) RETURN                                 
+     &     (.NOT.gfinp%l_gproj).AND.                                    &
+     &     (.NOT.ANY(gfinp%lead==GF_LEAD_BULK))) RETURN
                                                                         
       !<-- Calculate G11 to G22                                         
 

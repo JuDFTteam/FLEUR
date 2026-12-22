@@ -35,6 +35,7 @@ MODULE m_gfleur_driver
    USE m_gf_gfleur_basic, ONLY: gf_gfleur_basic
    USE m_gf_gfleur_propagate, ONLY: gf_gfleur_propagate
    USE m_gf_gfleur_compose, ONLY: gf_gfleur_compose
+   USE m_gf_leademb, ONLY: gf_lead_embpots
    USE m_gf_gencdn, ONLY: gf_gencdn
    USE m_gf_charge, ONLY: gf_charge, gf_charge_sum
    USE m_gf_totalmix, ONLY: gf_totalmix
@@ -301,6 +302,16 @@ CONTAINS
 #ifdef CPP_MPI
                CALL MPI_BARRIER(gmpi%fmpi%mpi_comm, ierr)
 #endif
+               !<-- embedding potentials of the leads from the T-matrices of the outer layers
+               IF (embinp%l_gmat .AND. ANY(embinp%lead == GF_LEAD_BULK)) THEN
+                  CALL timestart("gf_lead_embpots")
+                  layer = gmpi%kl_layers(1)
+                  CALL gf_lead_embpots(embinp, layers, gmpi, nk, jspin, lapw_gf(layer), ld(layer)%fi%cell)
+                  CALL timestop("gf_lead_embpots")
+#ifdef CPP_MPI
+                  CALL MPI_BARRIER(gmpi%fmpi%mpi_comm, ierr)
+#endif
+               END IF
                !<-- propagate the embedding self-energy through the stack
                IF (embinp%l_gmat .AND. (((embinp%l_dos .OR. embinp%l_charge) .AND. nl > 1) &
                                         .OR. (embinp%curr > 3) .OR. embinp%l_writeup &
@@ -373,6 +384,16 @@ CONTAINS
          !<-- mix the charge density
          IF (embinp%l_charge .AND. l_exist_cdn) THEN
             CALL timestart("gf_mix")
+            !frozen lead layers are not part of the neutrality of the stack;
+            !their computed charge shows how bulk-like the lead is
+            DO layer = 1, nl
+               IF (.NOT. ld(layer)%l_frozen) CYCLE
+               IF (ABS(qtot_nuc(layer)) > 0.0) WRITE (oUnit, "(a,i0,a,f12.6,a,f12.6,a,f10.6)") &
+                  "Frozen lead layer ", layer, ": electrons", qtot_el(layer), "  nuclear charge", &
+                  qtot_nuc(layer), "  difference", qtot_nuc(layer) - qtot_el(layer)
+               qtot_el(layer) = 0.0
+               qtot_nuc(layer) = 0.0
+            END DO
             CALL gf_charge_sum(embinp%l_surface, qtot_nuc, qtot_el)
             IF (gmpi%pe0) WRITE (oUnit, "('Total charge neutrality:',f9.4,'+',f9.4,'=',f9.4)") &
                -qtot_el(0), qtot_nuc(0), -qtot_el(0) + qtot_nuc(0)

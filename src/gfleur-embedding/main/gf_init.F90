@@ -151,6 +151,28 @@ CONTAINS
          ld(i)%nbasfcn = ld(i)%lapw_gf%nvd + ld(i)%fi%atoms%nlotot
          IF (ld(i)%fi%noco%l_noco) ld(i)%nbasfcn = 2*ld(i)%nbasfcn
       END DO
+      !the embedding potentials are passed between the layers in one 2D basis
+      DO i = 2, layers%num_layers
+         IF (priv_same_2dbasis(ld(i)%lapw_gf, ld(1)%lapw_gf)) CYCLE
+         IF (ANY(embinp%lead == GF_LEAD_BULK)) THEN
+            CALL juDFT_error("The 2D plane-wave basis of the layers differs", &
+                             hint="all layers need the same Kmax (rkmax) and in-plane lattice", calledby="gf_init")
+         ELSE
+            CALL juDFT_warn("The 2D plane-wave basis of the layers differs", &
+                            hint="all layers need the same Kmax (rkmax) and in-plane lattice", calledby="gf_init")
+         END IF
+      END DO
+
+      !the outer layer of a lead computed on the fly keeps its potential and density
+      ld(1)%l_frozen = (embinp%lead(1) == GF_LEAD_BULK)
+      ld(layers%num_layers)%l_frozen = ld(layers%num_layers)%l_frozen .OR. (embinp%lead(2) == GF_LEAD_BULK)
+      IF (gmpi%pe0 .AND. ANY(embinp%lead == GF_LEAD_BULK)) THEN
+         WRITE (oUnit, "(a)") "Leads computed on the fly from the outer layers:"
+         IF (embinp%lead(1) == GF_LEAD_BULK) WRITE (oUnit, "(a,2f10.6)") &
+            "  left : layer 1, frozen, period shift", embinp%lead_shift(:, 1)
+         IF (embinp%lead(2) == GF_LEAD_BULK) WRITE (oUnit, "(a,i0,a,2f10.6)") &
+            "  right: layer ", layers%num_layers, ", frozen, period shift", embinp%lead_shift(:, 2)
+      END IF
 
       !Setup of the analytical step functions of the layers
       CALL timestart("Setup of step-functions")
@@ -185,6 +207,9 @@ CONTAINS
 
       !substrate embedding potential mapped to the cell of layer 1
       INQUIRE (FILE="incomm_inp", EXIST=l_exist)
+      IF (l_exist .AND. embinp%lead(1) == GF_LEAD_BULK) CALL juDFT_error( &
+         "incomm_inp maps a substrate onto the left side, which is a lead computed on the fly", &
+         hint="use left='file' in &LEADS", calledby="gf_init")
       IF (l_exist) THEN
          CALL timestart("incomm transform")
          CALL gf_embtransform(gmpi, ld(1), gkpts, l_vref, vref)
@@ -224,7 +249,7 @@ CONTAINS
       IF (embinp%l_addemb) CALL gf_checkemb(layers, ld(1)%fi%cell%amat)
 
       !sanity checks on the input switches
-      CALL priv_setup_test(embinp, gfmix)
+      CALL priv_setup_test(embinp, gfmix, layers%num_layers)
 
       IF (embinp%l_hdfio) THEN
          !open file for transmission data if needed
@@ -271,7 +296,15 @@ CONTAINS
    !>
 
    !<-- S: priv_setup_test(embinp,gfmix)
-   SUBROUTINE priv_setup_test(embinp, gfmix)
+   LOGICAL FUNCTION priv_same_2dbasis(a, b)
+      TYPE(t_lapw_gf), INTENT(IN) :: a, b
+      priv_same_2dbasis = .FALSE.
+      IF (ABS(a%rkmax - b%rkmax) > 1.0E-8) RETURN
+      IF (ANY(SHAPE(a%global2Dlist) /= SHAPE(b%global2Dlist))) RETURN
+      priv_same_2dbasis = ALL(a%global2Dlist == b%global2Dlist)
+   END FUNCTION priv_same_2dbasis
+
+   SUBROUTINE priv_setup_test(embinp, gfmix, nl)
       !-----------------------------------------------
       !   Test the input for correct combination of switches
       !   More tests should be added here!!!
@@ -280,6 +313,7 @@ CONTAINS
       IMPLICIT NONE
       TYPE(t_embinp), INTENT(IN)   :: embinp
       TYPE(t_gfmix), INTENT(INOUT) :: gfmix
+      INTEGER, INTENT(IN)          :: nl
 
       LOGICAL :: ok
       ok = .TRUE.
@@ -306,6 +340,9 @@ CONTAINS
       IF (embinp%l_charge) THEN
          IF (.NOT. embinp%l_addemb) ok = error( &
                                     "Addemb must be specified for generation of charge")
+         !the Coulomb matching of a single layer to the field of the vacuum is not accurate
+         IF (embinp%l_surface .AND. nl - COUNT(embinp%lead == GF_LEAD_BULK) == 1) ok = error( &
+            "charge mode of a surface needs at least two layers between the lead and the vacuum")
       END IF
       !>
       !Test for current
@@ -313,6 +350,17 @@ CONTAINS
          IF (.NOT. embinp%l_addemb) ok = error( &
                                     "Addemb must be specified for calculation of conductances")
       END IF
+      !<-- leads computed on the fly
+      IF (ANY(embinp%lead == GF_LEAD_BULK)) THEN
+         IF (embinp%l_CBS) ok = error("a lead computed on the fly ('bulk' in &LEADS) cannot be used in CBS-mode")
+         IF (.NOT. embinp%l_gmat) ok = error("a lead computed on the fly ('bulk' in &LEADS) needs gmat=t")
+         IF (.NOT. embinp%l_nohelpregion) ok = error("a lead computed on the fly ('bulk' in &LEADS) needs nohelpregion=t")
+         IF (embinp%l_charge .AND. nl - COUNT(embinp%lead == GF_LEAD_BULK) < 1) ok = &
+            error("charge mode: no layer left between the leads computed on the fly")
+         IF (embinp%l_charge .AND. embinp%l_totalmix) ok = &
+            error("totalmix cannot be used with leads computed on the fly")
+      END IF
+      !>
       !<-- unsorted misc tests
       IF (embinp%l_IEC .AND. embinp%l_addemb) ok = error( &
                                               "in IEC mode you must set addemb = F!")

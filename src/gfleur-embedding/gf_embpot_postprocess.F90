@@ -44,7 +44,7 @@ MODULE m_gf_embpot_postprocess
 
     DO en=1,gf_noen()
         CALL gf_GETEMB2(sig1,1,1,en,nk,jspin,lapw,lapw_gf)
-        IF (gf_io2dmatFID(IO2D_EMB,layers%num_layers,2,IO2D_READ)>0) CALL gf_GETEMB2(sig2,2,layers%num_layers,en,nk,jspin,lapw,lapw_gf)
+        IF (gf_io2dmat_exists(IO2D_EMB,layers%num_layers,2,IO2D_READ)) CALL gf_GETEMB2(sig2,2,layers%num_layers,en,nk,jspin,lapw,lapw_gf)
         IF (gfinp%l_simplevacuum) THEN
             CALL gf_simple_vac(en,nk,lapw,lapw_gf,kpts,cell,gfinp%vacuum_energy,sig2,gfinp%efield)
         ENDIF

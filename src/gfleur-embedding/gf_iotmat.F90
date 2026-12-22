@@ -23,7 +23,7 @@
                                                                         
       SUBROUTINE gf_READ_tmat2(                                         &
      &     layer,en,nk,jspin,lapw_gf,                                      &
-     &     tmat)                                                        
+     &     tmat,raw)                                                    
 !******************************************                             
 !    Read the T-matrices of the subsystems                              
 !    and calculate the T-matrix of the                                  
@@ -37,6 +37,11 @@
       INTEGER,INTENT(IN)      :: nk 
       INTEGER,INTENT(IN)      :: jspin 
       COMPLEX,INTENT(OUT)     :: tmat(:,:) 
+      !without the optional regularization (CBS of a lead)
+      LOGICAL,INTENT(IN),OPTIONAL :: raw
+      LOGICAL :: l_raw
+      l_raw = .FALSE.
+      IF (PRESENT(raw)) l_raw = raw
       CALL timestart("IO: reading tmat") 
       IF (ALLOCATED(tmat_storage)) THEN 
          IF (nk /= nk_storage) CALL                                     &
@@ -49,7 +54,7 @@
      &        IO2D_TMAT,layer,0,en,nk,jspin,lapw_gf,tmat )))               &
      &        CALL juDFT_error("tmat_layer: Data not found in file")      
       ENDIF 
-      CALL gf_tmatregularize( tmat ) 
+      IF (.NOT.l_raw) CALL gf_tmatregularize( tmat ) 
       CALL timestop("IO: reading tmat") 
       END SUBROUTINE gf_READ_tmat2 
                                                                         

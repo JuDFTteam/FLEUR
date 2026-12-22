@@ -151,7 +151,15 @@ lead embedding potentials.  A side with vacuum embedding is left out of the
 default.  The defaults are built in memory, `gf_io` itself is never modified.
 
 Without a `gf_io` file, runs with `nlayers > 1` keep the layer T-matrices in
-memory; `addemb=t` requires `gf_io` unless both sides have vacuum embedding.
+memory. A side with a lead from a file (`&LEADS ... ='file'`, or `addemb=t`
+without `&LEADS`) reads `embpot11.hdf` (left) or `embpotN2.hdf` (right) when
+there is no `gf_io`. A side with a lead computed by gfleur (`'bulk'`, see
+below) or with vacuum embedding needs no handle.
+
+The embedding potentials that the stack propagates from plane to plane are
+kept in memory for the current k-point in serial runs (the size is printed to
+`out`). MPI runs keep them in a shared memory window or in the temporary
+files `_e_*.hdf`.
 
 ### Practical requirements for T-matrix embedding potentials
 
@@ -202,10 +210,67 @@ Notes:
 * The lead and the stack must be prepared with the same bulk calculation,
   Gmax scale and `kgrid`, and use the same `gf_en`.
 
+## Leads computed from the outer layers: `&LEADS`
+
+If the first (last) layer of the stack is one lattice period of the left
+(right) lead, gfleur computes the embedding potential of the lead in the same
+run from the T-matrix of this layer: the complex band structure of the
+period, the states that decay or move away from the stack, and
+`Sigma = 1/2 psi' psi^-1` at the outer plane, for every k-point and energy.
+No CBS run and no lead files are needed:
+
+```fortran
+&LEADS left='bulk', right='bulk', shift_left=0.0,0.0, shift_right=0.0,0.0 /
+```
+
+| field | meaning |
+|---|---|
+| `left`, `right` | `'bulk'`: lead computed from layer 1 (`nlayers`); `'file'`: lead from a file (`gf_io`, or `embpot11.hdf`/`embpotN2.hdf` without `gf_io`); `'vacuum'`: vacuum embedding (`vacleft=t`/`surface=t`); `'none'`: no embedding potential on this side |
+| `shift_left`, `shift_right` | in-plane translation of the period (fractional coordinates of the 2D lattice): atom positions of the period above the layer are those of the layer plus this shift. 0 for a period that repeats without shift (two planes of fcc(001)), `0.5,0.5` for one plane of fcc(001) |
+
+Without `&LEADS` the switches of `&EMB` decide as before (`addemb=t`: leads
+from files, `vacleft`/`surface`: vacuum). Both may be given if they agree.
+`gfprep` with `lead_planes_left/right` cuts the lead layers and writes the
+`&LEADS` line with the shifts into the `gf_inp` template, so the whole
+workflow is one `gfprep` and one `gfleur` run.
+
+Requirements and behaviour:
+
+* `gmat=t` and `nohelpregion=t` (default). Not in CBS mode, not with
+  `incomm_inp`. All layers must have the same 2D basis (same `rkmax`), which
+  gfprep guarantees.
+* The lead layer is computed with the same energies as the stack, so the
+  "same `gf_en`" rule of the file workflow disappears. In transport
+  (`curr`), the T-matrix of the stack uses the smoothed real-axis Green
+  function (`real_energy`); the CBS of a separate run used `E+i eta`, the two
+  differ by terms of order `eta` (for the Cu tests they agree to 1e-9).
+* Charge mode: the lead layers are frozen. Their density stays the one of
+  `gfprep` (zero residual in the mixing, not in the neutrality sum, its
+  electron count is printed as a check: `Frozen lead layer ... electrons`).
+  Their Coulomb potential is the one of `gfprep`; it gives the Coulomb
+  boundary values of the active layers. Their total potential is generated
+  by gfleur from this density in the first iteration and is identical in
+  every iteration (it differs from the potential cut by `gfprep` by about
+  1e-3, the same accuracy as the density). At least one active layer must
+  remain, `totalmix` is not available.
+* Lead layers of a single thin plane are less accurate than thicker ones
+  (the embedding potential of a one-plane Cu(001) period differs by 2% from the
+  two-plane period at the same plane, in both workflows).
+* Mixed setups are possible, e.g. `left='bulk', right='file'` with a lead
+  file from a CBS run of another material.
+
+Checked on the Cu(001) supercell (`testing/gfleur/test_gfleur_leads.py`):
+the embedding potential of a lead layer equals the one of a CBS run of the
+same period to 1e-12 (with `shift` 0 for two planes and `0.5,0.5` for one
+plane); the transmission is the number of open channels; the first charge
+iteration of the device layers agrees with the file workflow to 3e-4 e per
+layer.
+
 ## Transport
 
-Transport needs `addemb=t`, `iter=1` and a `gf_io` with two read handles for
-the leads, left at `region=1, side=1`, right at `region=<nlayers>, side=2`:
+Transport needs `addemb=t`, `iter=1` and the leads: `&LEADS` (see above), or a `gf_io`
+with two read handles for the leads, left at `region=1, side=1`, right at
+`region=<nlayers>, side=2`:
 
 ```fortran
 &MODE gmat=t, curr=3 /
@@ -491,6 +556,12 @@ collinear layers):
    e.g. `&SC iter=14, imix=7, maxiter=14, alpha=0.02 /`. `gf_cdn.hdf`
    and `gf_pot.hdf` of `gfprep` are the start density and potential.
 
+With leads computed from the outer layers, steps 1-3 shrink to one `gfprep`
+run with `lead_planes_left/right` (e.g. `planes_per_layer=2 first_plane=1
+last_plane=8 lead_planes_left=2 lead_planes_right=2` for two device layers
+of Cu(001)) and one `gfleur` run of its `gf_inp` with `charge=t` (see
+`&LEADS`).
+
 Each iteration prints the total charge (`Total charge neutrality`), the
 l-like MT charges and the distance and step size of the mixing. The Fermi
 energy is fixed by the leads, the charge is not rescaled unless a file
@@ -533,8 +604,13 @@ these kernels.
 
 * Charge mode with a vacuum on the left (free film, `vacleft=t`), and a self-consistent
   vacuum (potential and charge beyond the last plane are frozen).
-* Charge mode of a surface stack with a single layer: the Coulomb setup fails
-  (`mat_lineq failed`); use at least two layers.
+* Charge mode of a surface with a single layer between the lead and the
+  vacuum (also a lead layer computed on the fly plus one layer): gfleur stops.
+  The planar (`G_par = 0`) Coulomb matching uses a correction function that is
+  linear only on the grid points, its derivative at the planes is not
+  reliable. Stacks of several layers converge to the charges of the film; a
+  single layer with the field of the vacuum gives a wrong potential (issue
+  #852). Use at least two layers.
 * Noco: spin spirals; the `charge` mode only reliably for moments along z.
 * MPI: the CBS (lead embedding potentials) and the vacuum embedding are serial; a free film is not supported.
 * Second-variation SOC (`l_soc="T"` with `l_noco="F"`).

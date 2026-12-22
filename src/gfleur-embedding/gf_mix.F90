@@ -84,6 +84,14 @@
       distance = 0.0;volume = 0.0
       DO layer = 1,nl
          c_layer = MERGE(layers%c(layer),cell(layer)%amat(3,3),layers%c(layer)>0.0)
+         IF (ld(layer)%l_frozen) THEN
+            !frozen lead layer: its distance only shows how bulk-like it is
+            WRITE(oUnit,*) "Frozen lead layer (not mixed):",layer
+            CALL gf_potdis(jspins,atoms(layer),stars(layer),sphhar(layer),   &
+     &           gmpi%fself,sym(layer),cell(layer),c_layer,embinp%l_potmix,    &
+     &           layer,enpara=ld(layer)%enpara)
+            CYCLE
+         ENDIF
          CALL gf_potdis(jspins,atoms(layer),stars(layer),sphhar(layer),      &
      &        gmpi%fself,sym(layer),cell(layer),c_layer,embinp%l_potmix,       &
      &        layer,distance,volume,ld(layer)%enpara)
@@ -138,7 +146,7 @@
      &        ,fsm(datastart(layer):dataend(layer))))/cell(layer)%vol)
       ENDDO
       WRITE(oUnit,*) "Mix: total distance =",                               &
-     &     1000.*SQRT(ABS(dot_PRODUCT(metric,fsm))/SUM(cell%vol))
+     &     1000.*SQRT(ABS(dot_PRODUCT(metric,fsm))/SUM(cell%vol,MASK=.NOT.ld(:)%l_frozen))
 
       !<-- stepsize
       sm=sm-sm_old
@@ -151,7 +159,7 @@
      &        ,sm(datastart(layer):dataend(layer)))))/cell(layer)%vol
       ENDDO
       WRITE(oUnit,*) "Mix: total stepsize =",                               &
-     &     1000.*SQRT(ABS(dot_PRODUCT(metric,sm))/SUM(cell%vol))
+     &     1000.*SQRT(ABS(dot_PRODUCT(metric,sm))/SUM(cell%vol,MASK=.NOT.ld(:)%l_frozen))
 
       DEALLOCATE (sm,fsm,metric,sm_old)
       END SUBROUTINE
@@ -184,16 +192,25 @@
       REAL   ,ALLOCATABLE :: rho(:,:,:,:,:),vz(:,:,:)
       COMPLEX,ALLOCATABLE :: vpw(:,:,:),vxy(:,:,:,:)
       LOGICAL             :: fixed(layers%num_layers+1)
+      LOGICAL             :: l_exist
 
       !<-- keep some layers fixed?
       fixed = .FALSE.
-      OPEN(99,FILE ="fixed_layers")
-      DO
-         READ(99,*,END = 100,ERR=100) layer
-         fixed(layer) = .TRUE.
-         WRITE(*,*) "Fixed layer:",layer
+      INQUIRE(FILE="fixed_layers",EXIST=l_exist)
+      IF (l_exist) THEN
+         OPEN(99,FILE ="fixed_layers",STATUS="old",ACTION="read")
+         DO
+            READ(99,*,END = 100,ERR=100) layer
+            IF (layer<1.OR.layer>SIZE(fixed)) CALL juDFT_error("fixed_layers: no such layer",calledby="gf_mix")
+            fixed(layer) = .TRUE.
+            WRITE(*,*) "Fixed layer:",layer
+         ENDDO
+  100    CLOSE(99)
+      ENDIF
+      !frozen lead layers keep their density: zero residual
+      DO layer=1,layers%num_layers
+         IF (ld(layer)%l_frozen) fixed(layer) = .TRUE.
       ENDDO
-  100 CLOSE(99)
 
       datastart = 0;dataend = 0;sout = 0.0
       offset = 0

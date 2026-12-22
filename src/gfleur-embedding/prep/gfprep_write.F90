@@ -63,6 +63,12 @@ CONTAINS
       !vacuum embedding at the outer planes of a film
       IF (geo(1)%vac(1) .OR. geo(nl)%vac(2)) &
          WRITE (98, "(a,l1,a,l1,a)") "&EMB addemb=T, surface=", geo(nl)%vac(2), ", vacleft=", geo(1)%vac(1), " /"
+      !leads computed by gfleur from the outer layers
+      IF (geo(1)%lead == 1 .OR. geo(nl)%lead == 2) THEN
+         WRITE (98, "(5a,2(f0.6,a),2(f0.6,a))") "&LEADS left='", TRIM(MERGE("bulk", "none", geo(1)%lead == 1)), &
+            "', right='", TRIM(MERGE("bulk", "none", geo(nl)%lead == 2)), "', shift_left=", &
+            geo(1)%shift(1), ",", geo(1)%shift(2), ", shift_right=", geo(nl)%shift(1), ",", geo(nl)%shift(2), " /"
+      END IF
       WRITE (98, "(a)") "&SC iter=1 /"
       CLOSE (98)
    CONTAINS

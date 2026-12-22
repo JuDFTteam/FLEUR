@@ -30,6 +30,8 @@ src/gfleur-embedding/gf_broyden.F90
 src/gfleur-embedding/gf_metric.F90
 src/gfleur-embedding/gf_charge.F90
 src/gfleur-embedding/gf_embedding.F90
+src/gfleur-embedding/gf_cbs_decompose.F90
+src/gfleur-embedding/gf_leademb.F90
 src/gfleur-embedding/gf_phasematrix.F90
 src/gfleur-embedding/gf_nognofinalize.F90
 src/gfleur-embedding/gf_get_spectrum.F90

@@ -69,6 +69,11 @@
       REAL  ::charge_limit,imag_broad,EField,vacuum_energy
       NAMELIST /EMB/addemb,advanced,surface,charge_limit,embmt,         &
      &       imag_broad,Efield,embspectral,simplevacuum,vacuum_energy,vacleft,writeup
+      !LEADS: boundary of each side
+      CHARACTER(LEN=8) :: left,right
+      REAL :: shift_left(2),shift_right(2)
+      LOGICAL :: l_leads
+      NAMELIST /LEADS/left,right,shift_left,shift_right
       !SC
       REAL::trans,c_sc
       INTEGER::imix,maxiter,iter,precond
@@ -121,6 +126,10 @@
       embinp%l_solwil = .FALSE.;embinp%npw = 0
       napw = 15
       required = .FALSE.
+      !LEADS
+      l_leads = .FALSE.
+      left = ' ';right = ' '
+      shift_left = 0.0;shift_right = 0.0
 
       !>
 
@@ -235,6 +244,9 @@
             embinp%l_writeup = writeup
             embinp%imag_broad = imag_broad
             embinp%Efield   = Efield
+         ELSEIF (teststring(1:4) =='&LEA') THEN
+            READ(92,NML = LEADS)
+            l_leads = .TRUE.
          ELSEIF (teststring(1:3) =='&SC') THEN
             !READ SC
             gmax_pot = 50.0
@@ -289,9 +301,66 @@
       IF ( embinp%curr/=0 .AND. embinp%l_cbs )                          &
      &     CALL juDFT_error('embtmat: l_CBS&curr')
 
+      CALL priv_set_leads(embinp,l_leads,left,right,shift_left,shift_right)
+
       CALL timestop("Reading the gf_inp")
       !>
       END SUBROUTINE
+
+      SUBROUTINE priv_set_leads(embinp,l_leads,left,right,shift_left,   &
+     &     shift_right)
+      !Boundary of both sides: from &LEADS, otherwise from the switches
+      !addemb, vacleft and surface of &EMB
+      TYPE(t_embinp),INTENT(INOUT) :: embinp
+      LOGICAL,INTENT(IN)           :: l_leads
+      CHARACTER(LEN=*),INTENT(IN)  :: left,right
+      REAL,INTENT(IN)              :: shift_left(2),shift_right(2)
+
+      INTEGER :: side
+
+      embinp%lead(1) = MERGE(GF_LEAD_FILE,GF_LEAD_NONE,embinp%l_addemb)
+      embinp%lead(2) = embinp%lead(1)
+      IF (embinp%l_vacleft) embinp%lead(1) = GF_LEAD_VACUUM
+      IF (embinp%l_surface) embinp%lead(2) = GF_LEAD_VACUUM
+      embinp%lead_shift(:,1) = shift_left
+      embinp%lead_shift(:,2) = shift_right
+      IF (.NOT.l_leads) RETURN
+
+      IF (LEN_TRIM(left)>0) embinp%lead(1) = priv_leadkind(left)
+      IF (LEN_TRIM(right)>0) embinp%lead(2) = priv_leadkind(right)
+      DO side = 1,2
+         IF ((side==1.AND.embinp%l_vacleft.OR.side==2.AND.              &
+     &        embinp%l_surface).AND.embinp%lead(side)/=GF_LEAD_VACUUM)  &
+     &        CALL juDFT_error("&EMB and &LEADS disagree on the vacuum "&
+     &        //"of a side",hint="vacleft=t is left='vacuum', "//       &
+     &        "surface=t is right='vacuum'",calledby="gf_iogfinp")
+      ENDDO
+      IF (embinp%l_addemb.AND.ALL(embinp%lead==GF_LEAD_NONE))           &
+     &     CALL juDFT_error("addemb=t in &EMB but no embedding in "//   &
+     &     "&LEADS",calledby="gf_iogfinp")
+      embinp%l_vacleft = (embinp%lead(1)==GF_LEAD_VACUUM)
+      embinp%l_surface = (embinp%lead(2)==GF_LEAD_VACUUM)
+      embinp%l_addemb  = ANY(embinp%lead/=GF_LEAD_NONE)
+      END SUBROUTINE priv_set_leads
+
+      INTEGER FUNCTION priv_leadkind(kind)
+      CHARACTER(LEN=*),INTENT(IN) :: kind
+      SELECT CASE (TRIM(ADJUSTL(kind)))
+      CASE ('none','NONE','None')
+         priv_leadkind = GF_LEAD_NONE
+      CASE ('file','FILE','File')
+         priv_leadkind = GF_LEAD_FILE
+      CASE ('bulk','BULK','Bulk')
+         priv_leadkind = GF_LEAD_BULK
+      CASE ('vacuum','VACUUM','Vacuum')
+         priv_leadkind = GF_LEAD_VACUUM
+      CASE DEFAULT
+         priv_leadkind = GF_LEAD_NONE
+         CALL juDFT_error("Unknown kind of a side in &LEADS: "//        &
+     &        TRIM(kind),hint="use 'bulk', 'file', 'vacuum' or 'none'", &
+     &        calledby="gf_iogfinp")
+      END SELECT
+      END FUNCTION priv_leadkind
 
       SUBROUTINE priv_resize_log(arr,n,default)
       LOGICAL,ALLOCATABLE,INTENT(INOUT) :: arr(:)

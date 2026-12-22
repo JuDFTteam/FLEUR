@@ -34,6 +34,8 @@ MODULE m_gf_intcoul
       LOGICAL,SAVE :: l_fix  !is the vacuum fixed?
       LOGICAL,SAVE :: l_have_field = .FALSE.
       REAL,SAVE    :: field_saved = 0.0
+      !Coulomb potential of the frozen lead layers (1 and nl), read once
+      COMPLEX,ALLOCATABLE,SAVE :: coul_frozen1(:),coul_frozen2(:)
       public gf_makeintcoulpot
       CONTAINS
       SUBROUTINE gf_makeintcoulpot(jspins,layers,stars,fmpi,gfinp             &
@@ -51,20 +53,28 @@ MODULE m_gf_intcoul
       REAL   ,INTENT(OUT)          :: vac_pot
 
 	  !locals
-	  INTEGER:: n2,layer,n
+	  INTEGER:: n2,layer,n,la,lb
 	  TYPE(t_chargelayer),ALLOCATABLE::lay(:)
 	  COMPLEX,ALLOCATABLE ::left(:),right(:),pdata(:,:,:)
 	  REAL:: pos_l,pos_r
 	  INTEGER,PARAMETER::printn2=1
 
       CALL timestart("gf_intcoul:setup")
+      !the Coulomb problem is solved for the layers la..lb; the lead layers
+      !computed on the fly are frozen and give the boundary conditions
+      la = 1
+      lb = layers%num_layers
+      IF (gfinp%lead(1) == GF_LEAD_BULK) la = 2
+      IF (gfinp%lead(2) == GF_LEAD_BULK) lb = layers%num_layers-1
+      IF (lb < la) CALL juDFT_error("BUG: no layer left for the Coulomb problem", &
+     &                              calledby="gf_makeintcoulpot")
+      CALL priv_frozen_coulomb(gfinp,layers,stars,potential)
 	  ! read charges and generate setup
-	  ALLOCATE(lay(layers%num_layers+2))
+	  ALLOCATE(lay(lb-la+3))
           lay%points=0
-	  CALL priv_read_charges(lay,layers,stars(1),gfinp%l_surface)
-      CALL priv_setup_layers(lay,stars,atoms,gfinp%l_surface)
-      CALL priv_read_boundaries(layers%num_layers,jspins,stars(1),                 &
-     &                    gfinp%l_surface,gfinp%efield,left,right,pos_l,pos_r)
+	  CALL priv_read_charges(lay,layers,stars,atoms,gfinp,la,lb)
+      CALL priv_setup_layers(lay,stars,atoms)
+      CALL priv_read_boundaries(layers,jspins,stars,gfinp,la,lb,left,right,pos_l,pos_r)
 
 	  !for printing
 	  ALLOCATE(pdata(maxval(lay%points),4,size(lay)-2))
@@ -78,7 +88,8 @@ MODULE m_gf_intcoul
 
       !loop over all layers and generate joined charge
       DO layer=2,size(lay)-1
-       	CALL priv_join_charges(lay(layer),lay(layer-1),lay(layer+1),stars(layer-1),cell(layer-1))
+       	CALL priv_join_charges(lay(layer),lay(layer-1),lay(layer+1),stars(lay(layer)%layer), &
+     &                         cell(lay(layer)%layer))
       ENDDO
 
       DO n2=1,stars(1)%ng2
@@ -106,9 +117,6 @@ MODULE m_gf_intcoul
       DO layer=1,layers%num_layers
       	CALL gf_wrtcoul(GF_POTFILE,layer,stars(layer),potential(layer  &
      &        )%pw(:,1))
-        DO n=-stars(layer)%mx3,stars(layer)%mx3
-           write(44,*) n,potential(layer)%pw(max(1,stars(layer)%ig(0,0,n)),1)
-        enddo
         CALL gf_plot(layer,stars(layer),cell(layer),atoms(layer),sym,1,                     &
         potential(layer)%pw(:,:),GF_PLOT_HARTREE)
 
@@ -121,40 +129,31 @@ MODULE m_gf_intcoul
 
       END SUBROUTINE
 
-     SUBROUTINE priv_setup_layers(lay,stars,atoms,l_surface)
+     SUBROUTINE priv_setup_layers(lay,stars,atoms)
+     !lay(2:size-1) are the layers of the Coulomb problem, lay(l)%layer
+     !is their index in the stack (set by priv_read_charges)
      IMPLICIT NONE
      TYPE(t_chargelayer),INTENT(INOUT)::lay(:)
      TYPE(t_stars),INTENT(IN)         ::stars(:)
      TYPE(t_atoms),INTENT(IN)         :: atoms(:)
-     LOGICAL,INTENT(IN)               :: l_surface
 
 	 !locals
-	 INTEGER:: l,n
+	 INTEGER:: l,n,ll
 	 COMPLEX:: g
 
+     DO l=2,size(lay)-1
+         ll = lay(l)%layer
+         !Set the atom info
+         allocate(lay(l)%atpos(3,atoms(ll)%nat))
+         allocate(lay(l)%rmt2(atoms(ll)%nat))
+         lay(l)%atpos=atoms(ll)%pos
+         lay(l)%rmt2=atoms(ll)%rmt(atoms(ll)%itype)**2
 
-
-
-     DO l=1,size(lay)
-     	lay(l)%layer=l-1
-     	IF (l==1) THEN
-     	      lay(l)%layer=0
-     	      CYCLE
-     	 ELSEIF(l==size(lay)) THEN
-     	       lay(l)%layer=0
-     	       CYCLE
-     	 ENDIF
-     	 !Set the atom info
-     	 allocate(lay(l)%atpos(3,atoms(l-1)%nat))
-     	 allocate(lay(l)%rmt2(atoms(l-1)%nat))
-     	 lay(l)%atpos=atoms(l-1)%pos
-     	 lay(l)%rmt2=atoms(l-1)%rmt**2
-
-     	 lay(l)%points=stars(l-1)%mx3*2+1
-     	 allocate(lay(l)%gz_max(stars(l-1)%ng2))
-     	 DO n=1,stars(l-1)%ng2
-     	    lay(l)%gz_max(n)=maxval(stars(l-1)%kv3(3,:),mask=stars(l-1)%ig2==n)
-     	 ENDDO
+         lay(l)%points=stars(ll)%mx3*2+1
+         allocate(lay(l)%gz_max(stars(ll)%ng2))
+         DO n=1,stars(ll)%ng2
+            lay(l)%gz_max(n)=maxval(stars(ll)%kv3(3,:),mask=stars(ll)%ig2==n)
+         ENDDO
      	 ALLOCATE(lay(l)%project(lay(l)%points,2))
      	 ALLOCATE(lay(l)%dproject(lay(l)%points,2))
      	 ALLOCATE(lay(l)%potential(lay(l)%points))
@@ -236,9 +235,9 @@ MODULE m_gf_intcoul
 	     	if (n==size(lay)-1) then
 	     	    !we only have a single layer
 	     	    if (l_surface.and..not.l_fix) then
-	     	    	mat(row+2,column)=dc(1,2)+gp*c(1,2)
-	        		mat(row+2,column+1)=dc(2,2)+gp*c(2,2)
-	        		rs(row+2)=rs(row+2)-dv(2)-gp*v(2)
+	     	    	mat(row+1,column)=dc(1,2)+gp*c(1,2)
+	        		mat(row+1,column+1)=dc(2,2)+gp*c(2,2)
+	        		rs(row+1)=rs(row+1)-dv(2)-gp*v(2)
 	        		cycle
 	        	endif
 	     	    mat(row+1,column)=c(1,2)
@@ -414,26 +413,35 @@ MODULE m_gf_intcoul
 	 ENDDO
 	 END SUBROUTINE
 
-      SUBROUTINE priv_READ_boundaries(num_layers,jspins,stars,l_surface,efield,left,right,pos_l,pos_r)
+      SUBROUTINE priv_READ_boundaries(layers,jspins,stars,gfinp,la,lb,left,right,pos_l,pos_r)
 !-----------------------------------------------
-!
-!           (last modified:08-07-09) D. Wortmann
+!  Coulomb potential at the lower plane of layer la and at the upper
+!  plane of layer lb: from the lead files, from the frozen lead layers
+!  la-1 / lb+1, or (surface) the field of the frozen vacuum
 !-----------------------------------------------
       IMPLICIT NONE
       !Arguments
-      INTEGER,INTENT(IN)                :: num_layers,jspins
-      real,intent(in)                   :: efield
-      type(t_stars),intent(in)          :: stars
+      TYPE(t_layers),INTENT(IN)         :: layers
+      INTEGER,INTENT(IN)                :: jspins,la,lb
+      type(t_stars),intent(in)          :: stars(:)
+      TYPE(t_embinp),INTENT(IN)         :: gfinp
       COMPLEX,ALLOCATABLE,INTENT(OUT)   :: left(:),right(:)
       REAL,INTENT(OUT)                  :: pos_l,pos_r
-      LOGICAL,INTENT(IN)                :: l_surface
       !<-- Locals
       INTEGER             :: n,n2,hdferr
       REAL                :: bias, field
       INTEGER(HID_T)      :: fid,gid
       REAL   ,ALLOCATABLE :: b(:,:)
+      LOGICAL             :: l_surface
 
+      l_surface = gfinp%l_surface
       !left side
+      IF (gfinp%lead(1) == GF_LEAD_BULK) THEN
+         !upper plane of the frozen layer la-1
+         ALLOCATE(left(stars(1)%ng2))
+         left = priv_plane_value(stars(la-1),coul_frozen1,layers%dt(la-1),layers%c(la-1)/2.0)
+         pos_l = 0.0
+      ELSE
       fid=gf_io2dmatFID(IO2D_EMB,1,1,IO2D_READ)
       CALL io_gopen(fid,"Boundary",gid,hdferr)
       CALL io_READ_att(gid,"n2",n2)
@@ -445,12 +453,20 @@ MODULE m_gf_intcoul
       DEALLOCATE(b)
       CALL io_READ_att(gid,"pos",pos_l)
       CALL io_gclose(gid,hdferr)
+      ENDIF
 
 
       ! right side
 
-      IF (.NOT.l_surface) THEN
-         fid = gf_io2dmatFID(IO2D_EMB,num_layers,2,IO2D_READ)
+      IF (gfinp%lead(2) == GF_LEAD_BULK) THEN
+         !lower plane of the frozen layer lb+1
+         ALLOCATE(right(stars(1)%ng2))
+         right = priv_plane_value(stars(lb+1),coul_frozen2,layers%dt(lb+1),-layers%c(lb+1)/2.0)
+         pos_r = 0.0
+         n = gf_bias_layer(bias)
+         right(1) = right(1)+bias
+      ELSEIF (.NOT.l_surface) THEN
+         fid = gf_io2dmatFID(IO2D_EMB,layers%num_layers,2,IO2D_READ)
          CALL io_gopen(fid,"Boundary",gid,hdferr)
          CALL io_READ_att(gid,"n2",n2)
          ALLOCATE(right(n2))
@@ -466,7 +482,7 @@ MODULE m_gf_intcoul
       ELSE
          !frozen vacuum beyond the last layer: no field, the decay of the
          !G_par/=0 components is the Robin condition in priv_correct_boundary
-         IF (ABS(efield)>1.0E-10) CALL juDFT_error("The charge mode with vacuum needs efield=0", &
+         IF (ABS(gfinp%efield)>1.0E-10) CALL juDFT_error("The charge mode with vacuum needs efield=0", &
                                                    calledby="gf_intcoul")
          !read once: gf_pot.hdf is rewritten without the vacuum group
          IF (.NOT. l_have_field) THEN
@@ -476,7 +492,7 @@ MODULE m_gf_intcoul
             l_have_field = .TRUE.
          END IF
          field = field_saved
-         ALLOCATE(right(n2))
+         ALLOCATE(right(SIZE(left)))
          right = 0.0
          !planar Coulomb field of the frozen vacuum charge at the last plane
          right(1) = field
@@ -488,27 +504,35 @@ MODULE m_gf_intcoul
 
 
 
-      SUBROUTINE priv_read_charges(lay,layers,stars,l_surface)
+      SUBROUTINE priv_read_charges(lay,layers,stars_all,atoms,gfinp,la,lb)
 !-----------------------------------------------
-!
-!           (last modified:08-07-10) D. Wortmann
+!  pseudo charges of the layers la..lb (lay(2:size-1)) and of their
+!  neighbours lay(1), lay(size): lead files, frozen lead layers or vacuum
 !-----------------------------------------------
       IMPLICIT NONE
       !<--Arguments
       TYPE(t_chargelayer ),INTENT(INOUT) :: lay(:)
       TYPE(t_layers),INTENT(IN)          :: layers
-      TYPE(t_stars),INTENT(IN)           :: stars
-      LOGICAL,INTENT(IN)                 :: l_surface
+      TYPE(t_stars),INTENT(IN)           :: stars_all(:)
+      TYPE(t_atoms),INTENT(IN)           :: atoms(:)
+      TYPE(t_embinp),INTENT(IN)          :: gfinp
+      INTEGER,INTENT(IN)                 :: la,lb
       !<-- Locals
       INTEGER(HID_T)             :: fid,gid,did
       INTEGER                    :: DIM(3)
       INTEGER                    :: l,hdferr
+      LOGICAL                    :: l_surface
 
       REAL:: D(2),ph !phase can only be real!?
       integer::n2
 
+      l_surface = gfinp%l_surface
+      ASSOCIATE(stars => stars_all(1))
       !<-- read charge for left and right layer
       !left
+      IF (gfinp%lead(1) == GF_LEAD_BULK) THEN
+         CALL priv_frozen_neighbour(lay(1),la-1,layers,atoms(la-1))
+      ELSE
       lay(1)%layer = 0
       fid=gf_io2dmatFID(IO2D_EMB,1,1,IO2D_READ)
       CALL io_gopen(fid,"Boundary",gid,hdferr)
@@ -537,6 +561,7 @@ MODULE m_gf_intcoul
       CALL io_dclose(did,hdferr)
 
       CALL io_gclose(gid,hdferr)
+      ENDIF
 
       !shift the charge if needed
       !print *, "Manual shifting of psq"
@@ -549,7 +574,9 @@ MODULE m_gf_intcoul
       !write(*,*) "WARNING, left pseudo-charge set to zero"
       !lay(1)%pseudo_charge=0.0
       !right
-      IF (.NOT.l_surface) THEN
+      IF (gfinp%lead(2) == GF_LEAD_BULK) THEN
+         CALL priv_frozen_neighbour(lay(SIZE(lay)),lb+1,layers,atoms(lb+1))
+      ELSEIF (.NOT.l_surface) THEN
          lay(SIZE(lay))%layer = 0
          fid = gf_io2dmatFID(IO2D_EMB,layers%num_layers,2,IO2D_READ)
          CALL io_gopen(fid,"Boundary",gid,hdferr)
@@ -593,17 +620,82 @@ MODULE m_gf_intcoul
      ! ENDDO
 
 
-      !<-- loop over all layers
-      DO l = 1,layers%num_layers
-         CALL gf_iodop_readpseudo(l,lay(l+1)%pseudo_charge)
-         lay(l+1)%dt = layers%dt(l)
-         lay(l+1)%c  = layers%c(l)
-         lay(l+1)%d  = layers%d(l)
-         lay(l+1)%layer = l
+      !<-- loop over the layers of the Coulomb problem
+      DO l = la,lb
+         CALL gf_iodop_readpseudo(l,lay(l-la+2)%pseudo_charge)
+         lay(l-la+2)%dt = layers%dt(l)
+         lay(l-la+2)%c  = layers%c(l)
+         lay(l-la+2)%d  = layers%d(l)
+         lay(l-la+2)%layer = l
       ENDDO
-
+      END ASSOCIATE
 
       END SUBROUTINE
+
+      SUBROUTINE priv_frozen_neighbour(lay,layer,layers,atoms)
+      !a frozen lead layer of the stack as neighbour of the Coulomb problem
+      TYPE(t_chargelayer),INTENT(INOUT) :: lay
+      INTEGER,INTENT(IN)                :: layer
+      TYPE(t_layers),INTENT(IN)         :: layers
+      TYPE(t_atoms),INTENT(IN)          :: atoms
+
+      CALL gf_iodop_readpseudo(layer,lay%pseudo_charge)
+      lay%points = SIZE(lay%pseudo_charge,1)
+      lay%c      = layers%c(layer)
+      lay%dt     = layers%dt(layer)
+      lay%d      = layers%d(layer)
+      lay%layer  = layer
+      ALLOCATE(lay%atpos(3,atoms%nat),lay%rmt2(atoms%nat))
+      lay%atpos = atoms%pos
+      lay%rmt2  = atoms%rmt(atoms%itype)**2
+      END SUBROUTINE priv_frozen_neighbour
+
+      SUBROUTINE priv_frozen_coulomb(gfinp,layers,stars,potential)
+      !the Coulomb potential of the frozen lead layers is the one of the
+      !first iteration (gf_pot.hdf of gfprep); it is kept in every iteration
+      TYPE(t_embinp),INTENT(IN)    :: gfinp
+      TYPE(t_layers),INTENT(IN)    :: layers
+      TYPE(t_stars),INTENT(IN)     :: stars(:)
+      TYPE(t_potden),INTENT(INOUT) :: potential(:)
+
+      INTEGER :: nl
+
+      nl = layers%num_layers
+      IF (gfinp%lead(1) == GF_LEAD_BULK) THEN
+         IF (.NOT. ALLOCATED(coul_frozen1)) THEN
+            ALLOCATE(coul_frozen1(stars(1)%ng3))
+            CALL gf_lodcoul(GF_POTFILE,1,vpw=coul_frozen1)
+         END IF
+         potential(1)%pw(:,1) = coul_frozen1
+      END IF
+      IF (gfinp%lead(2) == GF_LEAD_BULK) THEN
+         IF (.NOT. ALLOCATED(coul_frozen2)) THEN
+            ALLOCATE(coul_frozen2(stars(nl)%ng3))
+            CALL gf_lodcoul(GF_POTFILE,nl,vpw=coul_frozen2)
+         END IF
+         potential(nl)%pw(:,1) = coul_frozen2
+      END IF
+      END SUBROUTINE priv_frozen_coulomb
+
+      FUNCTION priv_plane_value(stars,vpw,dt,z) RESULT(vb)
+      !planar Fourier components of the potential vpw of a layer at height z
+      !(relative to the layer centre)
+      TYPE(t_stars),INTENT(IN) :: stars
+      COMPLEX,INTENT(IN)       :: vpw(:)
+      REAL,INTENT(IN)          :: dt,z
+      COMPLEX                  :: vb(stars%ng2)
+
+      INTEGER :: n,n2,ind
+
+      vb = 0.0
+      DO n2 = 1,stars%ng2
+         DO n = -stars%mx3,stars%mx3
+            ind = stars%ig(stars%kv2(1,n2),stars%kv2(2,n2),n)
+            IF (ind == 0) CYCLE
+            vb(n2) = vb(n2)+vpw(ind)*EXP(CMPLX(0.0,2.*pi_const*n*z/dt))
+         ENDDO
+      ENDDO
+      END FUNCTION priv_plane_value
 
       SUBROUTINE priv_make_boundary_charge(layer,leftlayer,rightlayer,n2)
       IMPLICIT NONE
@@ -736,12 +828,6 @@ MODULE m_gf_intcoul
             ENDDO
          ENDDO
          !Put back on 2D FFT-Grid
-         DO n1=1,stars%mx1*3
-           DO n2=1,stars%mx2*3
-              write(56,"(3i3,2e15.5)") n3,n2,n1,chargelayer(n1,n2,1)
-         enddo
-         enddo
-
          chargelayer(:,:,1)=real(chargelayer(:,:,1))
          chargelayer(:,:,1)=fft(chargelayer(:,:,1),inv=.true.)/size(chargelayer(:,:,1))
          layer%pseudo_charge(n3,:)=0.0
@@ -844,16 +930,8 @@ MODULE m_gf_intcoul
 
 
           !Now map to half system
-          DO n=1,size(g2)
-             write(33,"(i3,2e15.5)") n,g2(n)
-          enddo
-
           lay%potential(:)=g2(size(g2)-lay%points+1:)
           lay%potential(:lay%points/2+1)=g2(:lay%points/2+1)
-
-          DO n=1,lay%points
-             write(33,"(i3,2e15.5)") n,lay%potential(n)
-          enddo
 
           lay%potential=fft(lay%potential)
           lay%potential(1)=1.0
@@ -981,6 +1059,7 @@ MODULE m_gf_intcoul
      enddo
 
      END SUBROUTINE
+
      SUBROUTINE priv_correction_potentials_OLD(lay,stars,n2,corr,c,dc)
      IMPLICIT NONE
      TYPE(t_chargelayer),INTENT(IN)       ::lay
