@@ -46,8 +46,10 @@ MODULE m_wgauge_run
 CONTAINS
 
    SUBROUTINE wgauge_run(request, manifold, domains, cell, kpts, eig, u_matrix, u_opt, coarse, f0_loc, c0_loc, &
-                        mmn, bmesh, distk, fmpi, wf_channel, spin_suffix, b0k_out, gk_loc_out)
+                        mmn, bmesh, distk, fmpi, wf_channel, spin_suffix, b0k_out, gk_loc_out, l_tb)
       TYPE(t_melem_request), INTENT(IN) :: request
+      !> <export writeTb="T"/>, carried through to the one place H(R) and A(R) coexist.
+      LOGICAL, INTENT(IN) :: l_tb
       TYPE(t_wgauge_manifold), INTENT(IN) :: manifold
       TYPE(t_wgauge_domains), INTENT(IN) :: domains
       TYPE(t_cell), INTENT(IN) :: cell
@@ -145,7 +147,7 @@ CONTAINS
       ! (2) real-space operator export (Fourier step 3, standalone format) -- once, before interpolation
       CALL wgauge_write_operators_r(manifold, request, cell, kpts, eig, u_matrix, u_opt, &
                                    coarse%s0, coarse%l0, coarse%soc4, coarse%t0, coarse%hxc0, f0_loc, c0_loc, bmesh, distk, mpi_comm, mmn, &
-                                   irank, wf_ch, l_collinear)
+                                   irank, wf_ch, l_collinear, l_tb)
 
       !> (2b) ks="T" can also ask for B, C and F. They are not in the Bloch basis
       !> the other half of that switch promises: contracting over PAIRS of neighbours needs

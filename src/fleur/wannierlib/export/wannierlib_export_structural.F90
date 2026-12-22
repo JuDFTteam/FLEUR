@@ -21,7 +21,7 @@
 !>  that one describes a request.
 MODULE m_wannierlib_export_structural
    USE m_juDFT
-   USE m_constants, ONLY: oUnit, bohr_to_angstrom_const
+   USE m_constants, ONLY: oUnit, bohr_to_angstrom_const, namat_const
    USE m_types_atoms
    USE m_types_cell
    USE m_types_mpi
@@ -67,6 +67,9 @@ CONTAINS
       END IF
 
       CALL structural_write_wann_centers(bmesh, this%num_wann, channel)
+
+      !> Wannier90's own layout of the same two sets, one file per seedname.
+      IF (this%export%xyz) CALL structural_write_xyz(atoms, bmesh, this%num_wann, channel)
 
       !> Last channel: now the total Wannier count is known.
       IF (channel == n_channels) THEN
@@ -269,5 +272,46 @@ CONTAINS
       END DO
       CLOSE (iu)
    END SUBROUTINE structural_write_n_wann_atom
+
+   !> The Wannier centres and the atoms in Wannier90's own XYZ layout.
+   !>
+   !> The same numbers as wann_centers and atom_centers, in the format every molecular
+   !> viewer already opens: "did this function land on the atom it was projected onto"
+   !> becomes a file to open instead of two tables to line up by hand.
+   !>
+   !> Angstrom, fixed by the format and not by the dialect. This file IS the Wannier90
+   !> dialect, so it does not take the length factor the other structural files take --
+   !> writing it in Bohr beside a reader that assumes Angstrom is the failure this module
+   !> exists to avoid, and here the format decides rather than the consumer.
+   !>
+   !> One file per spin channel, under that channel's seedname, because that is what
+   !> Wannier90 writes: a reader looks for <seedname>_centres.xyz and nothing else.
+   SUBROUTINE structural_write_xyz(atoms, bmesh, num_wann, channel)
+      TYPE(t_atoms), INTENT(IN) :: atoms
+      TYPE(t_wgauge_bmesh), INTENT(IN) :: bmesh
+      INTEGER, INTENT(IN) :: num_wann, channel
+      INTEGER :: iu, n, ia
+      CHARACTER(LEN=8) :: chs
+
+      WRITE (chs, '(i0)') channel
+      OPEN (newunit=iu, file=wannierlib_export_file('WF'//TRIM(chs)//'_centres.xyz'), &
+            status='replace')
+      WRITE (iu, '(i6)') num_wann + atoms%nat
+      WRITE (iu, '(a)') ' Wannier centres and atoms, written by FLEUR'
+      !> No length factor here, and that is deliberate: .xyz is Angstrom by definition of
+      !> the format, so this file does not follow the dialect the way lattice.dat does.
+      !> Applying the factor would "fix" it into being wrong under orbitrans.
+      !>
+      !> The centres come from Wannier90 already in Angstrom and go out unchanged.
+      DO n = 1, num_wann
+         WRITE (iu, '("X",6x,3(f14.8,3x))') bmesh%centres(:, n)
+      END DO
+      !> atoms%pos is Cartesian and in Bohr; nz is per TYPE, so the atom's type indexes it.
+      DO ia = 1, atoms%nat
+         WRITE (iu, '(a2,5x,3(f14.8,3x))') namat_const(atoms%nz(atoms%itype(ia))), &
+            atoms%pos(:, ia)*bohr_to_angstrom_const
+      END DO
+      CLOSE (iu)
+   END SUBROUTINE structural_write_xyz
 
 END MODULE m_wannierlib_export_structural

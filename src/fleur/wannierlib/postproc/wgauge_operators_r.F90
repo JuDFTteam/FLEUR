@@ -25,7 +25,7 @@
 !>  so this module is free of the Wannier90 library.
 MODULE m_wgauge_operators_r
   USE m_juDFT
-  USE m_constants, ONLY : oUnit, hartree_to_ev_const, tpi_const
+  USE m_constants, ONLY : oUnit, hartree_to_ev_const, tpi_const, bohr_to_angstrom_const
   USE m_types_cell
   USE m_types_kpts
   USE m_wgauge_mesh, ONLY: wgauge_mp_grid
@@ -72,9 +72,13 @@ CONTAINS
   ! anglmomrs.1 (orbital), rssocmat.1 (SOC), wig_vectors.
   ! ---------------------------------------------------------------------------
   SUBROUTINE wgauge_write_operators_r(this, request, cell, kpts, eig, u_matrix, u_opt, &
-                                          s0_loc, l0_loc, soc4_loc, t0_loc, hxc0_loc, f0_loc, c0_loc, bmesh, distk, mpi_comm, mmn_loc, irank, wf_channel, l_collinear)
+                                          s0_loc, l0_loc, soc4_loc, t0_loc, hxc0_loc, f0_loc, c0_loc, bmesh, distk, mpi_comm, mmn_loc, irank, wf_channel, l_collinear, l_tb)
     TYPE(t_wgauge_manifold), INTENT(IN) :: this
     TYPE(t_melem_request), INTENT(IN) :: request
+    !> <export writeTb="T"/>: H(R) and A(R) also go out together, in Wannier90's
+    !> tight-binding layout. Here and not next to the other exports because this is
+    !> the only place the two coexist.
+    LOGICAL, INTENT(IN) :: l_tb
     TYPE(t_cell), INTENT(IN) :: cell
     TYPE(t_kpts), INTENT(IN) :: kpts
     REAL,    INTENT(IN) :: eig(:, :)
@@ -159,6 +163,16 @@ CONTAINS
         !> interpolation happens to be asked for as well.
         IF (irank == 0) CALL wgauge_check_berry_centres(this, aw_r, aw_irvec, aw_nrpts, bmesh)
         IF (irank == 0) CALL wgauge_write_ar(this, aw_r, aw_irvec, aw_nrpts, TRIM(wfpref))
+        !> The one point in the run where H(R) and A(R) are both in memory: ham_r was built
+        !> before the loop and aw_r is freed on the next line.
+        IF (l_tb .AND. irank == 0) THEN
+          IF (.NOT. ALLOCATED(ham_r)) CALL juDFT_error( &
+            'wannierlib: <export writeTb="T"/> needs H(R) and it was not built', &
+            hint='ask for <hamiltonian rs="T"/> as well as <position rs="T"/>', &
+            calledby='wgauge_write_operators_r')
+          CALL wgauge_write_tb(cell, ham_r, hr_irvec, hr_ndegen, hr_nrpts, &
+                               aw_r, aw_irvec, aw_nrpts, TRIM(wfpref))
+        END IF
         IF (ALLOCATED(aw_r)) DEALLOCATE(aw_r, aw_irvec, aw_ndegen)
       CASE ('positionPw90') ! A(R) in the postw90 convention: Eq. (44) on the diagonal too,
                              ! plus A <- (A + A^dagger)/2 at each k. `position` is NOT touched:
@@ -288,5 +302,79 @@ CONTAINS
     DEALLOCATE(irvec, ndegen)
     done = .TRUE.
   END SUBROUTINE wgauge_write_wig_once
+
+  !> The Wannier90 tight-binding model: the cell, the R set with its degeneracies, H(R)
+  !> and A(R), in one file that needs nothing else beside it to rebuild the bands.
+  !>
+  !> The layout is copied from a file wannier90.x actually wrote, not read off its source.
+  !> That matters in one place the source does not settle: the blank line before every R
+  !> block is real, and it comes from the '/' in the '(/,3I5)' descriptor.
+  !>
+  !> Neither this file nor the _hr.dat divides by ndegen -- the degeneracies travel beside
+  !> the data and the consumer applies them -- so the entries here are the same numbers
+  !> _hr.dat carries, at the wider precision this format uses.
+  !>
+  !> UNITS, and they are NOT uniform. ham_r is in Hartree; aw_r is ALREADY in Angstrom;
+  !> cell%amat is in Bohr. wgauge_write_realspace multiplies by hartree_to_ev_const in its
+  !> 'hr' branch and by nothing in its 'r' branch, and that asymmetry is written down
+  !> nowhere else -- wgauge_write_ar even declares a bohr2ang it never uses. Hence exactly
+  !> two factors below: one on the energies, one on the cell, none on A(R).
+  !>
+  !> Getting this wrong costs a file that is wrong by 27.2 or by 0.53 and is otherwise
+  !> perfectly well formed: it parses, the R set is right, the degeneracies are right, and
+  !> nothing downstream complains. The only thing that finds it is comparing the numbers
+  !> against the _hr.dat and the _r.dat of the same run.
+  !>
+  !> The lattice vectors go out as ROWS, in Angstrom. cell%amat holds them as COLUMNS, so
+  !> amat(:,i) is the i-th vector and becomes the i-th row. A cubic cell cannot tell the
+  !> two apart, which is how exactly this mistake survived for months in the k-path code.
+  SUBROUTINE wgauge_write_tb(cell, hr, hr_irvec, hr_ndegen, hr_nrpts, &
+                             ar, ar_irvec, ar_nrpts, wfpref)
+    TYPE(t_cell), INTENT(IN) :: cell
+    COMPLEX, INTENT(IN) :: hr(:, :, :)        !< (nw,nw,nrpts)
+    COMPLEX, INTENT(IN) :: ar(:, :, :, :)     !< (nw,nw,nrpts,3)
+    INTEGER, INTENT(IN) :: hr_irvec(:, :), hr_ndegen(:), hr_nrpts
+    INTEGER, INTENT(IN) :: ar_irvec(:, :), ar_nrpts
+    CHARACTER(LEN=*), INTENT(IN) :: wfpref
+    INTEGER :: iu, i, j, irpt, nw
+
+    nw = SIZE(hr, 1)
+
+    !> One file, two operators, one R index. If the two meshes were not the same set the
+    !> blocks below would be labelled by one and filled from the other, and the file would
+    !> be wrong without being malformed -- nothing downstream could tell.
+    IF (ar_nrpts /= hr_nrpts) CALL juDFT_error( &
+      'wannierlib: <export writeTb="T"/> got H(R) and A(R) on R sets of different size', &
+      calledby='wgauge_write_tb')
+    IF (ANY(ar_irvec(:, 1:hr_nrpts) /= hr_irvec(:, 1:hr_nrpts))) CALL juDFT_error( &
+      'wannierlib: <export writeTb="T"/> got H(R) and A(R) on different R vectors', &
+      calledby='wgauge_write_tb')
+
+    OPEN (newunit=iu, file=wannierlib_export_file(TRIM(wfpref)//'_tb.dat'), status='replace')
+    WRITE (iu, *) 'written by FLEUR'
+    DO i = 1, 3
+      WRITE (iu, *) cell%amat(:, i)*bohr_to_angstrom_const
+    END DO
+    WRITE (iu, *) nw
+    WRITE (iu, *) hr_nrpts
+    WRITE (iu, '(15I5)') (hr_ndegen(i), i=1, hr_nrpts)
+    DO irpt = 1, hr_nrpts
+      WRITE (iu, '(/,3I5)') hr_irvec(:, irpt)
+      DO i = 1, nw
+        DO j = 1, nw
+          WRITE (iu, '(2I5,3x,2(E15.8,1x))') j, i, hr(j, i, irpt)*hartree_to_ev_const
+        END DO
+      END DO
+    END DO
+    DO irpt = 1, hr_nrpts
+      WRITE (iu, '(/,3I5)') hr_irvec(:, irpt)
+      DO i = 1, nw
+        DO j = 1, nw
+          WRITE (iu, '(2I5,3x,6(E15.8,1x))') j, i, ar(j, i, irpt, :)
+        END DO
+      END DO
+    END DO
+    CLOSE (iu)
+  END SUBROUTINE wgauge_write_tb
 
 END MODULE m_wgauge_operators_r

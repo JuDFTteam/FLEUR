@@ -60,7 +60,7 @@ MODULE m_wannierlib_export_paths
       LOGICAL :: bare_always
    END TYPE t_export_object
 
-   TYPE(t_export_object), PARAMETER :: OBJECTS(17) = [ &
+   TYPE(t_export_object), PARAMETER :: OBJECTS(19) = [ &
       t_export_object('WF1_hr.dat',  'hoppings',   .TRUE.,  .FALSE.), &
       t_export_object('WF1_r.dat',   'position',   .TRUE.,  .FALSE.), &
       t_export_object('WF1_bmn.dat', 'bmn',        .TRUE.,  .FALSE.), &
@@ -75,6 +75,10 @@ MODULE m_wannierlib_export_paths
       !> orbitrans reads `dum, R(1:3)` from this one and ignores our fifth column,
       !> the degeneracy -- list-directed input takes what it asks for.
       t_export_object('wig_vectors', 'rpts',       .FALSE., .FALSE.), &
+      !> Neither has an orbitrans name: these two are Wannier90's own formats, so the
+      !> mirror links them but the rename leaves them alone.
+      t_export_object('WF1_tb.dat',  'WF1_tb.dat',      .FALSE., .FALSE.), &
+      t_export_object('WF1_centres.xyz', 'WF1_centres.xyz', .FALSE., .FALSE.), &
       !> The crystal. Every consumer of an O(R) needs it -- an H(R) without the lattice it
       !> was built on is a table of numbers -- and until these rows existed only one got it.
       !> The canonical name carries .dat because that is the Wannier90-side spelling, next

@@ -498,7 +498,7 @@ CONTAINS
          CALL wgauge_run(request, manifold, domains, cell, kpts, eig, u_matrix, u_opt, melem, f0_loc, c0_loc, &
                         mmn, bmesh, distk, fmpi, &
                         wf_channel=jspin, spin_suffix=TRIM(spin_sfx), &
-                        b0k_out=b0k_ks, gk_loc_out=gk_loc_ks)
+                        b0k_out=b0k_ks, gk_loc_out=gk_loc_ks, l_tb=wl%export%tb)
 
          !> The ks="T" tensors, written here rather than in the pass that built them:
          !> the writer is a consumer in export/ and postproc/ does not reach into it. B(k)
