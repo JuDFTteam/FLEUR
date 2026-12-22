@@ -170,8 +170,12 @@
       COMPLEX :: d_tmp(-3:3,-3:3) 
                                                      !tmps for matmul   
       COMPLEX :: n1_tmp(-3:3,-3:3),nr_tmp(-3:3,-3:3) 
-                                                !tmp arrays for lapack-g
-      COMPLEX,ALLOCATABLE ::vec1(:),vec2(:),abv(:) 
+      !a,b coefficients of one atom (G,lm,u/udot), G*CONJG(ab) and the
+      !products ab^T*G*CONJG(ab)
+      INTEGER,PARAMETER :: nlm=16
+      INTEGER :: i
+      COMPLEX :: abgab(0:nlm-1,2,0:nlm-1,2)
+      COMPLEX,ALLOCATABLE :: abv(:),ab(:,:,:),abc(:,:,:),gab(:,:,:)
       COMPLEX,ALLOCATABLE:: ldos_mat(:,:,:,:) 
 
       ! In case of NOCO, call this subroutine recursivly per atom type
@@ -220,7 +224,8 @@
       ldos_mat=0.0 
       !<-- Loop over all atom types                                     
                                                                         
-      ALLOCATE(vec1(lapw_gf%nv_sphere(jspin)),vec2(lapw_gf%nv_sphere(jspin)))
+      nv=lapw_gf%nv_sphere(jspin)
+      ALLOCATE(ab(nv,0:nlm-1,2),abc(nv,0:nlm-1,2),gab(nv,0:nlm-1,2))
       nt = 0 
       DO itype=1,atoms%ntype 
          IF (PRESENT(ityp_only)) THEN
@@ -231,6 +236,19 @@
          ENDIF
          DO na = 1,atoms%neq(itype) 
             nt = nt + 1 
+            !G is applied once per atom to all lm and both radial functions
+            DO i=1,2
+               DO lm=0,nlm-1
+                  abv=gf_ab_coef_vector(lm,nt,i,jspin1)
+                  ab(:,lm,i)=abv(:nv)
+                  abv=gf_ab_coef_vector(lm,nt,i,jspin2)
+                  abc(:,lm,i)=CONJG(abv(:nv))
+               ENDDO
+            ENDDO
+            CALL zgemm('N','N',nv,2*nlm,nv,CMPLX(1.0,0.0),gmat,         &
+     &                 SIZE(gmat,1),abc,nv,CMPLX(0.0,0.0),gab,nv)
+            CALL zgemm('T','N',2*nlm,2*nlm,nv,CMPLX(1.0,0.0),ab,nv,     &
+     &                 gab,nv,CMPLX(0.0,0.0),abgab,2*nlm)
             DO l=0,3 
                n_tmp=0.0
                DO m=-l,l 
@@ -238,26 +256,12 @@
                   DO mp=-l,l 
                      lmp=(l*(l+1))+mp 
                                                                         
-                     !Use BLAS to construct the uu,dd
-
-                     CALL zgemv('n',lapw_gf%nv_sphere(jspin)            &
-     &                    ,lapw_gf%nv_sphere(jspin),CMPLX(1.0,0.0),gmat             &
-     &                    ,SIZE(gmat,1),CONJG(gf_ab_coef_vector(lmp,nt,1,jspin2))      &
-     &                    ,1,CMPLX(0.0,0.0),vec1,1)                     
-                     CALL zgemv('n',lapw_gf%nv_sphere(jspin)            &
-     &                    ,lapw_gf%nv_sphere(jspin),CMPLX(1.0,0.0),gmat             &
-     &                    ,SIZE(gmat,1),CONJG(gf_ab_coef_vector(lmp,nt,2,jspin2))      &
-     &                    ,1,CMPLX(0.0,0.0),vec2,1)                     
-                     !SUM instead of zdotu (complex BLAS functions break with Accelerate)
-                     abv=gf_ab_coef_vector(lm,nt,1,jspin1)
-                     uu=SUM(abv(:SIZE(vec1))*vec1)
-                     abv=gf_ab_coef_vector(lm,nt,2,jspin1)
-                     dd=SUM(abv(:SIZE(vec2))*vec2)
-                     du=SUM(abv(:SIZE(vec1))*vec1)
+                     uu=abgab(lm,1,lmp,1)
+                     dd=abgab(lm,2,lmp,2)
                      if (jspin_in==3) THEN
                         !radial overlaps of different spins incl. u-udot
-                        abv=gf_ab_coef_vector(lm,nt,1,jspin1)
-                        ud=SUM(abv(:SIZE(vec2))*vec2)
+                        ud=abgab(lm,1,lmp,2)
+                        du=abgab(lm,2,lmp,1)
                         uu=uu*ddn(l,itype,layer,4)+ud*ddn(l,itype,layer,5) &
      &                     +du*ddn(l,itype,layer,6)
                      endif
@@ -304,7 +308,7 @@
       CALL io_WRITE(ldos_id,(/2,1,1,1,1,en,nk,jspin_in,layer/),(/1,7,7,4        ,atoms%ntype,1,1,1,1/),"ldos_mat",AIMAG(ldos_mat))
       ENDIF
                                                                         
-      DEALLOCATE(vec1,vec2,ldos_mat) 
+      DEALLOCATE(ab,abc,gab,ldos_mat) 
                                                                         
       RETURN 
       END SUBROUTINE 
