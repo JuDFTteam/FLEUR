@@ -32,10 +32,14 @@ from wannier_files import (anglmom_r0, interp_band, interp_datasets, interp_hdf,
                             dat_rows,
                             last_n,
                             nonzero_entries,
+                            or_matrix,
                             outxml_eigenvalues,
                             rspauli_r0_diagonal_max,
                             rspauli_r0_diagonal_sums,
-                            spin_sumrule_values)
+                            spin_sumrule_values,
+                            tb_file,
+                            w90_centres,
+                            xyz_rows)
 all_tests = read_tests("wannier")
 
 # ---------------------------------------------------------------- optional feature
@@ -250,7 +254,12 @@ EXPORT_FILES = {
                       f"{ORBITRANS_DIR}/wann_centers", f"{ORBITRANS_DIR}/N_wann_atom",
                       f"{ORBITRANS_DIR}/ndegen", f"{ORBITRANS_DIR}/hoppings",
                       f"{ORBITRANS_DIR}/position", f"{ORBITRANS_DIR}/cmn",
-                      f"{ORBITRANS_DIR}/rpts"],
+                      f"{ORBITRANS_DIR}/rpts",
+                      #> writeTb and writeXyz, checked below. They are Wannier90's own
+                      #> formats and carry no orbitrans name, so they keep ours inside the
+                      #> consumer's directory -- which is what op() returns for them.
+                      f"{ORBITRANS_DIR}/WF1_tb.dat",
+                      f"{ORBITRANS_DIR}/WF1_centres.xyz"],
     #> The case that tells a per-atom count apart from a per-class one, which takes MORE
     #> THAN ONE atom group and nothing else: with a single group the index within the class
     #> IS the index in the cell, whatever the size of that group, so WannSiDiamond -- two
@@ -436,6 +445,9 @@ SOC_INTERP_STAR_TOL = 1.0e-9           # measured 1.1e-13
 #> src/libraries/fleurinput/constants.f90, so the conversion here and the one the writer
 #> applied are the same number rather than two roundings of it.
 HARTREE_IN_EV = 27.211386245988
+#> Same source, same reason: the writers convert with this number, so comparing against a
+#> rounding of it would put the tolerance at the wrong place.
+BOHR_IN_ANG = 0.529177210903
 
 INTERP_DATASETS = {
     "WannFeTilt": {"WF1_interp.hdf": ["/default/kdist", "/default/energy",
@@ -448,6 +460,36 @@ INTERP_DATASETS = {
         for ch in (1, 2)
     },
 }
+
+# <export writeTb="T" writeXyz="T"/>: the two Wannier90-side formats, which restate what
+# the operator files already hold. That redundancy IS the test -- the same H(R) and the same
+# A(R) leave the run twice, through two writers with two unit contracts, so the two
+# renderings can be compared entry by entry with no reference and no second code.
+#
+# WHAT THAT CATCHES AND NOTHING ELSE DOES: the arrays these writers read are NOT in uniform
+# atomic units. ham_r is in Hartree, aw_r is ALREADY in Angstrom and cell%amat is in Bohr,
+# because wgauge_write_realspace converts in its 'hr' branch and not in its 'r' one. So a
+# writer that treats them alike is wrong by 27.2 on the energies or by 0.529 on the
+# positions -- and every other check here survives it: H(R)/27.2 is still Hermitian, still
+# decays, and still has the trace symmetry the suite asserts. Measured both ways on this
+# writer while it was being built: 1.0e+01 on H with the energy factor missing, 6.1e-01 on
+# A with a length factor that should not be there, against the 5.0e-07 below.
+#
+# THE TOLERANCE IS THE FILE, NOT THE PHYSICS. hoppings and position are written as f12.6,
+# so a value can differ from the _tb.dat's E15.8 rendering by up to 5e-7 for rounding alone;
+# measured 5.000e-07, exactly that floor. 1.5e-6 is three times it, which leaves four orders
+# to the smallest real failure above.
+TB_CASES = ("WannSiDiamond",)
+TB_TOL = 1.5e-6
+#> The lattice is compared against the out.xml, which is outside wannierlib altogether. It
+#> pins the SCALE and not the orientation: amat is symmetric in a face-centred cell, so a
+#> transposed lattice reads back identical here. That is deliberate -- the row order is
+#> already asserted by structural_check_lattice_rows and by the cases with a screw axis --
+#> and the factor is what this one is for.
+TB_LATTICE_TOL = 1.0e-8
+#> The .xyz against the centres Wannier90 printed, which the out file states to six
+#> decimals: 5e-7 of rounding, measured 5.000e-07.
+TB_XYZ_TOL = 1.5e-6
 
 SIGMA_Z_UNIT = ("WannFeBcc", "WannFeAFMCol")
 SIGMA_Z_TOL = 1.0e-8
@@ -626,6 +668,108 @@ def test_wannier(dir, desc, cmdline, mpi_procs, default_fleur_test, grep_number)
         assert sum(counts) == n_wf, (
             f"N_wann_atom accounts for {sum(counts)} of the {n_wf} Wannier functions "
             f"listed in wann_centers")
+
+    if test_id in TB_CASES:
+        lattice, nw, nrpts, ndegen, ham, pos = tb_file(res[op(test_id, "WF1_tb.dat")])
+
+        #> Structure first, against the files the consumer reads the same R vectors from.
+        #> rpts carries `index, R(1:3), degeneracy`, so columns one to three are the vector.
+        rpts = [[int(v) for v in line.split()]
+                for line in open(res[f"{ORBITRANS_DIR}/rpts"]) if line.split()]
+        assert nrpts == len(rpts), (
+            f"WF1_tb.dat declares {nrpts} R-vectors and rpts lists {len(rpts)}. Both come "
+            f"from the same Wigner-Seitz construction in the same run")
+        degen = [int(v) for v in open(res[f"{ORBITRANS_DIR}/ndegen"]).read().split()]
+        assert ndegen == degen, (
+            f"WF1_tb.dat and ndegen disagree on the degeneracies. A consumer divides by "
+            f"them, so the same H(R) read through the two files is two different operators")
+        want_r = [tuple(r[1:4]) for r in rpts]
+        assert sorted({k[0] for k in ham}) == sorted(want_r), (
+            "the R-vectors of the H block of WF1_tb.dat are not those of rpts")
+        assert sorted({k[0] for k in pos}) == sorted(want_r), (
+            "the R-vectors of the A block of WF1_tb.dat are not those of its own H block")
+
+        #> The lattice, in Angstrom by the format's definition, against the cell the run was
+        #> given. See TB_LATTICE_TOL: this is the scale and not the row order.
+        #> ANCHORED INSIDE the bravaisMatrix element, and that is not fussiness: the out.xml
+        #> of this case holds 49 <row-1> elements and the FIRST of them belong to the
+        #> symmetry operations, which is what an unanchored search returns. Those rows carry
+        #> four fields -- three integers and a translation -- so zipping them against a
+        #> lattice vector truncates to three and compares a rotation to the cell without a
+        #> word. The width is asserted too, which catches the same mistake on its own.
+        cell = re.search(r"<bravaisMatrix>(.*?)</bravaisMatrix>",
+                         open(res["out.xml"]).read(), re.S)
+        assert cell, "no bravaisMatrix in out.xml to check the lattice against"
+        rows = re.findall(r"<row-\d>([^<]*)</row-\d>", cell.group(1))
+        amat = [[float(v) for v in row.split()] for row in rows]
+        assert len(amat) == 3 and all(len(r) == 3 for r in amat), (
+            f"the bravaisMatrix of out.xml reads back as {[len(r) for r in amat]} fields "
+            f"per row rather than three by three")
+        worst = max(abs(a - b * BOHR_IN_ANG)
+                    for ra, rb in zip(lattice, amat) for a, b in zip(ra, rb))
+        assert worst < TB_LATTICE_TOL, (
+            f"WF1_tb.dat's lattice is {worst} Angstrom from the out.xml cell converted from "
+            f"Bohr. The _tb.dat format is in Angstrom and cell%amat is in Bohr, so the one "
+            f"factor this line checks is the one that was missing (tol {TB_LATTICE_TOL})")
+
+        #> And the values, against the same operators written by the other writer. Keyed
+        #> identically by both readers, so this is entry by entry over every R and band pair.
+        for canonical, block, ncomp, unit in (("hoppings", ham, 1, "eV"),
+                                              ("position", pos, 3, "Angstrom")):
+            other = or_matrix(res[f"{ORBITRANS_DIR}/{canonical}"], ncomp)
+            assert set(block) == set(other), (
+                f"WF1_tb.dat and {canonical} do not hold the same (R, i, j) entries")
+            worst = max(max(abs(a - b) for a, b in zip(block[k], other[k])) for k in block)
+            peak = max(max(abs(v) for v in block[k]) for k in block)
+            #> Without this the three assertions above are satisfied by a file of zeros,
+            #> which is what a writer that opened the file and wrote no numbers leaves.
+            assert peak > 0.0, (
+                f"every entry of WF1_tb.dat is zero next to a {canonical} that is not")
+            assert worst < TB_TOL, (
+                f"WF1_tb.dat and {canonical} disagree by {worst} over max {peak} on the "
+                f"same operator of the same run. Both are in {unit}; a ratio of 27.2 is the "
+                f"Hartree conversion and one of 0.53 the Bohr conversion, applied by one "
+                f"writer and not the other (tol {TB_TOL}, the f12.6 rounding of "
+                f"{canonical})")
+
+        #> The .xyz: one line per Wannier centre and one per atom of the cell, the centres
+        #> against what Wannier90 itself printed rather than against another file of ours.
+        declared, xyz = xyz_rows(res[op(test_id, "WF1_centres.xyz")])
+        atom_rows = [line.split() for line in open(res[f"{ORBITRANS_DIR}/atom_centers"])
+                     if line.split()]
+        n_at = len(atom_rows)
+        assert declared == len(xyz) == nw + n_at, (
+            f"WF1_centres.xyz declares {declared} and holds {len(xyz)} entries, against "
+            f"{nw} Wannier centres and {n_at} atoms. A viewer reads the count and stops "
+            f"there, so a short file is a picture missing atoms and no error")
+        assert [row[0] for row in xyz[:nw]] == ["X"] * nw, (
+            f"the first {nw} entries of WF1_centres.xyz are not the Wannier centres: "
+            f"Wannier90 marks them X and the atoms follow with their element symbol")
+        assert all(row[0] != "X" for row in xyz[nw:]), (
+            "an atom of WF1_centres.xyz is marked X, so it would be read as a centre")
+        runs = w90_centres(res["out"])
+        assert runs, (
+            "no Final State block in the out file, so the centres the .xyz claims cannot "
+            "be checked against the ones Wannier90 ended on")
+        assert len(runs[0]) == nw, (
+            f"Wannier90's final state lists {len(runs[0])} centres for the {nw} the "
+            f"_tb.dat declares")
+        worst = max(abs(a - b) for row, centre in zip(xyz[:nw], runs[0])
+                    for a, b in zip(row[1:], centre))
+        assert worst < TB_XYZ_TOL, (
+            f"WF1_centres.xyz is {worst} Angstrom from the centres of Wannier90's final "
+            f"state. They come from it already in Angstrom and go out unchanged, so this "
+            f"is where a length factor applied to them would show (tol {TB_XYZ_TOL})")
+        #> The atoms, in Angstrom, against the same positions the consumer's file carries in
+        #> the dialect's own unit -- which for orbitrans is Bohr. The .xyz deliberately does
+        #> not follow the dialect, and that disagreement is the assertion.
+        worst = max(abs(a - float(b) * BOHR_IN_ANG)
+                    for row, cols in zip(xyz[nw:], atom_rows)
+                    for a, b in zip(row[1:], cols[1:4]))
+        assert worst < TB_LATTICE_TOL, (
+            f"the atoms of WF1_centres.xyz are {worst} from atom_centers converted from "
+            f"Bohr. .xyz is Angstrom by definition of the format whatever the consumer "
+            f"reads, so it takes no dialect factor (tol {TB_LATTICE_TOL})")
 
     omega_i_got = ()
     if test_id in EXPECTED_OMEGA_I:

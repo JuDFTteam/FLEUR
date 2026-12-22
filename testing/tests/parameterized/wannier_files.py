@@ -319,3 +319,131 @@ def interp_band(shape, vals, ip, comp=None):
         return [vals[ip * nw + m] for m in range(nw)]
     np_, nw, nc = shape
     return [vals[(ip * nw + m) * nc + comp] for m in range(nw)]
+
+
+def or_matrix(path, ncomp):
+    """An O(R) file as {(R, i, j): [v1, ... v2*ncomp]}, with R a 3-tuple.
+
+    The layout is `5i5` -- three R components and the band pair -- followed by ncomp
+    complex numbers as `f12.6` pairs. Every non-blank line has to be such a row: the
+    caller passes a file a consumer reads with list-directed input from line one, so a
+    line that is not data is itself the finding. A header is NOT skipped here, because
+    skipping it would mean guessing how wide the degeneracy block is, and guessing wrong
+    is right for one N_R and silently wrong for the next.
+
+    Nor is a header recognisable by its width: the A(R) header
+    ` written by FLEUR wannierlib : A(R)=<0n|r|Rm> in Ang, W90 r format` splits into
+    EXACTLY ELEVEN fields, which is what a three-component row holds, so a filter that
+    keeps lines by field count lets it through and reads its words as an R vector. Hence
+    the assertion below is on the count, and the caller checks that the leading columns
+    are integers.
+    """
+    want = 5 + 2 * ncomp
+    out = {}
+    for n, line in enumerate(open(path), start=1):
+        f = line.split()
+        if not f:
+            continue
+        assert len(f) == want, (
+            "%s line %d holds %d fields, not the %d of a %d-component O(R) row: %r"
+            % (os.path.basename(path), n, len(f), want, ncomp, line.rstrip()))
+        key = (tuple(int(v) for v in f[:3]), int(f[3]), int(f[4]))
+        out[key] = [float(v) for v in f[5:]]
+    return out
+
+
+def tb_file(path):
+    """Wannier90's _tb.dat, whole: (lattice, nw, nrpts, ndegen, ham, pos).
+
+    The format carries its own structure and is read by token rather than by line: the
+    writer emits the lattice, nw and nrpts with list-directed output, whose line breaks
+    are the compiler's business, and it separates each R block with a blank line. What
+    fixes the parse is the counts -- nine reals, nw, nrpts, nrpts degeneracies, then
+    nrpts blocks of nw*nw rows twice over -- so nothing here depends on where a line ends.
+
+    `ham` and `pos` come back keyed exactly like or_matrix's, so the two are comparable
+    entry by entry: that comparison is the only check that can see a unit factor applied
+    to one rendering of an operator and not to the other.
+    """
+    lines = open(path).read().splitlines()
+    assert lines, "%s is empty" % os.path.basename(path)
+    #> The first line is the comment Wannier90 opens with; everything after it is numbers.
+    tok = " ".join(lines[1:]).split()
+    at = [0]
+
+    def take(n, cast):
+        lo = at[0]
+        assert lo + n <= len(tok), (
+            "%s ends after %d of the numbers its own header declares"
+            % (os.path.basename(path), lo))
+        at[0] += n
+        return [cast(v) for v in tok[lo:lo + n]]
+
+    lattice = [take(3, float) for _ in range(3)]
+    nw = take(1, int)[0]
+    nrpts = take(1, int)[0]
+    assert nw > 0 and nrpts > 0, "%s declares nw=%d nrpts=%d" % (
+        os.path.basename(path), nw, nrpts)
+    ndegen = take(nrpts, int)
+    blocks = []
+    for ncomp in (1, 3):
+        block = {}
+        for _ in range(nrpts):
+            r = tuple(take(3, int))
+            for _ in range(nw * nw):
+                j, i = take(2, int)
+                block[(r, j, i)] = take(2 * ncomp, float)
+        blocks.append(block)
+    assert at[0] == len(tok), (
+        "%s holds %d numbers beyond the %d its header accounts for"
+        % (os.path.basename(path), len(tok) - at[0], at[0]))
+    return lattice, nw, nrpts, ndegen, blocks[0], blocks[1]
+
+
+def xyz_rows(path):
+    """An .xyz file as (declared count, [(symbol, x, y, z), ...])."""
+    lines = [l for l in open(path).read().splitlines() if l.strip()]
+    assert len(lines) >= 2, "%s is shorter than an .xyz header" % os.path.basename(path)
+    declared = int(lines[0].split()[0])
+    rows = []
+    for line in lines[2:]:
+        f = line.split()
+        assert len(f) == 4, "%s: %r is not a symbol and three coordinates" % (
+            os.path.basename(path), line.rstrip())
+        rows.append((f[0], float(f[1]), float(f[2]), float(f[3])))
+    return declared, rows
+
+
+def w90_centres(path):
+    """The Wannier centres of the FINAL state Wannier90 printed, in Angstrom, per channel.
+
+    The source the .xyz is written from, read back from the one place it also appears in
+    human-readable form -- so the file can be checked against Wannier90's own number
+    rather than against another file of ours.
+
+    ANCHORED TO `Final State`, and that is the whole difficulty: Wannier90 prints the
+    same table after every iteration of the minimisation, so a pattern that just collects
+    `WF centre and spread` lines and splits them where the index restarts returns one
+    block per ITERATION -- 402 of them on a 4^3 mesh -- and the caller has no way to tell
+    which it got. Only the block under `Final State` is the gauge the operators were
+    written in. A collinear jspins=2 run prints one such block per channel, in order.
+
+    The spelling carries a second trap: the line is `WF centre and spread  1  ( x, y, z )
+    s`, with no equals sign anywhere, so a pattern built around `spread =` matches nothing
+    and reports an empty verdict as a pass.
+    """
+    pat = re.compile(r"WF centre and spread\s+(\d+)\s*\(([^)]*)\)")
+    runs = []
+    for section in open(path, errors="ignore").read().split("Final State")[1:]:
+        cur = []
+        for line in section.splitlines():
+            m = pat.search(line)
+            if m:
+                cur.append(tuple(float(v) for v in m.group(2).split(",")))
+            elif cur:
+                #> The table is contiguous: the first line after it that is not a centre
+                #> ends the block, so a later iteration of another channel cannot join on.
+                break
+        if cur:
+            runs.append(cur)
+    return runs
