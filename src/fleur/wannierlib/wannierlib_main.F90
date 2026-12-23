@@ -371,7 +371,7 @@ CONTAINS
                !> set of tables no reader can act on: wannier90.x takes its whole setup
                !> from the .win and refuses to start without one.
                CALL wannierlib_write_win(wl, atoms, cell, kpts, spin12(jspin)//'.win', &
-                                         l_wannierlib_spinors, WANNIERLIB_SEARCH_SHELLS)
+                                         l_wannierlib_spinors, wl_search_shells)
             END IF
             DEALLOCATE (mmn_full)
          END IF

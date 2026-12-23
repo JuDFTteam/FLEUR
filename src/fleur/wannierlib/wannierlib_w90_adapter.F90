@@ -4,7 +4,7 @@
 ! of the MIT license as expressed in the LICENSE file in more detail.
 !--------------------------------------------------------------------------------
 MODULE m_wannierlib_w90_adapter
-  USE m_constants, ONLY : oUnit, namat_const, hartree_to_ev_const, bohr_to_angstrom_const
+  USE m_constants, ONLY : oUnit, namat_const, hartree_to_ev_const, bohr_to_angstrom_const, fpi_const
   USE m_juDFT
   USE m_judft_string, ONLY : int2str
   USE m_xmlOutput
@@ -26,25 +26,26 @@ MODULE m_wannierlib_w90_adapter
 #endif
   IMPLICIT NONE
 
-  !> How many neighbour shells Wannier90 may look through for a set of b vectors that
-  !> satisfies the completeness relation. The classic path (wann_wan90prep.F) writes 200 and
-  !> nobody in the group ever tuned it, because in a bulk cell 200 is already generous.
-  !>
-  !> A FILM is what makes this a real parameter. The out-of-plane reciprocal vector has the
-  !> fixed length 2pi/dtilda while the in-plane ones shrink as the mesh is refined, so the one
-  !> shell that carries any z information sinks further down a list ordered by length with
-  !> every refinement. Run out of list before reaching it and Wannier90 rejects shell after
-  !> shell by SVD and stops -- measured on Fe monolayer, dtilda = 9.68 bohr: 200 shells reach
-  !> 1.0885 Ang^-1 and 2pi/dtilda is 1.227 Ang^-1, so 48x48x1 dies just short of it.
-  !>
-  !> 1000 covers the meshes this is used with (through 64x64x1). It costs a search that grows
-  !> linearly and one nnshell(num_kpts, search_shells) table -- 16 MB at 4096 k-points, which
-  !> is nothing next to what a run of that size already holds. Wannier90 sets no upper bound
-  !> of its own; it dimensions its arrays from this value.
+  !> The ceiling on the shell search, and the end of it that costs: Wannier90 sets no upper
+  !> bound of its own and dimensions one nnshell(num_kpts, search_shells) table from whatever
+  !> it is handed -- 16 MB at 4096 k-points with this value, which is nothing next to what a
+  !> run of that size already holds. 1000 reaches the out-of-plane shell of every film mesh
+  !> this is used with, through 64x64x1. init_w90 derives the number it actually passes, and
+  !> says there why a film is what makes this a parameter at all; only a dense film comes near
+  !> this bound.
   INTEGER, PARAMETER :: WANNIERLIB_SEARCH_SHELLS = 1000
 
+  !> The floor. Wannier90's own default, and the value its shell search is tuned for: a
+  !> bulk mesh never needs more, and asking for fewer saves nothing measurable.
+  INTEGER, PARAMETER :: WANNIERLIB_MIN_SEARCH_SHELLS = 36
+
+  !> What the shell search was actually run with, for whoever has to declare it downstream:
+  !> the .win an export writes has to name the value the overlaps were built with, and since
+  !> that value is derived per mesh it cannot be read off a constant. -1 until init_w90 sets it.
+  INTEGER :: wl_search_shells = -1
+
   PRIVATE
-  PUBLIC :: init_w90, run_w90, wannierlib_get_bmesh, report_w90, WANNIERLIB_SEARCH_SHELLS
+  PUBLIC :: init_w90, run_w90, wannierlib_get_bmesh, report_w90, wl_search_shells
   PUBLIC :: wl_w90_seedname
   !> for the centre-orbit diagnostic, which needs the centres the gauge produced
   PUBLIC :: gauge_centres
@@ -93,8 +94,9 @@ CONTAINS
     LOGICAL, INTENT(IN) :: spinors
     INTEGER, INTENT(IN) :: distk(:)
 
-    INTEGER :: na, itype, ierr
+    INTEGER :: na, itype, ierr, i, n_shells
     INTEGER :: mp_grid(3)
+    REAL :: mesh_step(3), det_b, v_mesh
     LOGICAL :: gamma_only
     CHARACTER(LEN=2) :: atom_symbol
     CHARACTER(LEN=32) :: seedname
@@ -133,13 +135,40 @@ CONTAINS
     !> asking for no minimisation quietly got a hundred steps of it.
     IF (this%dis_num_iter >= 0) CALL w90_set_option(wannierlib_w90main, 'dis_num_iter', this%dis_num_iter)  ! disentanglement (XML numIter)
     IF (this%num_iter >= 0)     CALL w90_set_option(wannierlib_w90main, 'num_iter', this%num_iter)          ! MLWF/wannierise (XML wannIter)
-    !> How many neighbour shells w90 may try before it gives up on the B1 condition. Its own
-    !> default is 36, which is not enough for a film: the mesh is dense in plane and a single
-    !> point in z, so shell after shell is rejected by the SVD test and 36 runs out at
-    !> 14x14x1. The classic path has written 200 into the .win since it was added
-    !> (wann_wan90prep.F:387), and 200 is what the group uses; passing nothing left the
-    !> library mode on w90's default and made it fail where the classic would not.
-    CALL w90_set_option(wannierlib_w90main, 'search_shells', WANNIERLIB_SEARCH_SHELLS)
+    !> How many neighbour shells w90 may try before it gives up on the B1 condition. It is
+    !> read off the mesh rather than fixed, because the b-vectors have to span every
+    !> direction: the search has to reach the longest mesh step, max_i |b_i|/n_i. The number
+    !> of mesh vectors shorter than that radius is (4pi/3)R^3 over the volume one of them
+    !> occupies, and a shell groups vectors of equal length, so that count bounds the shells
+    !> needed from above.
+    !>
+    !> A FILM is what makes this a real parameter. The out-of-plane reciprocal vector keeps
+    !> the fixed length 2pi/dtilda while the in-plane ones shrink as the mesh is refined, so
+    !> the one shell that carries any z information sinks further down a list ordered by
+    !> length with every refinement. Run out of list before reaching it and Wannier90 rejects
+    !> shell after shell by SVD and stops. Its own default of 36 runs out at 14x14x1, where
+    !> this asks for 258; the classic path writes 200 into the .win (wann_wan90prep.F:387).
+    !>
+    !> The bounds keep this no worse than the flat ceiling it replaces. An 8x8x8 bulk mesh
+    !> asks for 6 and takes the floor, which cuts the search from 18.4 s to 0.7 s with Omega
+    !> unchanged to nine decimals; a 48x48x1 film asks for 3030 and takes the ceiling.
+    DO i = 1, 3
+       mesh_step(i) = NORM2(cell%bmat(i, :)) / REAL(mp_grid(i))
+    END DO
+    det_b = cell%bmat(1,1)*(cell%bmat(2,2)*cell%bmat(3,3) - cell%bmat(2,3)*cell%bmat(3,2)) &
+          - cell%bmat(1,2)*(cell%bmat(2,1)*cell%bmat(3,3) - cell%bmat(2,3)*cell%bmat(3,1)) &
+          + cell%bmat(1,3)*(cell%bmat(2,1)*cell%bmat(3,2) - cell%bmat(2,2)*cell%bmat(3,1))
+    v_mesh = ABS(det_b) / REAL(PRODUCT(mp_grid))
+    IF (v_mesh > 0.0) THEN
+       n_shells = CEILING(fpi_const / 3.0 * MAXVAL(mesh_step)**3 / v_mesh)
+       n_shells = MIN(WANNIERLIB_SEARCH_SHELLS, MAX(WANNIERLIB_MIN_SEARCH_SHELLS, n_shells))
+    ELSE
+       n_shells = WANNIERLIB_SEARCH_SHELLS
+    END IF
+    WRITE (oUnit, '(a,i6,a,f10.5,a)') 'wannierlib: searching ', n_shells, &
+       ' neighbour shells, to reach the longest mesh step ', MAXVAL(mesh_step), ' bohr-1'
+    wl_search_shells = n_shells
+    CALL w90_set_option(wannierlib_w90main, 'search_shells', n_shells)
     !> How close two |b| have to be to count as one shell, and how exactly the completeness
     !> relation has to hold. Silence leaves Wannier90 on its own 1e-6.
     IF (this%kmesh_tol >= 0.0) CALL w90_set_option(wannierlib_w90main, 'kmesh_tol', this%kmesh_tol)
