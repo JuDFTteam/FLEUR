@@ -296,6 +296,11 @@ MODULE m_types_wannierlib
     !> ever count as equal and every shell would hold one vector.
     REAL :: kmesh_tol = -1.0
 
+    !> How many shells of b-vectors Wannier90 may search (its search_shells). -1 means
+    !> silence, and silence is the useful setting: the adapter then reads the number off the
+    !> mesh. A value overrides that derivation; see the schema for what it costs either way.
+    INTEGER :: search_shells = -1
+
     REAL, ALLOCATABLE :: kpts_fine(:,:) ! kPoints to interpolate on 
 
     !> One entry per <wannierproj> as read, and one per Wannier function after init has
@@ -649,6 +654,7 @@ CONTAINS
     CALL mpi_bc(this%conv_noise_num, rank, mpi_comm)
     CALL mpi_bc(this%higher_order_n, rank, mpi_comm)
     CALL mpi_bc(this%kmesh_tol, rank, mpi_comm)
+    CALL mpi_bc(this%search_shells, rank, mpi_comm)
     CALL mpi_bc(this%guide_centre_frac, rank, mpi_comm)
     !> An array of a derived type does not go through the generic mpi_bc, which sizes the
     !> receivers from the message itself. The count travels first, then each record field by
@@ -820,6 +826,8 @@ CONTAINS
         this%higher_order_n = evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@higherOrderN'))
       IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@kmeshTol') == 1) &
         this%kmesh_tol = evaluateFirstOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@kmeshTol'))
+      IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@searchShells') == 1) &
+        this%search_shells = evaluateFirstIntOnly(xml%getAttributeValue(TRIM(ADJUSTL(xPathA))//'/@searchShells'))
 
       !> Same rule for all of these: read only when present.
       IF (xml%getNumberOfNodes(TRIM(ADJUSTL(xPathA))//'/@numCgSteps') == 1) &

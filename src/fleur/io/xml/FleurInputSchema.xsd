@@ -3666,6 +3666,11 @@
             <xsd:documentation>How close two b-vectors have to be in length to count as one shell, and how exactly the completeness relation sum_b w_b b_a b_b = delta_ab has to hold - Eq. (B1) of Marzari and Vanderbilt, PRB 56, 12847 (1997). Wannier90's own value is 1e-6 and silence keeps it. A wannierisation runs on a uniform full-zone mesh, so when the shells come out wrong the lattice is the first suspect rather than the mesh: a slightly distorted cell splits one shell into several, or misses (B1), and Wannier90 stops in kmesh_get. The mesh itself is not checked anywhere, so a selected k-list that is not the uniform grid mp_grid describes would land in the same place. Loosening this is what gets past that, and it is not free - the weights are then solved over vectors of unequal length, so the finite-difference k derivative is a little worse than it claims to be.</xsd:documentation>
          </xsd:annotation>
       </xsd:attribute>
+      <xsd:attribute name="searchShells" type="xsd:positiveInteger" use="optional">
+         <xsd:annotation>
+            <xsd:documentation>How many shells of b-vectors Wannier90 may try before it gives up on the completeness relation (its search_shells). Silence is the useful setting: the number is then read off the mesh, as the count of mesh vectors shorter than the longest mesh step max_i |b_i|/n_i, floored at Wannier90's own default of 36 and capped at 1000. That derivation is what a film needs - its out-of-plane reciprocal vector keeps the fixed length 2pi/dtilda while the in-plane ones shrink with every refinement, so the one shell carrying any z information sinks down a list ordered by length, and running out of list makes Wannier90 reject shell after shell by SVD and stop. Set this only to override the derivation. A larger value costs a search that grows linearly with it - 18.4 s against 0.7 s for 1000 against 36 on a 512-point bulk mesh - plus one nnshell(num_kpts, searchShells) table; a smaller one risks the stop just described. Wannier90's own test cases run on 12 or 36, and FLEUR's classic path writes 200 into the .win.</xsd:documentation>
+         </xsd:annotation>
+      </xsd:attribute>
    </xsd:complexType>
 
    <!-- ================================================================================

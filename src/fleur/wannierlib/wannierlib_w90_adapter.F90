@@ -159,14 +159,20 @@ CONTAINS
           - cell%bmat(1,2)*(cell%bmat(2,1)*cell%bmat(3,3) - cell%bmat(2,3)*cell%bmat(3,1)) &
           + cell%bmat(1,3)*(cell%bmat(2,1)*cell%bmat(3,2) - cell%bmat(2,2)*cell%bmat(3,1))
     v_mesh = ABS(det_b) / REAL(PRODUCT(mp_grid))
-    IF (v_mesh > 0.0) THEN
-       n_shells = CEILING(fpi_const / 3.0 * MAXVAL(mesh_step)**3 / v_mesh)
-       n_shells = MIN(WANNIERLIB_SEARCH_SHELLS, MAX(WANNIERLIB_MIN_SEARCH_SHELLS, n_shells))
+    IF (this%search_shells > 0) THEN
+       n_shells = this%search_shells
+       WRITE (oUnit, '(a,i6,a)') 'wannierlib: searching ', n_shells, &
+          ' neighbour shells, as the input asks'
     ELSE
-       n_shells = WANNIERLIB_SEARCH_SHELLS
+       IF (v_mesh > 0.0) THEN
+          n_shells = CEILING(fpi_const / 3.0 * MAXVAL(mesh_step)**3 / v_mesh)
+          n_shells = MIN(WANNIERLIB_SEARCH_SHELLS, MAX(WANNIERLIB_MIN_SEARCH_SHELLS, n_shells))
+       ELSE
+          n_shells = WANNIERLIB_SEARCH_SHELLS
+       END IF
+       WRITE (oUnit, '(a,i6,a,f10.5,a)') 'wannierlib: searching ', n_shells, &
+          ' neighbour shells, to reach the longest mesh step ', MAXVAL(mesh_step), ' bohr-1'
     END IF
-    WRITE (oUnit, '(a,i6,a,f10.5,a)') 'wannierlib: searching ', n_shells, &
-       ' neighbour shells, to reach the longest mesh step ', MAXVAL(mesh_step), ' bohr-1'
     wl_search_shells = n_shells
     CALL w90_set_option(wannierlib_w90main, 'search_shells', n_shells)
     !> How close two |b| have to be to count as one shell, and how exactly the completeness
