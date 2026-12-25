@@ -448,7 +448,7 @@ CONTAINS
       LOGICAL :: l_spinor
       REAL, ALLOCATABLE :: fld1(:), fld2(:), mag(:)
       CHARACTER(LEN=8)  :: nm1, nm2
-      CHARACTER(LEN=40) :: fname
+      CHARACTER(LEN=40) :: fname, pyname
 
       nw    = SIZE(wf, 1)
       mesh  = SIZE(wf, 2)
@@ -542,9 +542,14 @@ CONTAINS
          WRITE (fname, '(a,i1,a,i3.3,a)') 'WF', jspin, '_', nplo, '.vts'
          CALL write_vts(TRIM(fname), fld1, nm1, fld2, nm2, mag, l_spinor, &
                         twodim, grid, vec1, vec2, vec3, zero)
+
+         !> And the script that draws it, so the .vts does not have to be assembled by hand.
+         WRITE (pyname, '(a,i1,a,i3.3,a)') 'WF', jspin, '_', nplo, '.py'
+         CALL write_paraview(TRIM(pyname), TRIM(fname), atoms, cell, TRIM(nm1), l_spinor, &
+                             iso_by_charge(mag, 0.85))
       END DO
 
-      WRITE (oUnit, '(a,i0,a,i0,a)') '  wrote ', nw, ' .xsf and ', nw, ' .vts files '// &
+      WRITE (oUnit, '(a,i0,a,i0,a,i0,a)') '  wrote ', nw, ' .xsf, ', nw, ' .vts and ', nw, ' .py files '// &
          '(real part and modulus in each)'
    END SUBROUTINE write_plots
 
@@ -663,6 +668,277 @@ CONTAINS
       END DO
    END FUNCTION iso_by_charge
 
+
+
+   !> A ParaView script beside the .vts, so that looking at a Wannier function is opening
+   !> one file instead of building four filters by hand.
+   !>
+   !> WHY A SCRIPT AND NOT A FINISHED SURFACE. The obvious thing is to write the triangles
+   !> of the isosurface and be done. It does not work, for two reasons measured in December
+   !> 2026. A surface read from disk is shaded flat, because its normals can only come from
+   !> the triangles, which carry the steps of the grid; contoured here from the field,
+   !> ParaView takes them from the GRADIENT and the lobe comes out smooth. And a surface
+   !> written out has its level frozen, while the point of looking at one of these is to
+   !> move the level and watch what the function does. The script keeps the Contour alive,
+   !> so the level is a number in the panel.
+   !>
+   !> The level it opens at encloses 85% of the charge. A fraction of the maximum draws a
+   !> stunted lobe; 90% reaches far enough to pick up the tails in the neighbouring cells
+   !> and the surface swallows the picture.
+   SUBROUTINE write_paraview(fname, vtsname, atoms, cell, field, l_spinor, iso)
+      CHARACTER(LEN=*), INTENT(IN) :: fname, vtsname, field
+      TYPE(t_atoms), INTENT(IN) :: atoms
+      TYPE(t_cell),  INTENT(IN) :: cell
+      LOGICAL, INTENT(IN) :: l_spinor
+      REAL,    INTENT(IN) :: iso
+
+      INTEGER :: iunit, na, nb, nd, nbond
+      REAL    :: d, dmax, amat(3, 3), cmat(3, 3)
+      REAL, ALLOCATABLE :: pos(:, :), rmtA(:)
+      INTEGER, ALLOCATABLE :: zat(:)
+      LOGICAL :: conv
+
+      !> Angstrom throughout, to match the .vts and the .xsf beside it.
+      amat = cell%amat*bohr_to_angstrom_const
+      CALL conventional_cell(amat, cmat, conv)
+      IF (.NOT. conv) cmat = amat
+      CALL fill_cell(atoms, amat, cmat, pos, zat, rmtA, nd)
+
+      OPEN (NEWUNIT=iunit, file=TRIM(fname))
+      WRITE (iunit, '(a)') '# To see this Wannier function:    paraview '//TRIM(fname)
+      WRITE (iunit, '(a)') '# (or drop the file on ParaView: a .py argument is run as a script).'
+      WRITE (iunit, '(a)') '# Everything is already set up -- cell, atoms, bonds and the isosurface.'
+      WRITE (iunit, '(a)') '# The Contour is LIVE: change Isosurfaces in the panel and the lobe follows,'
+      WRITE (iunit, '(a)') '# still smooth, because it is recomputed from the field and not from triangles.'
+      WRITE (iunit, '(a)') '# Written by FLEUR/wannierlib.'
+      WRITE (iunit, '(a)') 'from paraview.simple import *'
+      WRITE (iunit, '(a)') ''
+      WRITE (iunit, '(a,es16.8)') 'ISO  = ', iso
+      WRITE (iunit, '(a)') 'POS  = [0.839, 0.376, 0.302]   # the two lobes, Cool-to-Warm'
+      WRITE (iunit, '(a)') 'NEG  = [0.263, 0.576, 0.765]'
+      WRITE (iunit, '(a)') 'GRIS = [0.62, 0.64, 0.67]'
+      WRITE (iunit, '(a)') ''
+      WRITE (iunit, '(a)') "v = GetActiveViewOrCreate('RenderView'); v.ViewSize = [1000, 1000]"
+      WRITE (iunit, '(a)') 'v.OrientationAxesVisibility = 0'
+      WRITE (iunit, '(a)') 'v.UseColorPaletteForBackground = 0; v.Background = [1., 1., 1.]'
+      WRITE (iunit, '(a)') ''
+      WRITE (iunit, '(a)') "f = XMLStructuredGridReader(FileName=['"//TRIM(vtsname)//"'])"
+      WRITE (iunit, '(a)') "f.PointArrayStatus = ['"//TRIM(field)//"']; f.UpdatePipeline()"
+      IF (l_spinor) THEN
+         !> The norm is positive everywhere, so there is one surface and not a pair.
+         WRITE (iunit, '(a)') "ct = Contour(Input=f, ContourBy=['POINTS', '"//TRIM(field)//"'], Isosurfaces=[ISO])"
+      ELSE
+         WRITE (iunit, '(a)') "ct = Contour(Input=f, ContourBy=['POINTS', '"//TRIM(field)//"'], Isosurfaces=[ISO, -ISO])"
+      END IF
+      WRITE (iunit, '(a)') 'ct.ComputeNormals = 1      # from the gradient: this is what keeps it smooth'
+      WRITE (iunit, '(a)') "d = Show(ct, v); ColorBy(d, ('POINTS', '"//TRIM(field)//"'))"
+      WRITE (iunit, '(a)') "lut = GetColorTransferFunction('"//TRIM(field)//"')"
+      WRITE (iunit, '(a)') 'lut.RGBPoints = [-ISO] + NEG + [0.0, 1., 1., 1.] + [ISO] + POS'
+      WRITE (iunit, '(a)') "lut.ColorSpace = 'RGB'; d.SetScalarBarVisibility(v, False)"
+      WRITE (iunit, '(a)') 'd.Opacity = 0.70'
+      WRITE (iunit, '(a)') 'd.Specular = 0.33; d.SpecularPower = 30; d.Ambient = 0.17; d.Diffuse = 0.86'
+      WRITE (iunit, '(a)') ''
+
+      !> The atoms, each a sphere of its own muffin-tin size.
+      DO na = 1, nd
+         WRITE (iunit, '(a,3(f12.6,a),f8.4,a,i0)') &
+            'es = Sphere(Center=[', pos(1, na), ',', pos(2, na), ',', pos(3, na), &
+            '], Radius=', 0.35*rmtA(na), ', ThetaResolution=48, PhiResolution=48)   # Z=', zat(na)
+         WRITE (iunit, '(a)') "da = Show(es, v); ColorBy(da, ('POINTS', ''))"
+         WRITE (iunit, '(a)') 'da.AmbientColor = da.DiffuseColor = GRIS'
+         WRITE (iunit, '(a)') 'da.Specular = 0.25; da.Ambient = 0.20; da.Diffuse = 0.85'
+      END DO
+
+      !> The bonds. A pair is bonded when it sits closer than the two muffin-tin radii
+      !> stretched by a sixth, which is what tells a first neighbour from a second in the
+      !> cells this gets used on. The atoms on the faces are already in the list, so the
+      !> bonds across the boundary are drawn without looking at images again.
+      nbond = 0
+      DO na = 1, nd
+         DO nb = na + 1, nd
+            d = NORM2(pos(:, nb) - pos(:, na))
+            dmax = (rmtA(na) + rmtA(nb))*7.0/6.0
+            IF (d > 1.0e-6 .AND. d < dmax) THEN
+               WRITE (iunit, '(a,3(f12.6,a),3(f12.6,a),a)') &
+                  'ln = Line(Point1=[', pos(1, na), ',', pos(2, na), ',', pos(3, na), &
+                  '], Point2=[', pos(1, nb), ',', pos(2, nb), ',', pos(3, nb), '], Resolution=2)'
+               WRITE (iunit, '(a)') 'tu = Tube(Input=ln, Radius=0.105, NumberofSides=28)'
+               WRITE (iunit, '(a)') "dt = Show(tu, v); ColorBy(dt, ('POINTS', ''))"
+               WRITE (iunit, '(a)') 'dt.AmbientColor = dt.DiffuseColor = GRIS'
+               WRITE (iunit, '(a)') 'dt.Specular = 0.20; dt.Ambient = 0.20; dt.Diffuse = 0.85'
+               nbond = nbond + 1
+            END IF
+         END DO
+      END DO
+
+      !> The cell, as its twelve edges. NOT an Outline of the field: the plotting box is
+      !> wider than the cell -- two lattice constants wide in the case this was built on --
+      !> so an outline draws a box of the wrong size.
+      WRITE (iunit, '(a)') ''
+      WRITE (iunit, '(a)') 'A1 = ['//TRIM(vec_py(cmat(:, 1)))//']'
+      WRITE (iunit, '(a)') 'A2 = ['//TRIM(vec_py(cmat(:, 2)))//']'
+      WRITE (iunit, '(a)') 'A3 = ['//TRIM(vec_py(cmat(:, 3)))//']'
+      WRITE (iunit, '(a)') 'O  = [-(A1[i]+A2[i]+A3[i])/2.0 for i in range(3)]   # cell centred on the box'
+      WRITE (iunit, '(a)') 'AX = [A1, A2, A3]'
+      WRITE (iunit, '(a)') 'for m in range(3):'
+      WRITE (iunit, '(a)') '    u, w, e = AX[m], AX[(m+1)%3], AX[(m+2)%3]'
+      WRITE (iunit, '(a)') '    for s in ([0.,0.], [1.,0.], [0.,1.], [1.,1.]):'
+      WRITE (iunit, '(a)') '        p = [O[i] + s[0]*u[i] + s[1]*w[i] for i in range(3)]'
+      WRITE (iunit, '(a)') '        q = [p[i] + e[i] for i in range(3)]'
+      WRITE (iunit, '(a)') '        lc = Line(Point1=p, Point2=q, Resolution=1)'
+      WRITE (iunit, '(a)') "        dc = Show(lc, v); ColorBy(dc, ('POINTS', ''))"
+      WRITE (iunit, '(a)') '        dc.AmbientColor = dc.DiffuseColor = [0.45, 0.45, 0.45]'
+      WRITE (iunit, '(a)') '        dc.LineWidth = 1.5'
+      WRITE (iunit, '(a)') ''
+      WRITE (iunit, '(a)') 'ResetCamera(); Render()'
+      WRITE (iunit, '(a)') '# To keep this view as a state you can reopen with File > Load State:'
+      WRITE (iunit, '(a)') "#   SaveState('"//TRIM(fname)//".pvsm')"
+      CLOSE (iunit)
+
+      WRITE (oUnit, '(a,i0,a,i0,a,l1,a)') '  ParaView script written: ', nd, ' atoms, ', nbond, &
+         ' bonds, conventional cell ', conv, ''
+   END SUBROUTINE write_paraview
+
+
+
+   !> The cell to draw. A primitive fcc or bcc cell is a rhomboid, and a picture of one
+   !> reads as a crooked box rather than as the crystal; what everybody draws is the
+   !> conventional cube. So: among the integer combinations of the Bravais vectors, look
+   !> for a MUTUALLY ORTHOGONAL triple, preferring one whose three edges are equal. In fcc
+   !> and bcc that is the cube, found without naming any lattice; in hexagonal or
+   !> triclinic there is none and the primitive cell is kept, which is always right.
+   SUBROUTINE conventional_cell(amat, cmat, found)
+      REAL,    INTENT(IN)  :: amat(3, 3)
+      REAL,   INTENT(OUT)  :: cmat(3, 3)
+      LOGICAL, INTENT(OUT) :: found
+
+      INTEGER, PARAMETER :: nm = 2          ! coefficients -2..2 reach the cube of fcc and bcc
+      REAL,    PARAMETER :: eps = 1.0e-6
+      REAL    :: v(3, (2*nm + 1)**3), nrm((2*nm + 1)**3), w(3), vol, volp, best
+      INTEGER :: ord((2*nm + 1)**3), nv, i, j, k, ii, jj, kk, t, pass
+
+      found = .FALSE.
+      volp = ABS(DOT_PRODUCT(amat(:, 1), cross(amat(:, 2), amat(:, 3))))
+      IF (volp < eps) RETURN
+
+      !> every integer combination, shortest first
+      nv = 0
+      DO i = -nm, nm; DO j = -nm, nm; DO k = -nm, nm
+         IF (i == 0 .AND. j == 0 .AND. k == 0) CYCLE
+         w = i*amat(:, 1) + j*amat(:, 2) + k*amat(:, 3)
+         nv = nv + 1; v(:, nv) = w; nrm(nv) = NORM2(w); ord(nv) = nv
+      END DO; END DO; END DO
+      DO i = 1, nv - 1                      ! insertion sort: nv is 124, this is nothing
+         DO j = i + 1, nv
+            IF (nrm(ord(j)) < nrm(ord(i))) THEN
+               t = ord(i); ord(i) = ord(j); ord(j) = t
+            END IF
+         END DO
+      END DO
+
+      !> Two passes, because the smallest orthogonal cell is not the one people draw: in
+      !> fcc it is the body-centred tetragonal one, half the volume of the cube. So ask
+      !> first for three EQUAL edges, which is the cube, and only fall back to the
+      !> smallest orthogonal triple when the lattice has no cubic cell. Its volume has to
+      !> be a whole number of primitive cells or it is not a cell of this lattice.
+      DO pass = 1, 2
+         best = HUGE(1.0)
+         DO ii = 1, nv
+            DO jj = ii + 1, nv
+               IF (ABS(DOT_PRODUCT(v(:, ord(ii)), v(:, ord(jj)))) > eps*nrm(ord(ii))*nrm(ord(jj))) CYCLE
+               DO kk = jj + 1, nv
+                  IF (ABS(DOT_PRODUCT(v(:, ord(ii)), v(:, ord(kk)))) > eps*nrm(ord(ii))*nrm(ord(kk))) CYCLE
+                  IF (ABS(DOT_PRODUCT(v(:, ord(jj)), v(:, ord(kk)))) > eps*nrm(ord(jj))*nrm(ord(kk))) CYCLE
+                  vol = ABS(DOT_PRODUCT(v(:, ord(ii)), cross(v(:, ord(jj)), v(:, ord(kk)))))
+                  IF (vol < eps) CYCLE
+                  IF (ABS(vol/volp - ANINT(vol/volp)) > 1.0e-4) CYCLE
+                  IF (pass == 1) THEN
+                     IF (ABS(nrm(ord(ii)) - nrm(ord(jj))) > 1.0e-4*nrm(ord(ii))) CYCLE
+                     IF (ABS(nrm(ord(ii)) - nrm(ord(kk))) > 1.0e-4*nrm(ord(ii))) CYCLE
+                  END IF
+                  IF (vol < best) THEN
+                     best = vol
+                     cmat(:, 1) = v(:, ord(ii)); cmat(:, 2) = v(:, ord(jj)); cmat(:, 3) = v(:, ord(kk))
+                     found = .TRUE.
+                  END IF
+                  EXIT                         ! shortest first, so the first hit here is the best
+               END DO
+            END DO
+         END DO
+         IF (found) EXIT     ! pass 1 found the cube; no need for the fallback
+      END DO
+   END SUBROUTINE conventional_cell
+
+
+   !> Every atom of the lattice that falls inside the cell being drawn, faces and corners
+   !> included. Without this a conventional cube holds only the two atoms of the primitive
+   !> cell and the picture understates the structure: the cube of silicon has eight.
+   SUBROUTINE fill_cell(atoms, amat, cmat, pos, zat, rmtA, nd)
+      TYPE(t_atoms), INTENT(IN) :: atoms
+      REAL,          INTENT(IN) :: amat(3, 3), cmat(3, 3)
+      REAL,    ALLOCATABLE, INTENT(OUT) :: pos(:, :), rmtA(:)
+      INTEGER, ALLOCATABLE, INTENT(OUT) :: zat(:)
+      INTEGER,             INTENT(OUT)  :: nd
+
+      INTEGER, PARAMETER :: nm = 3
+      REAL,    PARAMETER :: tol = 1.0e-4
+      REAL    :: cinv(3, 3), p(3), p0(3), fr(3)
+      INTEGER :: n, nn, na, i, j, k, m, cap
+      LOGICAL :: dup
+
+      cinv = inverse3(cmat)
+      cap = atoms%nat*(2*nm + 1)**3
+      ALLOCATE (pos(3, cap), zat(cap), rmtA(cap))
+      nd = 0; na = 1
+      DO n = 1, SIZE(atoms%neq)
+         DO nn = 1, atoms%neq(n)
+            p0 = atoms%pos(:, na)*bohr_to_angstrom_const
+            DO i = -nm, nm; DO j = -nm, nm; DO k = -nm, nm
+               p = p0 + i*amat(:, 1) + j*amat(:, 2) + k*amat(:, 3)
+               fr = MATMUL(cinv, p)
+               IF (ANY(fr < -0.5 - tol) .OR. ANY(fr > 0.5 + tol)) CYCLE
+               dup = .FALSE.
+               DO m = 1, nd
+                  IF (NORM2(p - pos(:, m)) < 1.0e-3) dup = .TRUE.
+               END DO
+               IF (dup) CYCLE
+               nd = nd + 1
+               pos(:, nd) = p; zat(nd) = NINT(atoms%zatom(n)); rmtA(nd) = atoms%rmt(n)*bohr_to_angstrom_const
+            END DO; END DO; END DO
+            na = na + 1
+         END DO
+      END DO
+   END SUBROUTINE fill_cell
+
+
+   !> Inverse of a 3x3, by cofactors.
+   FUNCTION inverse3(a) RESULT(b)
+      REAL, INTENT(IN) :: a(3, 3)
+      REAL :: b(3, 3), d
+      b(1, 1) = a(2, 2)*a(3, 3) - a(2, 3)*a(3, 2); b(1, 2) = a(1, 3)*a(3, 2) - a(1, 2)*a(3, 3)
+      b(1, 3) = a(1, 2)*a(2, 3) - a(1, 3)*a(2, 2); b(2, 1) = a(2, 3)*a(3, 1) - a(2, 1)*a(3, 3)
+      b(2, 2) = a(1, 1)*a(3, 3) - a(1, 3)*a(3, 1); b(2, 3) = a(1, 3)*a(2, 1) - a(1, 1)*a(2, 3)
+      b(3, 1) = a(2, 1)*a(3, 2) - a(2, 2)*a(3, 1); b(3, 2) = a(1, 2)*a(3, 1) - a(1, 1)*a(3, 2)
+      b(3, 3) = a(1, 1)*a(2, 2) - a(1, 2)*a(2, 1)
+      d = a(1, 1)*b(1, 1) + a(1, 2)*b(2, 1) + a(1, 3)*b(3, 1)
+      IF (ABS(d) > 1.0e-12) b = b/d
+   END FUNCTION inverse3
+
+
+   !> Cross product, so the volumes above read as volumes.
+   FUNCTION cross(u, w) RESULT(c)
+      REAL, INTENT(IN) :: u(3), w(3)
+      REAL :: c(3)
+      c = [u(2)*w(3) - u(3)*w(2), u(3)*w(1) - u(1)*w(3), u(1)*w(2) - u(2)*w(1)]
+   END FUNCTION cross
+
+   !> Three reals as a Python list body, so a vector can be dropped into the script.
+   FUNCTION vec_py(v) RESULT(s)
+      REAL, INTENT(IN) :: v(3)
+      CHARACTER(LEN=60) :: s
+      WRITE (s, '(f14.6,a,f14.6,a,f14.6)') v(1), ',', v(2), ',', v(3)
+      s = ADJUSTL(s)
+   END FUNCTION vec_py
 
 
 END MODULE m_wannierlib_plot
