@@ -25,7 +25,8 @@
 MODULE m_wgauge_io
    USE m_juDFT
    USE m_constants, ONLY: hartree_to_ev_const
-   USE m_wannierlib_export_paths, ONLY: wannierlib_export_bare, wannierlib_export_file
+   USE m_wannierlib_export_paths, ONLY: wannierlib_export_bare, wannierlib_export_file, &
+                                        wannierlib_export_mirror_path
    IMPLICIT NONE
    PRIVATE
    PUBLIC :: wgauge_write_realspace
@@ -34,7 +35,8 @@ CONTAINS
 
    !> Write O(R) in the requested layout. Rank 0 only (early return elsewhere, so it
    !> is safe to call from all ranks). ndegen is used by the 'hr' layout only.
-   SUBROUTINE wgauge_write_realspace(o_r, irvec, ndegen, nrpts, nw, ncomp, fmt, fname, irank)
+   RECURSIVE SUBROUTINE wgauge_write_realspace(o_r, irvec, ndegen, nrpts, nw, ncomp, fmt, &
+                                               fname, irank)
       COMPLEX,          INTENT(IN) :: o_r(:, :, :, :)   ! (nw, nw, nrpts, ncomp)
       INTEGER,          INTENT(IN) :: irvec(:, :)       ! (3, nrpts)
       INTEGER,          INTENT(IN) :: ndegen(:)         ! (nrpts) -- 'hr' only
@@ -43,6 +45,7 @@ CONTAINS
 
       INTEGER :: irpt, i, j, kk, ii, jj, c, iu, iu2
       LOGICAL :: bare
+      CHARACTER(LEN=:), ALLOCATABLE :: mpath
 
       IF (irank /= 0) RETURN
 
@@ -153,6 +156,14 @@ CONTAINS
                           calledby='wgauge_write_realspace')
       END SELECT
       CLOSE(iu)
+
+      !> When two consumers want this object and the rename strips its header, one file
+      !> cannot serve both: write it again under the other name, which resolves to the
+      !> other layout because being bare follows the name on disk. Returns '' -- and so
+      !> recurses no further -- for every object whose two names agree.
+      mpath = wannierlib_export_mirror_path(fname)
+      IF (LEN(mpath) > 0) CALL wgauge_write_realspace(o_r, irvec, ndegen, nrpts, nw, ncomp, &
+                                                     fmt, mpath, irank)
    END SUBROUTINE wgauge_write_realspace
 
 END MODULE m_wgauge_io

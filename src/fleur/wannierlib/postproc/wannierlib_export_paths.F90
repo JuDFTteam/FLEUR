@@ -35,7 +35,7 @@ MODULE m_wannierlib_export_paths
 
    PUBLIC :: wannierlib_export_dir_set, wannierlib_export_file, wannierlib_export_dir
    PUBLIC :: wannierlib_export_bare, wannierlib_export_length_factor
-   PUBLIC :: wannierlib_export_mirror
+   PUBLIC :: wannierlib_export_mirror, wannierlib_export_mirror_path
 
    !> Empty until a run sets it, which is also what a run without a consumer flag keeps:
    !> the canonical names in the run directory, exactly as before this table existed.
@@ -235,6 +235,43 @@ CONTAINS
       END DO
    END FUNCTION wannierlib_export_bare
 
+   !> Where the second dialect needs its OWN file rather than a link, and '' when a link
+   !> will do.
+   !>
+   !> A hard link publishes one set of bytes under two names, which is right only while
+   !> both names promise the same layout. For the three rows whose header the rename
+   !> strips, they do not: `hoppings` is headerless BECAUSE it is called `hoppings`, and linking
+   !> it to `WF1_hr.dat` hands JuWIP a file whose name says the header is there. JuWIP reads
+   !> num_wann and nrpts from lines two and three, so it gets the first two integers of the
+   !> matrix instead -- the R vector, which is negative -- and its own check reports
+   !> n_wf=-1 as a WARNING and carries on.
+   !>
+   !> So those three are written twice, once per layout, and the mirror skips them. Only the
+   !> three pay for it: the big ones (WF1_cmn.dat is 1.1 GB in gamma-FeMn) are bare under
+   !> both names and keep sharing their bytes.
+   FUNCTION wannierlib_export_mirror_path(path) RESULT(mpath)
+      CHARACTER(LEN=*), INTENT(IN) :: path
+      CHARACTER(LEN=:), ALLOCATABLE :: mpath, base
+      INTEGER :: islash, i
+
+      mpath = ''
+      IF (.NOT. ALLOCATED(mirror_dir)) RETURN
+      !> Only the renaming dialect drops a header, so only it can disagree with the mirror.
+      IF (.NOT. rename_for_orbitrans) RETURN
+
+      islash = INDEX(path, '/', back=.TRUE.)
+      base = TRIM(path(islash + 1:))
+
+      DO i = 1, SIZE(OBJECTS)
+         IF (TRIM(OBJECTS(i)%orbitrans) /= base) CYCLE
+         !> Same layout under both names: one set of bytes is enough.
+         IF (.NOT. OBJECTS(i)%bare_renamed) RETURN
+         IF (OBJECTS(i)%bare_always) RETURN
+         mpath = mirror_dir//'/'//TRIM(OBJECTS(i)%canonical)
+         RETURN
+      END DO
+   END FUNCTION wannierlib_export_mirror_path
+
    !> Give the second dialect its own view of everything the first one wrote.
    !>
    !> Called once, after the operators and the structural files are on disk. It walks the
@@ -270,6 +307,10 @@ CONTAINS
             src = wannierlib_export_file(TRIM(canon))
             INQUIRE (file=src, exist=l_there)
             IF (.NOT. l_there) CYCLE
+
+            !> Already written under both names, in each name's own layout, because a link
+            !> could not carry both. Overwriting it with `ln -f` here is exactly the bug.
+            IF (LEN(wannierlib_export_mirror_path(src)) > 0) CYCLE
 
             !> The mirror writes canonical names. Only the first dialect renames, and the
             !> only second consumer there is -- JuWIP -- reads our names unchanged. The day
