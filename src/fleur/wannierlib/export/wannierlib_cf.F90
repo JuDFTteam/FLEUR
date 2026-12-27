@@ -609,6 +609,23 @@ CONTAINS
       WRITE (oUnit, '(a)') '   is what the direct route still leaves out: interstitial,'
       WRITE (oUnit, '(a)') '   non-spherical potential and local orbitals.'
     END IF
+
+    !> And the off-diagonal pairs on their own, by subtracting the diagonal from the total.
+    !> These are the ones the identity is NOT verified on: at b1 = b2 bra and ket share one
+    !> LAPW basis and the identity is exact by construction, so that comparison cannot fail.
+    !> Every pair with b1 /= b2 rests on resolving H against a bra from a different basis,
+    !> which is the assumption under question, and the mixed average above hides it.
+    IF (diag(2) - diag(24) > 0.0) THEN
+      WRITE (oUnit, '(/,a)')      '   only the OFF-DIAGONAL pairs b1 /= b2, where the identity is unverified'
+      WRITE (oUnit, '(a,f12.6)')  '   Re <C_id|C_uHu> / <C_id|C_id>  ', &
+                                  (diag(1) - diag(23))/(diag(2) - diag(24))
+      WRITE (oUnit, '(a,f12.6)')  '   |C_uHu| / |C_id|               ', &
+                                  SQRT(MAX(0.0, (diag(3) - diag(25))/(diag(2) - diag(24))))
+      WRITE (oUnit, '(a)') '   The direct route misses the same three regions here as above, so'
+      WRITE (oUnit, '(a)') '   the magnitude is not the result. A NEGATIVE projection is: it would'
+      WRITE (oUnit, '(a)') '   place the identity and the direct element in opposite directions,'
+      WRITE (oUnit, '(a)') '   which no amount of missing muffin-tin weight can produce.'
+    END IF
   END SUBROUTINE cf_report
 
 END MODULE m_wannierlib_cf
