@@ -11,7 +11,7 @@ use m_juDFT
 #endif
    implicit none
    private
-   public :: eig66_data_storedefault, eig66_find_data, eig66_remove_data, eig66_data_newid, eig66_data_mode, t_data, &
+   public :: eig66_data_storedefault, eig66_find_data, eig66_remove_data, eig66_data_newid, eig66_data_maxid, eig66_data_mode, t_data, &
       t_data_da, t_data_mpi, t_data_hdf, t_data_mem, t_list, da_mode, hdf_mode, mem_mode, mpi_mode
 
    TYPE :: t_data
@@ -156,9 +156,19 @@ contains
 
    INTEGER FUNCTION eig66_data_newid(mode)
       INTEGER, INTENT(IN)  :: mode
-      TYPE(t_list), POINTER:: listpointer
       INTEGER             :: id
       CLASS(t_data), POINTER::d
+
+      id = eig66_data_maxid()
+      eig66_data_newid = id + 1
+
+      call eig66_find_data(d, id + 1, mode)
+
+   end function
+
+   !> Largest id in use, 0 if there is none
+   INTEGER FUNCTION eig66_data_maxid() RESULT(id)
+      TYPE(t_list), POINTER:: listpointer
 
       id = 0
       listpointer => linked_list
@@ -166,11 +176,7 @@ contains
          id = max(id, listpointer%id)
          listpointer => listpointer%next
       ENDDO
-      eig66_data_newid = id + 1
-
-      call eig66_find_data(d, id + 1, mode)
-
-   end function
+   END FUNCTION eig66_data_maxid
 
    INTEGER function eig66_data_mode(id) RESULT(mode)
       INTEGER, INTENT(IN)  :: id

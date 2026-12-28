@@ -19,7 +19,7 @@ MODULE m_juDFT
   implicit none
   private
   public :: log_start, log_stop, t_log_message, logmode_status, logmode_info, logmode_warning, logmode_error, &
-     logmode_bug, judft_init_errormessages, judft_free_errormessages, judft_file_readable, judft_bug, judft_error, &
+     logmode_bug, judft_init_errormessages, judft_free_errormessages, judft_register_end_cleanup, judft_file_readable, judft_bug, judft_error, &
      judft_warn, judft_end, strip, str2int, int2str_int4, int2str_int8, float2str, gen_filename, replace_text, &
      get_byte_str, int2str, whitespaces, addtime, timestart, timestop, writetimes, writetimesxml, &
      check_time_for_next_iteration, resetiterationdependenttimers, cputime, judft_time_lastlocation, judft_init, &

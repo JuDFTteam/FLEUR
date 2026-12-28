@@ -71,6 +71,14 @@ MODULE m_juDFT_stop
 #endif
   PUBLIC juDFT_error,juDFT_warn,juDFT_end,judft_file_readable, juDFT_BUG
   PUBLIC juDFT_init_errormessages,juDFT_free_errormessages
+  PUBLIC juDFT_register_end_cleanup
+
+  ABSTRACT INTERFACE
+     SUBROUTINE end_cleanup_interface()
+     END SUBROUTINE end_cleanup_interface
+  END INTERFACE
+  !Collective cleanup called by juDFT_end before MPI_FINALIZE
+  PROCEDURE(end_cleanup_interface),POINTER,SAVE :: end_cleanup => NULL()
 CONTAINS
 
   SUBROUTINE juDFT_init_errormessages()
@@ -145,6 +153,15 @@ CONTAINS
     DEALLOCATE(errmsg_buffer)
 #endif
   END SUBROUTINE juDFT_free_errormessages
+
+  SUBROUTINE juDFT_register_end_cleanup(cleanup)
+    !Register the routine that frees MPI objects (e.g. RMA windows) at the end of
+    !the run. It is only called if all PEs call juDFT_end, never after an error.
+    !Only a single routine can be registered.
+    PROCEDURE(end_cleanup_interface) :: cleanup
+
+    end_cleanup => cleanup
+  END SUBROUTINE juDFT_register_end_cleanup
 
   SUBROUTINE judfT_file_readable(filename,warning)
     IMPLICIT NONE
@@ -393,7 +410,8 @@ CONTAINS
     IF (l_mpi) THEN
        IF(PRESENT(irank)) THEN
           CALL MPI_BARRIER(MPI_COMM_WORLD,ierr)
-          !All PEs are here, hence the collective free of the RMA window is safe
+          !All PEs are here, hence the collective free of the RMA windows is safe
+          IF (ASSOCIATED(end_cleanup)) CALL end_cleanup()
           CALL juDFT_free_errormessages()
           CALL MPI_ERRHANDLER_SET(MPI_COMM_WORLD,MPI_ERRORS_RETURN,ierr)
           CALL MPI_FINALIZE(ierr)

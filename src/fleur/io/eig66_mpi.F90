@@ -18,7 +18,7 @@ use m_juDFT
 #endif
    IMPLICIT NONE
    PRIVATE
-   PUBLIC open_eig, read_eig, write_eig, close_eig, reset_eig, priv_find_data
+   PUBLIC open_eig, read_eig, write_eig, close_eig, reset_eig, free_all_eig, priv_find_data
 CONTAINS
 
    SUBROUTINE priv_find_data(id, d)
@@ -57,6 +57,9 @@ CONTAINS
          RETURN !everything already done!
       ENDIF
 
+      !Free the windows also if the run ends without a call to close_eig
+      CALL juDFT_register_end_cleanup(free_all_eig)
+
       CALL timestart("create data spaces in ei66_mpi")
       CALL MPI_COMM_RANK(MPI_COMM, d%irank, e)
       CALL MPI_COMM_SIZE(MPI_COMM, isize, e)
@@ -64,6 +67,12 @@ CONTAINS
       CALL create_maps(d, isize, nkpts, jspins, neig, d%n_size, nmat)
       local_slots = COUNT(d%pe_basis == d%irank)
       !Now create the windows
+      d%neig_handle = MPI_WIN_NULL
+      d%eig_handle = MPI_WIN_NULL
+      d%zr_handle = MPI_WIN_NULL
+      d%zc_handle = MPI_WIN_NULL
+      d%olap_r_handle = MPI_WIN_NULL
+      d%olap_c_handle = MPI_WIN_NULL
 
       !Window for neig
       slot_size = 1
@@ -209,6 +218,8 @@ CONTAINS
 #endif
 
    END SUBROUTINE open_eig
+
+   !> Frees the windows and their memory. Collective: all ranks of the communicator of open_eig have to call it.
    SUBROUTINE close_eig(id, delete, filename)
       INTEGER, INTENT(IN)         :: id
       LOGICAL, INTENT(IN), OPTIONAL:: delete
@@ -217,15 +228,14 @@ CONTAINS
 
       character(len=20):: arg
       CALL priv_find_data(id, d)
-
-      IF (PRESENT(delete)) THEN
-         IF (delete) WRITE (*, *) "No deallocation of memory implemented in eig66_mpi"
-      ENDIF
+      IF (.NOT. ALLOCATED(d%pe_ev)) RETURN !already closed
 
       IF (d%irank==0) THEN
         arg=TRIM(juDFT_string_for_argument("-eig"))
         IF (index(arg,"save")>0) CALL priv_writetofileDA()
       ENDIF
+
+      CALL priv_free_data(d)
       CONTAINS
       SUBROUTINE priv_writetofileDA()
          IMPLICIT NONE
@@ -247,6 +257,54 @@ CONTAINS
          CALL close_eig_DA(tmp_id)
       END SUBROUTINE priv_writetofileDA
    END SUBROUTINE close_eig
+
+   !> Frees the windows of all data sets that are still open, without writing any data.
+   !> Collective: called by juDFT_end on all ranks before MPI_FINALIZE.
+   SUBROUTINE free_all_eig()
+      TYPE(t_data_MPI), POINTER, ASYNCHRONOUS :: d
+      INTEGER :: id
+
+      !Ascending ids give the same order of the collective calls on all ranks
+      DO id = 1, eig66_data_maxid()
+         IF (eig66_data_mode(id) /= MPI_mode) CYCLE
+         CALL priv_find_data(id, d)
+         CALL priv_free_data(d)
+      ENDDO
+   END SUBROUTINE free_all_eig
+
+   !> Frees the windows and the memory of one data set. Does nothing if this was already done.
+   SUBROUTINE priv_free_data(d)
+      TYPE(t_data_MPI), INTENT(INOUT), ASYNCHRONOUS :: d
+
+      IF (.NOT. ALLOCATED(d%pe_ev)) RETURN
+#ifdef CPP_MPI
+      CALL priv_free_window(d%neig_handle, int_data_ptr=d%neig_data)
+      CALL priv_free_window(d%eig_handle, real_data_ptr=d%eig_data)
+      CALL priv_free_window(d%zr_handle, real_data_ptr=d%zr_data)
+      CALL priv_free_window(d%zc_handle, cmplx_data_ptr=d%zc_data)
+      CALL priv_free_window(d%olap_r_handle, real_data_ptr=d%olap_r_data)
+      CALL priv_free_window(d%olap_c_handle, cmplx_data_ptr=d%olap_c_data)
+#endif
+      DEALLOCATE (d%pe_basis, d%slot_basis, d%pe_ev, d%slot_ev, d%pe_olap, d%slot_olap)
+   END SUBROUTINE priv_free_data
+
+#ifdef CPP_MPI
+   SUBROUTINE priv_free_window(handle, int_data_ptr, real_data_ptr, cmplx_data_ptr)
+      INTEGER, INTENT(INOUT) :: handle
+      INTEGER, POINTER, OPTIONAL, ASYNCHRONOUS :: int_data_ptr(:)
+      REAL, POINTER, OPTIONAL, ASYNCHRONOUS    :: real_data_ptr(:)
+      COMPLEX, POINTER, OPTIONAL, ASYNCHRONOUS :: cmplx_data_ptr(:)
+
+      INTEGER :: e
+
+      IF (handle == MPI_WIN_NULL) RETURN !not created by open_eig
+      CALL MPI_WIN_FREE(handle, e)
+      IF (e /= 0) CALL judft_error("MPI_WIN_FREE failed", calledby="eig66_mpi")
+      IF (PRESENT(int_data_ptr)) DEALLOCATE (int_data_ptr)
+      IF (PRESENT(real_data_ptr)) DEALLOCATE (real_data_ptr)
+      IF (PRESENT(cmplx_data_ptr)) DEALLOCATE (cmplx_data_ptr)
+   END SUBROUTINE priv_free_window
+#endif
 
    SUBROUTINE read_eig(id, nk, jspin, neig, eig, list, zmat, smat)
       IMPLICIT NONE
