@@ -24,6 +24,10 @@ if (CMAKE_Fortran_COMPILER_ID MATCHES "Intel")
    set_source_files_properties(${CMAKE_SOURCE_DIR}/src/fleur/vgen/mpmom.F90 PROPERTIES COMPILE_FLAGS -O1)
    set_source_files_properties(${CMAKE_SOURCE_DIR}/src/fleur/cdn/cdnovlp.F90 PROPERTIES COMPILE_FLAGS -O1)
    set_source_files_properties(${CMAKE_SOURCE_DIR}/src/fleur/dfpt/dfpt_interpolation.F90 PROPERTIES COMPILE_FLAGS -O1)
+
+   #types_fftGrid.f90: ifx 2025.3 to at least 2026.3 miscompile its vectorized
+   #scatter loops for AVX2, which yields a wrong interstitial charge in pwden
+   set_source_files_properties(${CMAKE_SOURCE_DIR}/src/fleur/types/types_fftGrid.f90 PROPERTIES COMPILE_FLAGS -O1)
    
    if (CMAKE_Fortran_COMPILER_VERSION VERSION_LESS "14.1.0.0")
       set_source_files_properties(${CMAKE_SOURCE_DIR}/src/fleur/vgen/vmtxcg.F90 PROPERTIES COMPILE_FLAGS -no-openmp)
