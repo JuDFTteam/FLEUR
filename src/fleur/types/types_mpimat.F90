@@ -803,15 +803,15 @@ CONTAINS
 
 #ifdef CPP_SCALAPACK
       INTEGER     :: myrowssca, mycolssca
-      INTEGER     :: iamblacs, npblacs, np, myid, mycol, myrow
+      INTEGER     :: np, myid, mycol, myrow
       INTEGER     :: nprow2, npcol2
-      INTEGER     :: k, i, j, ictextblacs
+      INTEGER     :: k, i, j, ictextblacs, sys_handle
       INTEGER     :: ierr
 
-      INTEGER, ALLOCATABLE :: iblacsnums(:), ihelp(:), iusermap(:, :)
+      INTEGER, ALLOCATABLE :: iusermap(:, :)
 
-      EXTERNAL descinit, blacs_get
-      EXTERNAL blacs_pinfo, blacs_gridinit
+      INTEGER, EXTERNAL :: sys2blacs_handle
+      EXTERNAL descinit, blacs_gridmap, blacs_gridinfo, free_blacs_system_handle
 
       !Determine rank and no of processors
       if (mpi_subcom /= MPI_COMM_NULL) THEN
@@ -839,7 +839,7 @@ CONTAINS
             blacsdata%nprow = np
          end select   
 
-         ALLOCATE (iblacsnums(np), ihelp(np), iusermap(blacsdata%nprow, blacsdata%npcol))
+         ALLOCATE (iusermap(blacsdata%nprow, blacsdata%npcol))
 
          !   A blacsdata%nprow*blacsdata%npcol processor grid will be created
          !   Row and column index myrow, mycol of this processor in the grid
@@ -857,39 +857,33 @@ CONTAINS
          !     Number of rows the local process gets in ScaLAPACK distribution
          mycolssca = (m2 - 1)/(nbc*blacsdata%npcol)*nbc + MIN(MAX(m2 - (m2 - 1)/(nbc*blacsdata%npcol)*nbc*blacsdata%npcol - nbc*mycol, 0), nbc)
 
-         !Get BLACS ranks for all MPI ranks
-         CALL BLACS_PINFO(iamblacs, npblacs)  ! iamblacs = local process rank (e.g. myid)
-         ! npblacs  = number of available processes
-         iblacsnums = -2
-         ihelp = -2
-         ihelp(myid + 1) = iamblacs ! Get the Blacs id corresponding to the MPI id
-         if (mpi_subcom /= MPI_COMM_NULL) &
-            CALL MPI_ALLREDUCE(ihelp, iblacsnums, np, MPI_INTEGER, MPI_MAX, mpi_subcom, ierr)
-
-         IF (ierr /= 0) call judft_error('Error in allreduce for BLACS nums')
-
-         !     iblacsnums(i) is the BLACS-process number of MPI-process i-1
-         k = 1
+         !The grid is set up from the ranks in mpi_subcom
+         k = 0
          DO i = 1, blacsdata%nprow
             DO j = 1, blacsdata%npcol
-               iusermap(i, j) = iblacsnums(k)
+               iusermap(i, j) = k
                k = k + 1
             END DO
          END DO
       else
-         CALL BLACS_PINFO(iamblacs, npblacs)
-         iusermap = reshape([iamblacs], [1, 1])
-         blacsdata%nprow = 1; blacsdata%npcol = 1; blacsdata%blacs_desc(2) = -1
+         !This process has no share of the matrix and hence is in no grid
+         blacsdata%nprow = 1; blacsdata%npcol = 1
+         blacsdata%myrow = 0; blacsdata%mycol = 0
+         blacsdata%blacs_desc(2) = -1
+         local_size1 = 0
+         local_size2 = 0
+         RETURN
       end if
 
-!#ifdef CPP_BLACSDEFAULT
-      !Get the Blacs default context
-      CALL BLACS_GET(0, 0, ictextblacs)
-!#else
-!    ictextblacs=mpi_subcom
-!#endif
+      !BLACS_GRIDMAP is collective over all processes of the system context. Hence the
+      !context of mpi_subcom has to be used: with the default context (MPI_COMM_WORLD)
+      !groups with different numbers of k-points would deadlock.
+      sys_handle = sys2blacs_handle(mpi_subcom)
+      ictextblacs = sys_handle
       ! Create the Grid
       CALL BLACS_GRIDMAP(ictextblacs, iusermap, size(iusermap, 1), blacsdata%nprow, blacsdata%npcol)
+      !The handle is only needed to create the grid, that of MPI_COMM_WORLD is permanent
+      IF (mpi_subcom /= MPI_COMM_WORLD) CALL free_blacs_system_handle(sys_handle)
       !     Now control, whether the BLACS grid is the one we wanted
       CALL BLACS_GRIDINFO(ictextblacs, nprow2, npcol2, blacsdata%myrow, blacsdata%mycol)
       IF (nprow2 /= blacsdata%nprow) THEN
@@ -904,19 +898,13 @@ CONTAINS
 
       END IF
       !Create the descriptors
-      if (mpi_subcom == MPI_COMM_NULL) then
-         blacsdata%blacs_desc(2) = -1
-         local_size1 = 0
-         local_size2 = 0
-      else
-         IF (myrowssca==0.or.mycolssca==0) THEN
-            CALL juDFT_warn("With your chosen eigenvalue parallelization scheme some MPI processes have no share of the Hamiltonian. Please check your parallelization.",hint="Either reduce the number of MPI processes or increase the k-point parallelization.")
-         END IF
-         CALL descinit(blacsdata%blacs_desc, m1, m2, nbr, nbc, 0, 0, ictextblacs, myrowssca, ierr)
-         IF (ierr /= 0) call judft_error('Creation of BLACS descriptor failed')
-         local_size1 = myrowssca
-         local_size2 = mycolssca
-      end if
+      IF (myrowssca==0.or.mycolssca==0) THEN
+         CALL juDFT_warn("With your chosen eigenvalue parallelization scheme some MPI processes have no share of the Hamiltonian. Please check your parallelization.",hint="Either reduce the number of MPI processes or increase the k-point parallelization.")
+      END IF
+      CALL descinit(blacsdata%blacs_desc, m1, m2, nbr, nbc, 0, 0, ictextblacs, myrowssca, ierr)
+      IF (ierr /= 0) call judft_error('Creation of BLACS descriptor failed')
+      local_size1 = myrowssca
+      local_size2 = mycolssca
 #endif
    END SUBROUTINE priv_create_blacsgrid
 
