@@ -124,7 +124,7 @@ CONTAINS
       type is(t_mat)   
       blocksize=abs(nv(1)-nv(2))
       nstart=m_from%matsize1-nlotot+1-blocksize
-      nstop=m_from%matsize1-nlotot+1
+      nstop=m_from%matsize1-nlotot
       noff=m_from%matsize2-nlotot+1
       ! Do a simple copy
          m_to%data_c(noff:,nstart:nstop)=transpose(conjg(m_from%data_c(nstart:nstop,noff:)))
@@ -132,25 +132,25 @@ CONTAINS
 #ifdef CPP_MPI       
          blocksize=abs(nv(1)-nv(2))
          nstart=m_from%global_size1-nlotot+1-blocksize
-         nstop=m_from%global_size1-nlotot+1
+         nstop=m_from%global_size1-nlotot
          noff=m_from%global_size2-nlotot+1
   
          !In parallel case create a matrix containing the block of the matrix
-         ALLOCATE(tmp(blocksize+1,nlotot))
+         ALLOCATE(tmp(blocksize,nlotot))
          tmp=0
          !Fill it with all data locally available
          DO i=0,nlotot-1
-            IF (mod(i+noff-1,fmpi%n_size)==fmpi%irank) THEN
+            IF (mod(i+noff-1,fmpi%n_size)==fmpi%n_rank) THEN
                ii=(i+noff-1)/fmpi%n_size+1
                tmp(:,i+1)=m_from%data_c(nstart:nstop,ii)
             ENDIF   
          enddo
          !send around (+conjgTranspose)
          tmp=conjg(transpose(tmp))
-         CALL mpi_allreduce(MPI_IN_PLACE,tmp,size(tmp),MPI_DOUBLE_COMPLEX,mpi_sum,fmpi%mpi_comm,ierr)
+         CALL mpi_allreduce(MPI_IN_PLACE,tmp,size(tmp),MPI_DOUBLE_COMPLEX,mpi_sum,fmpi%sub_comm,ierr)
          !Select data relevant for local matrix
          DO i=nstart,nstop
-            IF (mod(i-1,fmpi%n_size)==fmpi%irank) THEN
+            IF (mod(i-1,fmpi%n_size)==fmpi%n_rank) THEN
                ii=(i-1)/fmpi%n_size+1
                m_to%data_c(noff:,ii)=tmp(:,i-nstart+1)
             ENDIF
