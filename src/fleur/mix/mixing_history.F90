@@ -4,6 +4,7 @@
 ! of the MIT license as expressed in the LICENSE file in more detail.
 !--------------------------------------------------------------------------------
 MODULE m_mixing_history
+  USE m_mpi_bc_tool
   USE m_types_mixvector
   USE m_types_mpi
   USE m_types_potden
@@ -208,33 +209,36 @@ END SUBROUTINE dfpt_mixing_history_reset
 
     expected_files = MERGE(mpi%isize,1,mpi%isize>1)
     existing_files = 0
-    l_has_history = .FALSE.
 
-    IF (.NOT.PRESENT(basename)) THEN
-       filename = 'mixing_history'
-       INQUIRE(file=filename,exist=l_fileexist)
-       IF (l_fileexist) existing_files = existing_files + 1
-    ELSE
-       filename = TRIM(basename)//'mixing_history'
-       INQUIRE(file=filename,exist=l_fileexist)
-       IF (l_fileexist) existing_files = existing_files + 1
-       filename = TRIM(basename)//'_mixing_history'
-       INQUIRE(file=filename,exist=l_fileexist)
-       IF (l_fileexist) existing_files = existing_files + 1
-    END IF
-
-    rank_count = 0
-    DO
+    ! All ranks have to agree on the count, as each rank deletes its own file after reading it.
+    IF (mpi%irank==0) THEN
        IF (.NOT.PRESENT(basename)) THEN
-          WRITE(filename,'(a,i0)') 'mixing_history.', rank_count
+          filename = 'mixing_history'
+          INQUIRE(file=filename,exist=l_fileexist)
+          IF (l_fileexist) existing_files = existing_files + 1
        ELSE
-          WRITE(filename,'(a,i0)') TRIM(basename)//'_mixing_history.', rank_count
+          filename = TRIM(basename)//'mixing_history'
+          INQUIRE(file=filename,exist=l_fileexist)
+          IF (l_fileexist) existing_files = existing_files + 1
+          filename = TRIM(basename)//'_mixing_history'
+          INQUIRE(file=filename,exist=l_fileexist)
+          IF (l_fileexist) existing_files = existing_files + 1
        END IF
-       INQUIRE(file=filename,exist=l_fileexist)
-       IF (.NOT.l_fileexist) EXIT
-       existing_files = existing_files + 1
-       rank_count = rank_count + 1
-    END DO
+
+       rank_count = 0
+       DO
+          IF (.NOT.PRESENT(basename)) THEN
+             WRITE(filename,'(a,i0)') 'mixing_history.', rank_count
+          ELSE
+             WRITE(filename,'(a,i0)') TRIM(basename)//'_mixing_history.', rank_count
+          END IF
+          INQUIRE(file=filename,exist=l_fileexist)
+          IF (.NOT.l_fileexist) EXIT
+          existing_files = existing_files + 1
+          rank_count = rank_count + 1
+       END DO
+    END IF
+    CALL mpi_bc(existing_files,0,mpi%mpi_comm)
 
     l_has_history = existing_files > 0
   END SUBROUTINE mixing_history_file_count
