@@ -447,3 +447,62 @@ def w90_centres(path):
         if cur:
             runs.append(cur)
     return runs
+
+
+def cart2_pair_hermiticity(path):
+    """Worst |O_ab(R) - O_ba(-R)^dagger| over a 'cart2' file, relative to max|O|.
+
+    F(R) = <0n|r_a r_b|Rm> and C(R) = <0n|r_a H r_b|Rm> are built from hermitian
+    operators, so conjugating one entry swaps the two Cartesian indices, swaps the two
+    band indices and sends R to -R:
+
+        O_ab(R)_nm = conj( O_ba(-R)_mn )
+
+    m_wgauge_coeff_tensor names this identity as one of the two that back F, and asks
+    nothing of C. Measured on WannFeBccInterp it separates them: F satisfies it exactly
+    and C lands between 1.3e-3 and 1.7e-3 of max|C|, which is why the tolerances differ.
+
+    Layout (m_wgauge_io, 'cart2' and 'cart2e'): R1 R2 R3 i j, then the nine (a, b)
+    components row-major, each as Re and Im, and no header. num_wann and the R set are
+    read off the file instead of being passed in, because a count repeated by hand
+    agrees with the file it describes only as long as both are right.
+
+    Returns (worst_relative, median_absolute, nrpts, num_wann), or None when the R set
+    is not closed under R -> -R, where the identity says nothing.
+    """
+    data, rset = {}, set()
+    with open(path) as handle:
+        for line in handle:
+            tok = line.split()
+            if len(tok) != 23:                      # 5 integers + 9 complex numbers
+                continue
+            try:
+                head = [int(x) for x in tok[:5]]
+            except ValueError:                      # a header that splits into 23 words
+                continue
+            rvec = (head[0], head[1], head[2])
+            rset.add(rvec)
+            for comp in range(9):
+                data[(rvec, head[3] - 1, head[4] - 1, comp // 3, comp % 3)] = complex(
+                    float(tok[5 + 2 * comp]), float(tok[6 + 2 * comp]))
+    if not data:
+        return None
+    if any((-r[0], -r[1], -r[2]) not in rset for r in rset):
+        return None
+
+    scale = max(abs(v) for v in data.values())
+    if scale == 0.0:
+        return None
+    worst, diffs = 0.0, []
+    for (rvec, i, j, a, b), val in data.items():
+        partner = data.get(((-rvec[0], -rvec[1], -rvec[2]), j, i, b, a))
+        if partner is None:
+            continue
+        gap = abs(val - partner.conjugate())
+        diffs.append(gap)
+        worst = max(worst, gap)
+    if not diffs:
+        return None
+    diffs.sort()
+    return (worst / scale, diffs[len(diffs) // 2], len(rset),
+            max(key[1] for key in data) + 1)

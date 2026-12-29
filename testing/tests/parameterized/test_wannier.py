@@ -27,6 +27,7 @@ from wannier_files import (anglmom_r0, interp_band, interp_datasets, interp_hdf,
                             perpmag_census,
                             torque_perp_residual,
                             anglmom_r0_hermiticity,
+                            cart2_pair_hermiticity,
                             anglmom_r0_traces,
                             as_tuple,
                             dat_rows,
@@ -405,9 +406,9 @@ INTERP_FILES = {
          # so shifting the spectrum by a constant must move B by that constant times
          # A(R) -- and A is anchored. Until that test exists, this is presence only.
          "WF1_bmn.dat", "WF2_bmn.dat",
-         # C(R) and F(R) of the modern theory. Presence and non-zero only, for the
-         # same reason as B: no reference exists. What this does buy is that the
-         # code paths behind them run at all -- until now nothing executed them.
+         # C(R) and F(R) of the modern theory. No external reference exists -- no other
+         # code writes these -- but both now answer to O_ab(R) = O_ba(-R)^dagger below,
+         # which is not a formality: it separates them, F exactly and C at 1.3e-3.
          "WF1_cmn.dat", "WF2_cmn.dat", "WF1_fmn.dat", "WF2_fmn.dat"],
 }
 
@@ -499,6 +500,20 @@ SIGMA_Z_TOL = 1.0e-8
 #
 # L(R=0) is a matrix of <w_0i|L|w_0j> and must be hermitian, whatever the gauge.
 L_HERM_TOL = 1.0e-10
+
+# O_ab(R) = O_ba(-R)^dagger for the two Cartesian-pair tensors, the identity
+# m_wgauge_coeff_tensor names as one of the two that back F while asking nothing of C.
+# The two numbers differ because the files do: measured on WannFeBccInterp, F satisfies
+# it to the last bit in both spin channels, while C lands between 1.3e-3 and 1.7e-3 of
+# max|C|. That spread is across the two spin channels AND across rank counts -- the run
+# is not bit-reproducible -- so the tolerance clears the worst of it by three rather than
+# pinning one number that the next run would not reproduce.
+#
+# C is not expected to reach F's number as things stand. The identity it is assembled
+# from, <u_k+b1|H_k|u_k+b2> = E_k+b1 M - b1.Pi - (b1^2/2) M, is not symmetric under
+# b1 <-> b2: the eigenvalue and the Pi term both single out b1. Tightening this tolerance
+# is what a symmetric assembly would have to earn.
+TENSOR_HERM_TOL = {"_fmn.dat": 1.0e-12, "_cmn.dat": 5.0e-3}
 # The trace over the manifold is gauge-invariant (a unitary mixing of the WFs leaves it
 # alone), so it is a basin-independent quantity like Omega_I, and symmetry fixes it:
 # spin-orbit coupling ties L to S but does not by itself produce a net orbital moment.
@@ -604,6 +619,23 @@ def test_wannier(dir, desc, cmdline, mpi_procs, default_fleur_test, grep_number)
         assert not missing, (
             f"{fname} is missing {missing}. It holds {sorted(have)}, so the pass wrote the "
             f"file and then stopped short of what the run asked for")
+
+    #> The two-index tensors answer to O_ab(R) = O_ba(-R)^dagger, which holds because
+    #> r_a, r_b and H are hermitian. Nothing else in the testset reads a value out of
+    #> these two files, so without this they are presence-only and a change in
+    #> wgauge_coeff_tensor moves them unnoticed.
+    for fname in [f for f in INTERP_FILES.get(test_id, ()) if f[-8:] in TENSOR_HERM_TOL]:
+        got = cart2_pair_hermiticity(res[fname])
+        assert got is not None, (
+            f"{fname}: the R set is not closed under R -> -R, or the file holds no row in "
+            f"the cart2 layout, so the identity cannot be read out of it")
+        worst, median, nrpts, num_wann = got
+        tol = TENSOR_HERM_TOL[fname[-8:]]
+        assert worst < tol, (
+            f"{fname}: O_ab(R) and O_ba(-R)^dagger differ by {worst:.3e} of max|O| over "
+            f"{nrpts} R-vectors and {num_wann} Wannier functions (median {median:.3e}, "
+            f"tol {tol}). r_a, r_b and H are hermitian, so conjugating must swap both "
+            f"Cartesian indices, swap both band indices and send R to -R")
 
     expected = set(EXPORT_FILES.get(test_id, ()))
     #> A consumer element renames and moves what rs="T" asked for, and only that. A
