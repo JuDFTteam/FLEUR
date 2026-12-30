@@ -18,7 +18,10 @@ WannFeBccInterp covers the interpolation drivers, on three output domains.
 The two torque cases cover the two branches of the exchange torque, which share no
 code past the provider: WannFeBccTorque is collinear and writes the cross-spin block
 in the Bloch basis (updown.perpmag), WannFeTilt is noco with the moment off the
-Cartesian axes and writes the three Cartesian components in real space.
+Cartesian axes and writes the three Cartesian components in real space. WannFeTilt also
+carries exchangeField, which is the other half of the same <sigma B_xc>: the torque keeps
+the cross product and the field the projection on the moment, and it exists only over
+spinors, so this noco case is the only place it can be asked for.
 """
 from read_tests import read_tests
 from wannier_files import (anglmom_r0, interp_band, interp_datasets, interp_hdf,
@@ -28,6 +31,7 @@ from wannier_files import (anglmom_r0, interp_band, interp_datasets, interp_hdf,
                             torque_perp_residual,
                             anglmom_r0_hermiticity,
                             cart2_pair_hermiticity,
+                            pair_hermiticity_r,
                             anglmom_r0_traces,
                             as_tuple,
                             dat_rows,
@@ -229,7 +233,7 @@ OPERATOR_FILES = {
     # Over spinors the same operator is three Cartesian components in real space, so
     # here it IS an O(R) file. No spin or orbital asked for: this case exists for the
     # perpendicularity identity and the rest is covered above.
-    "WannFeTilt": ["WF1_hr.dat", "rstorque.1", "wig_vectors"],
+    "WannFeTilt": ["WF1_hr.dat", "rstorque.1", "rshxc.1", "wig_vectors"],
 }
 
 # Which case exercises each flag of <export>, and what it has to leave behind. One flag per
@@ -293,7 +297,13 @@ EXPORT_ARTEFACTS = sorted({name for names in EXPORT_FILES.values() for name in n
 
 # The operator files in the generic O(R) format, the ones whose values can be read without
 # knowing how many index columns they carry.
-GENERIC_OP_FILES = ("rspauli.1", "anglmomrs.1", "rssocmat.1", "rstorque.1")
+GENERIC_OP_FILES = ("rspauli.1", "anglmomrs.1", "rssocmat.1", "rstorque.1",
+                    "rshxc.1")
+
+# Of those, the ones whose Bloch matrix is hermitian, so that the real-space file has
+# to obey O_ij(R) = conj(O_ji(-R)). rssocmat.1 is left out: over two collinear channels
+# it is the 2N block form, whose off-diagonal halves are not adjoint to each other.
+OP_R_HERM_FILES = ("rspauli.1", "anglmomrs.1", "rstorque.1", "rshxc.1")
 
 # An operator that is conjugated with respect to the gauge it is paired with is invisible to
 # every other check here: conj(O) is Hermitian when O is, keeps its eigenvalues, obeys the
@@ -556,6 +566,29 @@ TORQUE_PERP = {"WannFeTilt": (0.6, 0.9)}      # (alpha, beta) of <nocoParams>
 TORQUE_INTERP_ZERO = ("WannFeTilt",)
 TORQUE_INTERP_ZERO_TOL = 1.0e-8
 TORQUE_PERP_TOL = 1.0e-6
+
+# O_ij(R) = conj(O_ji(-R)) for the real-space operators, as a share of max|O|. Both files
+# satisfy it to the last bit over all of their 34992 and 104976 entries, because the gauge
+# rotation V^dagger O V preserves the hermiticity the Bloch matrix already has and the
+# Fourier sum carries it into R, so the bound is the file's eight decimals and not a
+# physical scale.
+#
+# What this does and does not separate, measured on WannFeTilt rather than assumed: bcc Fe
+# has inversion, so O_ij(R) = O_ij(-R) holds exactly here and the R index is not under test
+# -- the residual is the same whether the partner is looked up at R or at -R. For rshxc.1 it
+# is weaker still, since that matrix comes out real and symmetric (|O_ij(R) - O_ji(R)| is
+# zero too), which every permutation of the indices satisfies; there the assertion bounds
+# arithmetic drift and nothing about indexing. rstorque.1 is not symmetric in the band pair
+# (5.9e-2 of max|T|), so for that file the conjugate-transpose is a real constraint.
+# Telling an index swap from a conjugation dropped on the rotation needs a case without
+# inversion, which the suite does not have.
+#
+# The reason to assert it anyway is that hxc0 has no other check: melem_check_matrix looks
+# at it for ikpt == 1 alone and only reports, discarding l_ok, so nothing fails today when
+# the matrix stops being hermitian. What guards rshxc.1 against a wrong index layout is not
+# this bound but the two it inherits from GENERIC_OP_FILES -- 95.02 % of |O(R)|^2 at R = 0,
+# which a broken gauge delocalises, and the entries not being all zero.
+OP_R_HERM_TOL = 1.0e-7
 
 
 # sum_k Tr(M M+) of the cross-spin block, pinned loosely on purpose. The trace is invariant
@@ -868,6 +901,20 @@ def test_wannier(dir, desc, cmdline, mpi_procs, default_fleur_test, grep_number)
             assert nonzero_entries(res[op(test_id, name)]) > 0, (
                 f"{name}: every entry is zero, so the operator wrote a correctly shaped "
                 "file with nothing in it")
+
+        for name in [f for f in OPERATOR_FILES[test_id] if f in OP_R_HERM_FILES]:
+            got = pair_hermiticity_r(res[op(test_id, name)])
+            assert got is not None, (
+                f"{name}: the R set is not closed under R -> -R, or every entry is zero, so "
+                f"the hermiticity identity cannot be read off this file")
+            worst, median, nrpts, num_wann = got
+            assert worst < OP_R_HERM_TOL, (
+                f"{name}: worst |O_ij(R) - conj(O_ji(-R))| is {worst:.3e} of max|O| over "
+                f"{nrpts} R and {num_wann} functions (median {median:.3e}, tol "
+                f"{OP_R_HERM_TOL}). The operator is built from a hermitian Bloch matrix by "
+                f"V^dagger O V, which preserves that. See OP_R_HERM_TOL for what this "
+                f"separates: with inversion in the cell the R index is not under test, and "
+                f"for a real symmetric file neither is the band pair")
 
     if "rspauli.1" in OPERATOR_FILES.get(test_id, ()):
         worst = rspauli_r0_diagonal_max(res[op(test_id, "rspauli.1")])

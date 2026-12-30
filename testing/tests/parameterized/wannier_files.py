@@ -157,12 +157,13 @@ def nonzero_entries(path):
     Reads the real and imaginary parts as the last two fields rather than at a fixed
     column: the number of index columns before them is not the same in every file, since
     a spinor operator is indexed by two spin labels where a vector operator carries one
-    component label."""
+    component label, and an operator with a single component carries none -- which is five
+    index columns and seven fields, the same width onsite_weight already accepts."""
     n = 0
     with open(path) as fh:
         for line in fh:
             f = line.split()
-            if len(f) < 8:
+            if len(f) < 7:
                 continue
             if float(f[-2]) != 0.0 or float(f[-1]) != 0.0:
                 n += 1
@@ -496,6 +497,59 @@ def cart2_pair_hermiticity(path):
     worst, diffs = 0.0, []
     for (rvec, i, j, a, b), val in data.items():
         partner = data.get(((-rvec[0], -rvec[1], -rvec[2]), j, i, b, a))
+        if partner is None:
+            continue
+        gap = abs(val - partner.conjugate())
+        diffs.append(gap)
+        worst = max(worst, gap)
+    if not diffs:
+        return None
+    diffs.sort()
+    return (worst / scale, diffs[len(diffs) // 2], len(rset),
+            max(key[1] for key in data) + 1)
+
+
+def pair_hermiticity_r(path):
+    """Worst |O_ab(R) - O_ba(-R)^dagger| over an O(R) file, relative to max|O|.
+
+    Any operator written in real space from a hermitian Bloch matrix obeys this: the
+    Fourier sum carries O(k) = O(k)^dagger into O_ij(R) = conj(O_ji(-R)), so a conjugation
+    dropped on the gauge rotation, a transposed write or an index pair swapped between the
+    two halves all break it. Reads the layout from the row width, so it serves the files
+    with one value per (R, i, j) and those that carry a component column as well.
+
+    Returns (worst_relative, median_absolute, nrpts, num_wann), or None when the R set is
+    not closed under R -> -R, where the identity says nothing."""
+    data, rset, nhead = {}, set(), None
+    with open(path) as fh:
+        for line in fh:
+            tok = line.split()
+            if len(tok) not in (7, 8):          # 5 or 6 integers, then Re and Im
+                continue
+            width = len(tok) - 2
+            try:
+                head = [int(x) for x in tok[:width]]
+            except ValueError:                  # a header that splits into as many words
+                continue
+            if nhead is None:
+                nhead = width
+            elif width != nhead:                # two layouts in one file: read nothing
+                return None
+            rvec = (head[0], head[1], head[2])
+            rset.add(rvec)
+            comp = head[5] - 1 if width == 6 else 0
+            data[(rvec, head[3] - 1, head[4] - 1, comp)] = complex(float(tok[-2]),
+                                                                   float(tok[-1]))
+    if not data:
+        return None
+    if any((-r[0], -r[1], -r[2]) not in rset for r in rset):
+        return None
+    scale = max(abs(v) for v in data.values())
+    if scale == 0.0:
+        return None
+    worst, diffs = 0.0, []
+    for (rvec, i, j, comp), val in data.items():
+        partner = data.get(((-rvec[0], -rvec[1], -rvec[2]), j, i, comp))
         if partner is None:
             continue
         gap = abs(val - partner.conjugate())

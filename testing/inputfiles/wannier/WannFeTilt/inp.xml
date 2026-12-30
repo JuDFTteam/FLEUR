@@ -73,6 +73,7 @@
         <operators>
            <hamiltonian rs="T" ki="T"/>
            <exchangeTorque rs="T" ki="T"/>
+               <exchangeField rs="T"/>
         </operators>
         <interpolation>
           <domain listName="w222"/>
