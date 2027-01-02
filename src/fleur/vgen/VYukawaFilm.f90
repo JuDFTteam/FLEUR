@@ -46,6 +46,7 @@ module m_VYukawaFilm
    use m_cfft
    use m_lagrange3
    use m_cdntot
+   use m_mpi_bc_tool
    use m_types_atoms
    use m_types_cell
    use m_types_input
@@ -85,16 +86,19 @@ module m_VYukawaFilm
 
     type(t_potden),     intent(inout) :: VYukawa
 
-    complex                           :: psq(stars%ng3)
+    complex, allocatable              :: psq(:)
     complex                           :: alphm(stars%ng2,2)
     real                              :: dh_prec
     real                              :: coshdh(stars%ng2)
  
     ! PSEUDO-CHARGE DENSITY
 
+    allocate( psq(stars%ng3) )
     call psqpw( fmpi, atoms, sphhar, stars, vacuum, cell, input, sym,   &
                 den, 1, .false., VYukawa%potdenType, &
                 psq )
+    ! psqpw provides psq on rank 0 only, but all ranks set up the potential
+    call mpi_bc( psq, 0, fmpi%mpi_comm )
 
     ChooseVariant: if ( .true. ) then
 
@@ -139,6 +143,8 @@ module m_VYukawaFilm
     call timestart("VYukawaFilm: vmts")
     call vmts( input, fmpi, stars, sphhar, atoms, sym, cell, .FALSE., &
                VYukawa, den, 1 )
+    ! vmts provides the MT potential on rank 0 only, but all ranks integrate it in VYukawaModify
+    call mpi_bc( VYukawa%mt, 0, fmpi%mpi_comm )
     call timestop("VYukawaFilm: vmts")
  
     ! MODIFICATION FOR CHARGE NEUTRALITY
@@ -1009,7 +1015,7 @@ module m_VYukawaFilm
 
     allocate( VIz(nzmin:nzmax) )
     VIz = (0.,0.)
-    do iz = -nzdh+1, nzdh-1
+    do iz = -nzdh, nzdh
       VIz(iz) = qhat * ( 1 - cosh( input%preconditioning_param * z(iz) ) / cosh( ldh ) ) 
     end do
 
