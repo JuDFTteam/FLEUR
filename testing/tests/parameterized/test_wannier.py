@@ -30,6 +30,8 @@ from wannier_files import (anglmom_r0, interp_band, interp_datasets, interp_hdf,
                             perpmag_census,
                             torque_perp_residual,
                             anglmom_r0_hermiticity,
+                            ar_pair_hermiticity,
+                            ar_relative_distance,
                             cart2_pair_hermiticity,
                             pair_hermiticity_r,
                             anglmom_r0_traces,
@@ -259,6 +261,7 @@ EXPORT_FILES = {
                       f"{ORBITRANS_DIR}/wann_centers", f"{ORBITRANS_DIR}/N_wann_atom",
                       f"{ORBITRANS_DIR}/ndegen", f"{ORBITRANS_DIR}/hoppings",
                       f"{ORBITRANS_DIR}/position", f"{ORBITRANS_DIR}/cmn",
+                      f"{ORBITRANS_DIR}/WF1_rpw.dat",
                       f"{ORBITRANS_DIR}/rpts",
                       #> writeTb and writeXyz, checked below. They are Wannier90's own
                       #> formats and carry no orbitrans name, so they keep ours inside the
@@ -589,6 +592,20 @@ TORQUE_PERP_TOL = 1.0e-6
 # this bound but the two it inherits from GENERIC_OP_FILES -- 95.02 % of |O(R)|^2 at R = 0,
 # which a broken gauge delocalises, and the entries not being all zero.
 OP_R_HERM_TOL = 1.0e-7
+
+
+# positionPw90 writes A(R) in the postw90 convention: Eq. (44) on the diagonal as well, and
+# A <- (A + A^dagger)/2 at each k. That symmetrisation is what makes the pair identity exact
+# here while the plain position only satisfies it to 1.04e-1 of max|A| on this same case, so
+# a tolerance between the two separates the convention from its absence rather than
+# measuring noise. It is the operator's signature, and nothing else in the suite reads it.
+RPW_HERM_TOL = 1.0e-10
+# And the two files have to stay DIFFERENT. Both come out of wgauge_build_berry_aw_r, told
+# apart by one argument, l_pw90. If that argument stopped arriving, positionPw90 would write
+# a copy of position: still present, still decaying, still a valid A(R), and accepted by
+# every other check here. Measured |rpw - r| / |r| = 0.58 on WannSiDiamond and 0.29 on bcc Fe
+# with SOC, against exactly 0 for a copy, so the bound sits an order of magnitude below.
+RPW_DISTINCT_MIN = 0.05
 
 
 # sum_k Tr(M M+) of the cross-spin block, pinned loosely on purpose. The trace is invariant
@@ -1107,3 +1124,32 @@ def test_wannier(dir, desc, cmdline, mpi_procs, default_fleur_test, grep_number)
             f"collinear moment and no SOC the eigenstates are eigenstates of sigma.m_hat, "
             f"so <s> is parallel to m_hat and <T> = -<s> x m_hat vanishes "
             f"(tol {TORQUE_INTERP_ZERO_TOL})")
+
+
+    if f"{ORBITRANS_DIR}/WF1_rpw.dat" in EXPORT_FILES.get(test_id, ()):
+        #> positionPw90 was the last operator in the table with no assertion of any kind:
+        #> it ran, wrote its file, and nothing read it. These two checks are what the file
+        #> is for -- that it carries the postw90 convention, and that it is not the other
+        #> variant under a different name.
+        got = ar_relative_distance(res[op(test_id, "WF1_rpw.dat")],
+                                   res[op(test_id, "WF1_r.dat")])
+        assert got is not None, (
+            "WF1_rpw.dat and position share no R vector, disagree on num_wann, or one of "
+            "them is empty, so they cannot be compared at all")
+        dist, nrpts = got
+        assert dist > RPW_DISTINCT_MIN, (
+            f"WF1_rpw.dat is {dist:.4f} away from position over {nrpts} R, below "
+            f"{RPW_DISTINCT_MIN}: the two position variants have converged onto the same "
+            f"file, which is what l_pw90 failing to reach wgauge_build_berry_aw_r looks "
+            f"like. A copy scores exactly 0 here; this case measured 0.58")
+
+        got = ar_pair_hermiticity(res[op(test_id, "WF1_rpw.dat")])
+        assert got is not None, (
+            "WF1_rpw.dat: the R set is not closed under R -> -R, an (i,j) partner is "
+            "missing, or every entry is zero, so the pair identity cannot be read off it")
+        worst, nrpts, num_wann = got
+        assert worst < RPW_HERM_TOL, (
+            f"WF1_rpw.dat: worst |A_ij(R) - conj(A_ji(-R))| is {worst:.3e} of max|A| over "
+            f"{nrpts} R and {num_wann} functions, above {RPW_HERM_TOL}. This variant "
+            f"symmetrises A <- (A + A^dagger)/2 at each k, so the identity holds to round-"
+            f"off; the plain position, which does not, sits at 1.0e-1 on this same case")

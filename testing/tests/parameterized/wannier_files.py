@@ -560,3 +560,89 @@ def pair_hermiticity_r(path):
     diffs.sort()
     return (worst / scale, diffs[len(diffs) // 2], len(rset),
             max(key[1] for key in data) + 1)
+
+
+def _read_ar(path):
+    """{R: {(i, j): (ax, ay, az)}} and num_wann from a Wannier90 'r' file.
+
+    Layout: R1 R2 R3 i j, then the three Cartesian components as Re and Im, eleven
+    fields in all. WF*_r.dat carries a three-line header and the orbitrans 'position'
+    copy carries none, so the header is skipped by field count rather than by line
+    number. num_wann is read off the file: a count passed in by hand agrees with the
+    file it describes only as long as both are right."""
+    dat, nw = {}, 0
+    with open(path) as fh:
+        for line in fh:
+            tok = line.split()
+            if len(tok) != 11:
+                continue
+            try:
+                R = (int(tok[0]), int(tok[1]), int(tok[2]))
+                i, j = int(tok[3]), int(tok[4])
+                v = [float(x) for x in tok[5:]]
+            except ValueError:                 # the header splits into eleven words
+                continue
+            nw = max(nw, i, j)
+            dat.setdefault(R, {})[(i, j)] = (complex(v[0], v[1]),
+                                             complex(v[2], v[3]),
+                                             complex(v[4], v[5]))
+    return dat, nw
+
+
+def ar_pair_hermiticity(path):
+    """Worst |A_a,ij(R) - conj(A_a,ji(-R))| over an A(R) file, relative to max|A|.
+
+    positionPw90 symmetrises A <- (A + A^dagger)/2 at every k, so for that file the
+    identity is exact and not approximate. That is the measurable difference between the
+    two position variants: on WannSiDiamond, WF1_rpw.dat gives 0.0 and the plain position
+    gives 1.04e-1 of max|A|, so this separates them by nine orders of magnitude.
+
+    Returns (worst_relative, nrpts, num_wann), or None when the R set is not closed under
+    R -> -R, a partner entry is missing, or every entry is zero -- cases where the
+    identity says nothing."""
+    dat, nw = _read_ar(path)
+    if not dat:
+        return None
+    mx = max(abs(c) for d in dat.values() for v in d.values() for c in v)
+    if mx == 0.0:
+        return None
+    worst, paired = 0.0, 0
+    for R, d in dat.items():
+        mR = (-R[0], -R[1], -R[2])
+        if mR not in dat:
+            continue
+        paired += 1
+        for (i, j), v in d.items():
+            partner = dat[mR].get((j, i))
+            if partner is None:
+                return None
+            for a in range(3):
+                worst = max(worst, abs(v[a] - partner[a].conjugate()))
+    if paired != len(dat):
+        return None
+    return worst / mx, len(dat), nw
+
+
+def ar_relative_distance(path_a, path_b):
+    """sum |A - B| / sum |B| over the R the two A(R) files share.
+
+    Reads both with the same parser, so a layout change cannot move one without moving
+    the other. Returns (distance, nrpts_common), or None when they share no R, disagree
+    on num_wann, or B is all zeros."""
+    a, nwa = _read_ar(path_a)
+    b, nwb = _read_ar(path_b)
+    if not a or not b or nwa != nwb:
+        return None
+    common = set(a) & set(b)
+    if not common:
+        return None
+    num = den = 0.0
+    for R in common:
+        for (i, j), vb in b[R].items():
+            va = a[R].get((i, j), (0j, 0j, 0j))
+            for k in range(3):
+                num += abs(va[k] - vb[k])
+                den += abs(vb[k])
+    if den == 0.0:
+        return None
+    return num / den, len(common)

@@ -61,6 +61,7 @@
         <operators>
            <hamiltonian rs="T"/>
            <position rs="T"/>
+           <positionPw90 rs="T"/>
            <cmn rs="T"/>
         </operators>
       </wannierlib>
